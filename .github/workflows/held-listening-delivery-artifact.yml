@@ -66,4 +66,7 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f candidates/shared-listening-delivery-artifact-v1/private_callback_runtime_login_candidate.sql
           psql -X -v ON_ERROR_STOP=1 -f candidates/shared-listening-delivery-artifact-v1/private_callback_runtime_login_postconditions.sql
           psql -X -v ON_ERROR_STOP=1 -f validation/shared-listening-delivery-artifact-v1/private_callback_runtime_login_tests.sql
+          # Actual password-authenticated dedicated role on the SAME disposable PG17 service.
+          # Temporary credential stays in memory and is removed before success.
+          python3 candidates/shared-listening-delivery-artifact-v1/verify_private_callback_runtime_signed.py --isolated --db-url postgresql://postgres:ephemeral-fixture-only@127.0.0.1:5432/postgres
           echo "Synthetic isolated PostgreSQL only; no production clone, real signed Auth, media, publication or release."
