@@ -1,0 +1,61 @@
+name: HELD corrective readiness fictional PG17
+on:
+  pull_request:
+    paths:
+      - 'candidates/atlas_uni_ops_c_u2c_single_rulebook_cutover_v1/**'
+      - '.github/workflows/held-corrective-readiness-fictional-pg17.yml'
+permissions:
+  contents: read
+jobs:
+  fictional-pg17:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.number == 2485
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: corrective_synthetic
+          POSTGRES_PASSWORD: fictional-local-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d corrective_synthetic"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: '5432'
+      PGUSER: postgres
+      PGDATABASE: corrective_synthetic
+      PGPASSWORD: fictional-local-only
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Verify exact held source and fictional-only substrate
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          test "$(git hash-object candidates/atlas_uni_ops_c_u2c_single_rulebook_cutover_v1/01_single_authority_arbiter_held.sql)" = '4bf387ad518b4eaffa4d90de8e468906404cd703'
+          test "$(git hash-object candidates/atlas_uni_ops_c_u2c_single_rulebook_cutover_v1/06_corrective_readiness_evidence_held.sql)" = '8f87df7c808b5f95bfc8d38ce49ef3ee9f2f207f'
+          test "$(git hash-object candidates/atlas_uni_ops_c_u2c_single_rulebook_cutover_v1/07_corrective_readiness_postconditions_held.sql)" = '4d707d2b198d222b1d232c294599bde8d7bd1c33'
+          test "$(git hash-object candidates/atlas_uni_ops_c_u2c_single_rulebook_cutover_v1/08_corrective_readiness_fictional_pg17.sql)" = '15344eba57b9b012846337b9af7ed983acadee4f'
+          test "$PGHOST" = '127.0.0.1'
+          test "$PGDATABASE" = 'corrective_synthetic'
+          test "$(psql -Atqc 'SHOW server_version_num' | cut -c 1-2)" = '17'
+      - name: Execute exact held SQL on fictional tables only
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql -X -v ON_ERROR_STOP=1 -f candidates/atlas_uni_ops_c_u2c_single_rulebook_cutover_v1/08_corrective_readiness_fictional_pg17.sql
+          test "$(psql -Atqc "SELECT to_regnamespace('atlas') IS NULL AND to_regnamespace('fixture') IS NULL AND to_regnamespace('reality') IS NULL")" = 't'
+          echo 'REAL_GOTRUE_AUTHORITY=NOT_RUN'
+          echo 'REAL_SCHEMA_RESTORED=NO'
+          echo 'PRODUCTION_MUTATION=NONE'
+          echo 'WORK_ADMISSION=NOT_IMPLEMENTED'
