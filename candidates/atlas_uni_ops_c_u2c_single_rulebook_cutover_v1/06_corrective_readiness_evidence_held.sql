@@ -187,80 +187,8 @@ BEGIN
       OR v_effective.policy->>'strategyDisposition' IS DISTINCT FROM 'allow_action'
       OR coalesce(v_parent.policy->'seasonKeys','[]'::jsonb) <> '[]'::jsonb
       OR coalesce(v_effective.policy->'seasonKeys','[]'::jsonb) <> '[]'::jsonb
-      OR coalesce(v_parent.policy->>'maxObservationAgeSeconds','') !~ '^[0-9]{1,7}
- -- corrective physical conditions. A clock NEVER proves observed weeds.
- IF v_parent.policy->>'eligibilityMode'<>'standing_stewardship'
-    OR v_effective.policy->>'eligibilityMode'<>'standing_stewardship'
-    OR pg_catalog.jsonb_typeof(coalesce(
-      v_effective.policy->'seasonKeys','[]'::jsonb))<>'array'
-    OR pg_catalog.jsonb_array_length(coalesce(
-      v_effective.policy->'seasonKeys','[]'::jsonb))<>0
-    OR pg_catalog.jsonb_typeof(coalesce(
-      v_parent.policy->'seasonKeys','[]'::jsonb))<>'array'
-    OR pg_catalog.jsonb_array_length(coalesce(
-      v_parent.policy->'seasonKeys','[]'::jsonb))<>0
- THEN
-   RETURN pg_catalog.jsonb_build_object('ok',true,
-    'contractVersion','governed_single_rulebook_authority_v1',
-    'state','held_evidence_or_season',
-    'authoritySource','none','candidateOfferAdmissible',false,
-    'policyExecutable',false,'workCreated',false,
-    'subjectId',p_subject_id,'sourceRuleId',p_source_rule_id);
- END IF;
-
- RETURN pg_catalog.jsonb_build_object(
-   'ok',true,'contractVersion','governed_single_rulebook_authority_v1',
-   'state','native_source_admitted_for_offer',
-   'authoritySource','native_farm_rulebook_v1',
-   'sourceRuleId',p_source_rule_id,'subjectId',p_subject_id,
-   'propertyRuleVersionId',v_parent.id,
-   'effectiveRuleVersionId',v_effective.id,
-   'effectiveScopeKind',v_effective.scope_kind,
-   'sourceOnly',true,'crossSourceUncontested',true,
-   'candidateOfferAdmissible',true,'policyExecutable',false,
-   'workCreated',false,'physicalConditionAsserted',false);
-END;
-$arbiter$;
-REVOKE ALL ON FUNCTION atlas.resolve_governed_canonical_farm_rule_authority_v1(
- uuid,uuid,uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
-
-      OR coalesce(v_effective.policy->>'maxObservationAgeSeconds','') !~ '^[0-9]{1,7}
- -- corrective physical conditions. A clock NEVER proves observed weeds.
- IF v_parent.policy->>'eligibilityMode'<>'standing_stewardship'
-    OR v_effective.policy->>'eligibilityMode'<>'standing_stewardship'
-    OR pg_catalog.jsonb_typeof(coalesce(
-      v_effective.policy->'seasonKeys','[]'::jsonb))<>'array'
-    OR pg_catalog.jsonb_array_length(coalesce(
-      v_effective.policy->'seasonKeys','[]'::jsonb))<>0
-    OR pg_catalog.jsonb_typeof(coalesce(
-      v_parent.policy->'seasonKeys','[]'::jsonb))<>'array'
-    OR pg_catalog.jsonb_array_length(coalesce(
-      v_parent.policy->'seasonKeys','[]'::jsonb))<>0
- THEN
-   RETURN pg_catalog.jsonb_build_object('ok',true,
-    'contractVersion','governed_single_rulebook_authority_v1',
-    'state','held_evidence_or_season',
-    'authoritySource','none','candidateOfferAdmissible',false,
-    'policyExecutable',false,'workCreated',false,
-    'subjectId',p_subject_id,'sourceRuleId',p_source_rule_id);
- END IF;
-
- RETURN pg_catalog.jsonb_build_object(
-   'ok',true,'contractVersion','governed_single_rulebook_authority_v1',
-   'state','native_source_admitted_for_offer',
-   'authoritySource','native_farm_rulebook_v1',
-   'sourceRuleId',p_source_rule_id,'subjectId',p_subject_id,
-   'propertyRuleVersionId',v_parent.id,
-   'effectiveRuleVersionId',v_effective.id,
-   'effectiveScopeKind',v_effective.scope_kind,
-   'sourceOnly',true,'crossSourceUncontested',true,
-   'candidateOfferAdmissible',true,'policyExecutable',false,
-   'workCreated',false,'physicalConditionAsserted',false);
-END;
-$arbiter$;
-REVOKE ALL ON FUNCTION atlas.resolve_governed_canonical_farm_rule_authority_v1(
- uuid,uuid,uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
-
+      OR coalesce(v_parent.policy->>'maxObservationAgeSeconds','') !~ '^[0-9]{1,7}$'
+      OR coalesce(v_effective.policy->>'maxObservationAgeSeconds','') !~ '^[0-9]{1,7}$'
    THEN
      RETURN pg_catalog.jsonb_build_object('ok',true,
        'contractVersion','governed_single_rulebook_authority_v1',
@@ -353,7 +281,6 @@ DECLARE
  v_last_satisfied timestamptz;
  v_status text:='source_unavailable';
  v_age integer;
- v_today date;
 BEGIN
  -- Independently current signed Ledger-root; no service-role imitation.
  v_actor:=atlas.company_work_native_ledger_owner_self_v1(
@@ -423,7 +350,20 @@ BEGIN
    AND e.inferred_from_clock IS FALSE AND e.observed_by_user_id IS NOT NULL
    AND e.source_kind='standing_care_person_observation'
    AND e.metadata->>'rhythmStateId'=v_state.id::text
-   AND e.metadata->>'ledgerId'=p_ledger_id::text;
+   AND e.metadata->>'ledgerId'=p_ledger_id::text
+   AND EXISTS (
+     SELECT 1 FROM atlas.continuing_work_source_governance_events_v1 g
+     JOIN atlas.company_work_standing_assignment_scopes ss
+       ON ss.id=g.worker_scope_id AND ss.organization_id=g.organization_id
+       AND ss.ledger_id=g.ledger_id
+     WHERE g.id::text=e.metadata->>'governanceEventId'
+       AND g.organization_id=p_organization_id AND g.ledger_id=p_ledger_id
+       AND g.source_kind='rhythm_state' AND g.source_id=v_state.id
+       AND g.authorization_method='standing_source_observed'
+       AND ss.worker_person_id::text=e.metadata->>'workerPersonId'
+       AND ss.accepted_by_person_id=ss.worker_person_id
+       AND ss.accepted_at IS NOT NULL AND ss.accepted_at<=e.observed_at
+   );
  SELECT s.satisfied_at INTO v_last_satisfied FROM atlas.rhythm_satisfactions s
  WHERE s.id=v_state.last_qualifying_satisfaction_id AND s.rhythm_state_id=v_state.id;
  IF v_current.id IS NULL OR v_obs.id IS NULL OR v_obs.observed_at IS NULL
@@ -446,21 +386,28 @@ BEGIN
  THEN v_status:='fresh_physical_observation_required';
  ELSE
    -- Inspect-only and clear are NOT affirmative weed-removal evidence.
-   -- Reuse the existing native strategy predicate; do not invent a seasonal
-   -- window. UTC day boundary is conservatively held unless the observation
-   -- and current UTC dates agree with the policy's local day in later assembly.
-   -- For this non-admitting receipt require the strategy on both dates.
+   -- The live compatibility helper is permissive for unknown/missing
+   -- strategy, so explicitly require a known native allow strategy too.
+   -- No named season or timed window is admitted by this bounded source.
    IF coalesce(v_obs.condition_state,'') NOT IN ('medium_pressure','heavy')
+      OR NOT EXISTS(SELECT 1 FROM atlas.object_state os
+           WHERE os.object_id=v_state.subject_id
+             AND os.care_strategy IN ('active_hand_care','targeted_recovery')
+             AND os.care_strategy_set_at IS NOT NULL)
       OR NOT coalesce(atlas.care_strategy_allows_ordinary_weeding_v1(
-          v_state.subject_id,(v_obs.observed_at AT TIME ZONE 'UTC')::date),false)
-      OR NOT coalesce(atlas.care_strategy_allows_ordinary_weeding_v1(
-          v_state.subject_id,(pg_catalog.now() AT TIME ZONE 'UTC')::date),false)
+          v_state.subject_id,current_date),false)
    THEN v_status:='physical_condition_or_strategy_not_qualified';
    ELSIF EXISTS(SELECT 1 FROM atlas.work_items w
        WHERE w.organization_id=p_organization_id
          AND w.source_object_type='rhythm_state'
          AND w.source_object_id=v_state.id AND w.work_state='open')
    THEN v_status:='existing_original_work_requires_reconciliation';
+   ELSIF EXISTS(SELECT 1 FROM atlas.tasks t
+       LEFT JOIN atlas.planned_work_occurrences o ON o.id=t.planned_occurrence_id
+       WHERE t.farm_id=p_farm_id AND t.status IN ('open','blocked')
+         AND (t.metadata->>'rhythm_state_id'=v_state.id::text
+           OR (o.source_kind='rhythm_state' AND o.source_id=v_state.id)))
+   THEN v_status:='existing_legacy_work_requires_reconciliation';
    ELSE v_status:='corrective_evidence_qualified_for_governor_review';
    END IF;
  END IF;
