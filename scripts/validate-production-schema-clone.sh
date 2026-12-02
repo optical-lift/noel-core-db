@@ -193,6 +193,7 @@ signed_pressure_wash_retirement_probe=false
 signed_generated_listening_storage_probe=false
 signed_private_mp3_profile_probe=false
 signed_private_callback_executor_probe=false
+signed_private_callback_runtime_probe=false
 signed_private_course_working_loop_probe=false
 signed_sk101_course_management_probe=false
 signed_sk101_admission_probe=false
@@ -512,6 +513,25 @@ if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_private_course_w
     echo 'Refuse private Course proof without exact isolated package and signed harness.' >&2; exit 2
   fi
   signed_private_course_working_loop_probe=true
+fi
+
+# HELD signed runtime login: same protected local clone and native fixtures.
+# SQL and ACL postconditions are identical to the earlier successful clone.
+if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_private_callback_runtime_signed_login_clone_only_v1[.]sql$ ]]; then
+  native_dir="$repo_root/candidates/shared-listening-delivery-artifact-v1"
+  runtime_signed_proof="$native_dir/verify_private_callback_runtime_signed.py"
+  if [ "$lane" != shared ] || [ -n "$candidate_fixture" ] || [ -z "$candidate_validation" ] ||
+     [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ] ||
+     [ "$(git hash-object "$candidate_migration")" != e57786e357c82354e78d178fb7e680cc70308f59 ] ||
+     [ "$(git hash-object "$candidate_validation")" != 341d8b255033407dd87a9fe0b05d46e0d105caa8 ] ||
+     [ "$(git hash-object "$native_dir/verify_generated_listening_storage_signed.py")" != e7d3f38887ea1419940bf371f1dbb8aea7b16455 ] ||
+     [ "$(git hash-object "$native_dir/verify_private_callback_executor_signed.py")" != 2431a312b1002bc05241bafad1c81da002dfa7df ] ||
+     [ "$(git hash-object "$runtime_signed_proof")" != 944c6d2bef403abf899f92ce3fa8343bb3860c11 ]; then
+    echo 'Refuse unpinned genuine runtime login or noncanonical signed proof.' >&2
+    exit 2
+  fi
+  python3 -m py_compile "$runtime_signed_proof"
+  signed_private_callback_runtime_probe=true
 fi
 
 # HELD fixed private callback executor: immutable reviewed two-wrapper
@@ -1433,7 +1453,7 @@ while [ "$startup_attempt" -le "$startup_max_attempts" ]; do
   elif [ "$signed_sk101_course_management_probe" = true ] || [ "$signed_sk101_admission_probe" = true ] || [ "$signed_sk101_draft_fence_probe" = true ] || [ "$signed_sk101_standing_management_probe" = true ]; then
     # Same disposable PostgreSQL/Auth/REST footprint as the existing signed Course proof.
     supabase start -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor >"$startup_log" 2>&1
-  elif [ "$signed_private_callback_executor_probe" = true ]; then
+  elif [ "$signed_private_callback_executor_probe" = true ] || [ "$signed_private_callback_runtime_probe" = true ]; then
     # Genuine loopback GoTrue, Storage, REST and DB on the ORIGINAL protected clone.
     supabase start -x realtime,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor >"$startup_log" 2>&1
   elif [ "$signed_generated_listening_storage_probe" = true ]; then
@@ -2690,7 +2710,7 @@ if [ "$signed_program_author_probe" = true ]; then
 fi
 
 
-if [ "$signed_private_callback_executor_probe" = true ]; then
+if [ "$signed_private_callback_executor_probe" = true ] || [ "$signed_private_callback_runtime_probe" = true ]; then
   # Supabase-managed storage.objects policies are intentionally absent from the
   # production USER-schema-only dump. These eight existing released policies
   # must be restored from their ORIGINAL immutable Noel SQL SOURCE, into this
@@ -2779,6 +2799,19 @@ PY_CALLBACK_EXISTING_STORAGE_POLICIES
   psql "$database_url" -X -v ON_ERROR_STOP=1 \
     -f "$artifacts_dir/private-callback-existing-storage-policy-parity.sql" \
     >"$artifacts_dir/private-callback-storage-policy-parity.log" 2>&1
+  if [ "$signed_private_callback_runtime_probe" = true ]; then
+    # No postgres-to-executor SET fixture: authenticate as the actual runtime
+    # role using the helper's in-memory, loopback-only disposable credential.
+    phase="genuine signed runtime login and native Storage proof"
+    psql "$database_url" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema'" >"$artifacts_dir/private-callback-local-reload.log" 2>&1
+    (cd "$project_dir"; python3 "$runtime_signed_proof" --db-url "$database_url" \
+      --output "$artifacts_dir/signed-private-callback-runtime-summary.txt") \
+      >"$artifacts_dir/signed-private-callback-runtime.log" 2>&1
+    test "$(cat "$artifacts_dir/signed-private-callback-runtime-summary.txt")" = 'PASS genuine disposable runtime login, fixed SET LOCAL callbacks, signed native GoTrue/Storage, transaction reset and denial; no publication or hosted credentials.'
+    # Repeat exact passwordless ACL proof after temporary credential cleanup.
+    psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$candidate_validation" \
+      >"$artifacts_dir/runtime-post-cleanup-postconditions.log" 2>&1
+  else
   # PostgreSQL 17 CREATEROLE automatically returns ADMIN but SET FALSE to
   # the non-superuser creator. The protected localhost clone's trusted psql
   # fixture cannot SET LOCAL ROLE without SET TRUE membership. Simulate only
@@ -2825,6 +2858,7 @@ SQL_LOCAL_PRIVATE_CALLBACK_SET
     --output "$artifacts_dir/signed-private-callback-executor-summary.txt") \
     >"$artifacts_dir/signed-private-callback-executor.log" 2>&1
   test "$(cat "$artifacts_dir/signed-private-callback-executor-summary.txt")" = 'PASS signed local private callback executor: genuine GoTrue and Storage, private NOLOGIN wrapper, exact original/completion replay, viewer/outsider/anonymous/service and revoked-session denial; unpublished, clone only.'
+  fi
 fi
 
 if [ "$signed_generated_listening_storage_probe" = true ]; then
@@ -2871,6 +2905,9 @@ if [ "$pre1_rest_proof" = true ]; then
 fi
 
 
+if [ "$signed_private_callback_runtime_probe" = true ]; then
+  printf '\nSIGNED private callback runtime: genuine dedicated password-authenticated loopback LOGIN, exact SET LOCAL two-wrapper transactions, native GoTrue/Storage, direct/unrelated-role denial, transaction reset, temporary password revoked and passwordless ACL postconditions rechecked. TEST ONLY; no production login, media, host or publication.\n' >> "$artifacts_dir/summary.md"
+fi
 if [ "$signed_private_callback_executor_probe" = true ]; then
   printf '\\nSIGNED private callback executor: exact NOLOGIN two-function wrapper, genuine local GoTrue identities, original and render Storage byte readback, source/role/replay/revocation denials, no published media or live execution. TEST-ONLY.\\n' >> "$artifacts_dir/summary.md"
 fi
