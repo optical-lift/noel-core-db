@@ -1638,6 +1638,36 @@ phase="production user-schema restore"
 psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$schema_clone" \
   >"$artifacts_dir/restore-schema.log" 2>&1
 
+if [ "$signed_sk101_standing_management_probe" = true ] &&
+   [[ "$(basename "$candidate_migration")" = 20261203021156_shared_sk101_standing_management_v1.sql ]]; then
+  phase="numbered SK101 disposable clone ACL parity"
+  sk101_snapshot="$repo_root/scripts/sk101-acl-snapshot.sql"
+  sk101_compare="$repo_root/scripts/compare-sk101-acl.py"
+  sk101_parity="$repo_root/scripts/sk101-disposable-acl-parity.sql"
+  test "$(git hash-object "$sk101_snapshot")" = 357914667832c238d6eb76d79ffd293a2d121ecd
+  test "$(git hash-object "$sk101_compare")" = dc3c831f5c1ae36ef63385cd0fad5f632cfbc187
+  test "$(git hash-object "$sk101_parity")" = c0b00215e8d3a6644059e28fc76f4eec77fe6df4
+  [[ "$database_url" == "postgresql://postgres:postgres@127.0.0.1:${local_database_port}/postgres" ]]
+  source_acl="$artifacts_dir/sk101-source-acl-before.json"
+  cmp "$source_acl" "$artifacts_dir/sk101-source-acl-after.json"
+  restored_acl="$artifacts_dir/sk101-restored-acl.json"
+  parity_acl="$artifacts_dir/sk101-parity-acl.json"
+  psql "$database_url" -X -qAt -v ON_ERROR_STOP=1 -f "$sk101_snapshot" >"$restored_acl"
+  python3 "$sk101_compare" "$source_acl" "$restored_acl" >"$artifacts_dir/sk101-source-vs-restore.json"
+  action="$(python3 "$sk101_compare" "$source_acl" "$restored_acl" --gate before 2>"$artifacts_dir/sk101-acl-gate.log")"
+  case "$action" in
+    repair)
+      PGOPTIONS="-c sk101.disposable_clone=true" \
+        psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$sk101_parity" >"$artifacts_dir/sk101-local-acl-repair.log" 2>&1
+      ;;
+    match) ;;
+    *) exit 2 ;;
+  esac
+  psql "$database_url" -X -qAt -v ON_ERROR_STOP=1 -f "$sk101_snapshot" >"$parity_acl"
+  test "$(python3 "$sk101_compare" "$source_acl" "$parity_acl" --gate after 2>>"$artifacts_dir/sk101-acl-gate.log")" = match
+  printf 'PASS exact source function ACL parity (%s)\n' "$action" >>"$artifacts_dir/sk101-acl-gate.log"
+fi
+
 # T5 only: use the job-created local database container's Unix socket.
 # Assertions run in the candidate transaction and it must roll back.
 # Do not enter migration application, persistent validation or release lint.

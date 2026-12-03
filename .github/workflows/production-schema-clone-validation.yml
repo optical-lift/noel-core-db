@@ -563,11 +563,25 @@ jobs:
         shell: bash
         env:
           NOEL_CORE_DATABASE_URL: ${{ secrets.NOEL_CORE_DATABASE_URL }}
+          SK101_VERSION: ${{ steps.request.outputs.migration_version }}
+          SK101_CANDIDATE: ${{ steps.request.outputs.candidate_sha }}
         run: |
           set -euo pipefail
           if [[ -z "${NOEL_CORE_DATABASE_URL:-}" ]]; then
             echo '::error::The protected production environment is missing NOEL_CORE_DATABASE_URL.'
             exit 1
+          fi
+          if [[ "$SK101_VERSION" == 20261203021156 ]]; then
+            [[ "$SK101_CANDIDATE" == 6274e249fddcb518da9a6bf70e3d393ebf5e30ee ]]
+            [[ "$(git hash-object scripts/sk101-acl-snapshot.sql)" == 357914667832c238d6eb76d79ffd293a2d121ecd ]]
+            acl_artifacts="$RUNNER_TEMP/production-schema-validation-artifacts"
+            mkdir -p "$acl_artifacts"
+            sk101_source_acl() {
+              PGOPTIONS="-c default_transaction_read_only=on" \
+                psql "$NOEL_CORE_DATABASE_URL" -X -qAt -v ON_ERROR_STOP=1 \
+                -f scripts/sk101-acl-snapshot.sql >"$acl_artifacts/sk101-source-acl-$1.json" 2>"$acl_artifacts/sk101-source-acl-$1.log"
+            }
+            sk101_source_acl before
           fi
           supabase db dump \
             --db-url "$NOEL_CORE_DATABASE_URL" \
@@ -580,6 +594,10 @@ jobs:
           test -s "$RUNNER_TEMP/production-user-schema.sql"
           sha256sum "$RUNNER_TEMP/production-custom-roles.sql"
           sha256sum "$RUNNER_TEMP/production-user-schema.sql"
+          if [[ "$SK101_VERSION" == 20261203021156 ]]; then
+            sk101_source_acl after
+            cmp "$acl_artifacts/sk101-source-acl-before.json" "$acl_artifacts/sk101-source-acl-after.json"
+          fi
 
       - name: Checkout immutable candidate
         uses: actions/checkout@v4

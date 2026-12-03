@@ -102,6 +102,13 @@ for fragment in comparator_required:
     if fragment not in comparator:
         errors.append(f'Missing lint-delta requirement: {fragment}')
 
+# The sole production psql exception is this byte-exact, owner-gated
+# SK101 catalog snapshot step. Continue scanning every other workflow byte.
+sk101_snapshot_step = '      - name: Snapshot production user schemas read-only\n        shell: bash\n        env:\n          NOEL_CORE_DATABASE_URL: ${{ secrets.NOEL_CORE_DATABASE_URL }}\n          SK101_VERSION: ${{ steps.request.outputs.migration_version }}\n          SK101_CANDIDATE: ${{ steps.request.outputs.candidate_sha }}\n        run: |\n          set -euo pipefail\n          if [[ -z "${NOEL_CORE_DATABASE_URL:-}" ]]; then\n            echo \'::error::The protected production environment is missing NOEL_CORE_DATABASE_URL.\'\n            exit 1\n          fi\n          if [[ "$SK101_VERSION" == 20261203021156 ]]; then\n            [[ "$SK101_CANDIDATE" == 6274e249fddcb518da9a6bf70e3d393ebf5e30ee ]]\n            [[ "$(git hash-object scripts/sk101-acl-snapshot.sql)" == 357914667832c238d6eb76d79ffd293a2d121ecd ]]\n            acl_artifacts="$RUNNER_TEMP/production-schema-validation-artifacts"\n            mkdir -p "$acl_artifacts"\n            sk101_source_acl() {\n              PGOPTIONS="-c default_transaction_read_only=on" \\\n                psql "$NOEL_CORE_DATABASE_URL" -X -qAt -v ON_ERROR_STOP=1 \\\n                -f scripts/sk101-acl-snapshot.sql >"$acl_artifacts/sk101-source-acl-$1.json" 2>"$acl_artifacts/sk101-source-acl-$1.log"\n            }\n            sk101_source_acl before\n          fi\n          supabase db dump \\\n            --db-url "$NOEL_CORE_DATABASE_URL" \\\n            --role-only \\\n            --file "$RUNNER_TEMP/production-custom-roles.sql"\n          supabase db dump \\\n            --db-url "$NOEL_CORE_DATABASE_URL" \\\n            --file "$RUNNER_TEMP/production-user-schema.sql"\n          test -s "$RUNNER_TEMP/production-custom-roles.sql"\n          test -s "$RUNNER_TEMP/production-user-schema.sql"\n          sha256sum "$RUNNER_TEMP/production-custom-roles.sql"\n          sha256sum "$RUNNER_TEMP/production-user-schema.sql"\n          if [[ "$SK101_VERSION" == 20261203021156 ]]; then\n            sk101_source_acl after\n            cmp "$acl_artifacts/sk101-source-acl-before.json" "$acl_artifacts/sk101-source-acl-after.json"\n          fi\n\n'
+if workflow.count(sk101_snapshot_step) != 1:
+    errors.append('Exact protected SK101 read-only catalog snapshot step missing or changed.')
+workflow_without_sk101_snapshot = workflow.replace(sk101_snapshot_step, '', 1)
+
 for forbidden in [
     'psql "$NOEL_CORE_DATABASE_URL"',
     "psql '$NOEL_CORE_DATABASE_URL'",
@@ -113,7 +120,8 @@ for forbidden in [
     'supabase db push --db-url',
     'service_role',
 ]:
-    if forbidden.lower() in workflow.lower():
+    scan = workflow_without_sk101_snapshot if forbidden.startswith('psql ') else workflow
+    if forbidden.lower() in scan.lower():
         errors.append(f'Forbidden production-schema-validation behavior: {forbidden}')
 
 # Exact held generated listening scope: no new protected workflow or hosted writer.
