@@ -12,7 +12,7 @@ BEGIN
   END IF;
   FOREACH f IN ARRAY ARRAY[
     'public.shared_private_atlas_carrier_admit_management_service_v1(text,text,uuid)'::regprocedure,
-    'public.shared_delegated_course_management_write_service_v1(text,uuid,text,uuid,integer,jsonb)'::regprocedure
+    'public.shared_delegated_course_management_write_service_v1(text,uuid,text,uuid,uuid,integer,jsonb)'::regprocedure
   ] LOOP
     IF NOT EXISTS (
       SELECT 1 FROM pg_proc p WHERE p.oid=f AND p.proacl IS NOT NULL
@@ -30,6 +30,6 @@ END
 $guard$;
 REVOKE EXECUTE ON FUNCTION
   public.shared_private_atlas_carrier_admit_management_service_v1(text,text,uuid),
-  public.shared_delegated_course_management_write_service_v1(text,uuid,text,uuid,integer,jsonb)
+  public.shared_delegated_course_management_write_service_v1(text,uuid,text,uuid,uuid,integer,jsonb)
 FROM anon, authenticated RESTRICT;
 COMMIT;
