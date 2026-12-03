@@ -500,6 +500,13 @@ jobs:
           if title != expected_title:
               raise SystemExit(f'issue title must be exactly: {expected_title}')
 
+          if version == '20261203021156':
+              expected = {'migration_version':'20261203021156', 'release_lane':'shared',
+                          'production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'6274e249fddcb518da9a6bf70e3d393ebf5e30ee'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held numbered SK101 rehearsal authorization required')
+
           # Exact numbered runtime rehearsal: owner and immutable package only.
           # Prevent a differently named/lane/version request from bypassing the signed proof.
           if version == '20261203001156':
