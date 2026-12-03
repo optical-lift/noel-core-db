@@ -573,7 +573,7 @@ jobs:
           fi
           if [[ "$SK101_VERSION" == 20261203021156 ]]; then
             [[ "$SK101_CANDIDATE" == 6274e249fddcb518da9a6bf70e3d393ebf5e30ee ]]
-            [[ "$(git hash-object scripts/sk101-acl-snapshot.sql)" == c0b00215e8d3a6644059e28fc76f4eec77fe6df4 ]]
+            [[ "$(git hash-object scripts/sk101-acl-snapshot.sql)" == 357914667832c238d6eb76d79ffd293a2d121ecd ]]
             acl_artifacts="$RUNNER_TEMP/production-schema-validation-artifacts"
             mkdir -p "$acl_artifacts"
             sk101_source_acl() {
