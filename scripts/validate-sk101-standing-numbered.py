@@ -240,26 +240,36 @@ def main():
         return json.loads(sql(f"""SELECT coalesce(jsonb_agg(to_jsonb(r) ORDER BY r.revision_number),'[]')
           FROM atlas.teaching_course_unit_order_revisions r WHERE r.course_id='{course}'"""))
 
-    initial_positions = positions()
-    history = order_history()
-    check(initial_positions == [(unit, 1), (unit2, 2)], "complete initial Unit order")
-    request = packet("unit_move", 0, {"position": 1}, unit2)
-    moved = srv(write_rpc, request)
-    expected_positions = [(unit2, 1), (unit, 2)]
-    check(positions() == expected_positions, "complete Unit identities and final order")
-    check([(item["unitId"], item["position"]) for item in moved["ordering"]] == expected_positions,
-          "exact move receipt ordering")
-    history_after = order_history()
-    check(len(history_after) == len(history) + 1 and history_after[:-1] == history,
-          "prior order history preserved and exactly one revision appended")
-    last = history_after[-1]
-    check(last["edit_request_id"] == request["p_request"] and last["revision_id"] == moved["revisionId"]
-          and last["based_on_revision"] == 0 and last["revision_number"] == 1
-          and last["moved_unit_id"] == unit2 and last["position"] == 1
-          and last["ordering"] == moved["ordering"], "exact new order revision")
-    check(srv(write_rpc, request) == moved and order_history() == history_after
-          and positions() == expected_positions, "replay preserves exact order and appends no revision")
-    check(published_state() == before, "Unit move and replay preserve sealed edition")
+    def prove_move(moved_unit, base_revision, expected_positions):
+        history = order_history()
+        check(len(history) == base_revision, "expected order history length")
+        if base_revision:
+            check(history and history[-1]["revision_number"] == base_revision,
+                  "nonempty order history ends at the expected predecessor")
+
+        request = packet("unit_move", base_revision, {"position": 1}, moved_unit)
+        moved = srv(write_rpc, request)
+        check(positions() == expected_positions, "complete Unit identities and final order")
+        check([(item["unitId"], item["position"]) for item in moved["ordering"]] == expected_positions,
+              "exact move receipt ordering")
+        history_after = order_history()
+        check(len(history_after) == len(history) + 1 and history_after[:-1] == history,
+              "all prior order revisions structurally identical and exactly one revision appended")
+        last = history_after[-1]
+        check(last["edit_request_id"] == request["p_request"] and last["revision_id"] == moved["revisionId"]
+              and last["based_on_revision"] == base_revision and last["revision_number"] == base_revision + 1
+              and last["moved_unit_id"] == moved_unit and last["position"] == 1
+              and last["ordering"] == moved["ordering"], "exact new order revision")
+        check(published_state() == before, "move preserves sealed edition and learner results")
+        check(srv(write_rpc, request) == moved and order_history() == history_after
+              and positions() == expected_positions, "replay preserves exact order and appends no revision")
+        check(published_state() == before, "replay preserves sealed edition and learner results")
+        return history_after
+
+    check(positions() == [(unit, 1), (unit2, 2)], "complete initial Unit order")
+    first_history = prove_move(unit2, 0, [(unit2, 1), (unit, 2)])
+    check(first_history and order_history() == first_history, "first move history survives before second move")
+    prove_move(unit, 1, [(unit, 1), (unit2, 2)])
     members = [{"unitId": unit2, "classUnitId": unit, "depth": "foundational"}]
     mutate(packet("composition_save", 0, {"members": members}))
     check(draft("composition_read")["members"] == members, "composition readback")
