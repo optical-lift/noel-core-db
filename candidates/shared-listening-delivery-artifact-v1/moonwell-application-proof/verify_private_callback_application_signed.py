@@ -60,6 +60,7 @@ class ApplicationProof:
         self.driver = psycopg
         self.proof = proof
         self.connections = 0
+        self.last_sqlstate = None
         self.originals = 0
         self.completions = 0
         self.denials = 0
@@ -80,8 +81,12 @@ class ApplicationProof:
             connect_timeout=10, autocommit=False,
             options="-c statement_timeout=30000 -c lock_timeout=5000")
         self.connections += 1
+        self.last_sqlstate = None
         try:
             yield conn
+        except self.driver.Error as error:
+            self.last_sqlstate = error.sqlstate
+            raise
         finally:
             try:
                 require(int(conn.info.transaction_status) == 0,
@@ -153,8 +158,8 @@ class ApplicationProof:
             try:
                 callbacks.complete_listening(selected)
             except PermissionError:
-                require(self.connections==before+1,
-                        "Expected native callback denial never reached real driver")
+                require(self.connections==before+1 and self.last_sqlstate in ("42501","22023","23514","23505"),
+                        "Expected denial did not reach native callback with bounded SQLSTATE")
                 self.denials+=1
                 return None
             raise AssertionError("Invalid application completion unexpectedly succeeded")
