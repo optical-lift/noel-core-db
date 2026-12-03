@@ -647,7 +647,7 @@ if [[ "$(basename "$candidate_migration")" = 20261203021156_shared_sk101_standin
      [ "$(git -C "$repo_root/candidate" rev-parse HEAD)" != 6274e249fddcb518da9a6bf70e3d393ebf5e30ee ] ||
      [ "$(git hash-object "$candidate_migration")" != 8b1d9fff57ba821a0302cc156070f0a0eb9cb2d7 ] ||
      [ "$(git hash-object "$candidate_validation")" != 88f760093c33b3da02f4293e913c571ff77cf9eb ] ||
-     [ "$(git hash-object "$sk101_standing_management_probe")" != da0a0ed91ddd5ca207cff613cc98b69aecf6c9cd ] ||
+     [ "$(git hash-object "$sk101_standing_management_probe")" != 4ad8300b3804f85648aea2ee33c162ed1aeea073 ] ||
      [ "$(git hash-object "$repo_root/scripts/validate-atlas-c1-signed-http.py")" != 1b82e698705e473280f1fc55b0e762bce243effb ] ||
      [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ]; then
     echo 'Refuse numbered SK101 rehearsal without exact isolated inputs.' >&2
