@@ -640,6 +640,22 @@ if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_sk101_standing_m
   signed_sk101_standing_management_probe=true
 fi
 
+# Exact numbered SK101 rehearsal uses the same disposable signed probe path.
+if [[ "$(basename "$candidate_migration")" = 20261203021156_shared_sk101_standing_management_v1.sql ]]; then
+  sk101_standing_management_probe="$repo_root/scripts/validate-sk101-standing-numbered.py"
+  if [ "$lane" != shared ] || [ -n "$candidate_fixture" ] || [ -z "$candidate_validation" ] ||
+     [ "$(git -C "$repo_root/candidate" rev-parse HEAD)" != 6274e249fddcb518da9a6bf70e3d393ebf5e30ee ] ||
+     [ "$(git hash-object "$candidate_migration")" != 8b1d9fff57ba821a0302cc156070f0a0eb9cb2d7 ] ||
+     [ "$(git hash-object "$candidate_validation")" != 88f760093c33b3da02f4293e913c571ff77cf9eb ] ||
+     [ "$(git hash-object "$sk101_standing_management_probe")" != da0a0ed91ddd5ca207cff613cc98b69aecf6c9cd ] ||
+     [ "$(git hash-object "$repo_root/scripts/validate-atlas-c1-signed-http.py")" != 1b82e698705e473280f1fc55b0e762bce243effb ] ||
+     [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ]; then
+    echo 'Refuse numbered SK101 rehearsal without exact isolated inputs.' >&2
+    exit 2
+  fi
+  signed_sk101_standing_management_probe=true
+fi
+
 # Exact admission transition. Keep the previously released management SQL in the schema snapshot.
 if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_sk101_management_admission_clone_only_v1[.]sql$ ]]; then
   sk101_admission_probe="$repo_root/candidate/candidates/shared-sk101-management-admission-v1/validate-management-admission-signed-http.py"
@@ -2078,10 +2094,14 @@ if [ "$signed_sk101_standing_management_probe" = true ]; then
   phase="signed SK101 standing management"
   sk101_probe_dir="$(mktemp -d)"
   cp "$repo_root/scripts/validate-atlas-c1-signed-http.py" "$sk101_standing_management_probe" "$sk101_probe_dir/"
-  python3 "$sk101_probe_dir/validate-standing-management.py" --db-url "$database_url" \
+  python3 "$sk101_probe_dir/$(basename "$sk101_standing_management_probe")" --db-url "$database_url" \
     --output "$artifacts_dir/sk101-standing-management-signed-receipt.txt" \
     >"$artifacts_dir/sk101-standing-management-signed-local.log" 2>&1
-  test "$(cat "$artifacts_dir/sk101-standing-management-signed-receipt.txt")" = 'PASS signed SK101 standing management and reviewed subsequent edition'
+  if [[ "$(basename "$candidate_migration")" = 20261203021156_shared_sk101_standing_management_v1.sql ]]; then
+    test "$(cat "$artifacts_dir/sk101-standing-management-signed-receipt.txt")" = 'PASS numbered SK101 standing management, ordering history, private ACLs and reviewed subsequent edition'
+  else
+    test "$(cat "$artifacts_dir/sk101-standing-management-signed-receipt.txt")" = 'PASS signed SK101 standing management and reviewed subsequent edition'
+  fi
 fi
 
 if [ "$signed_sk101_draft_fence_probe" = true ]; then
