@@ -239,6 +239,7 @@ BEGIN
 END
 $tests$;
 \ir 10_corrective_revalidation_fictional_pg17.sql
+\ir 12_corrective_campaign_offer_fictional_pg17.sql
 ROLLBACK;
 SELECT CASE WHEN to_regnamespace('atlas') IS NULL AND to_regnamespace('fixture') IS NULL
  THEN 'FICTIONAL_SCHEMA_ROLLBACK=PASS' ELSE 'FICTIONAL_SCHEMA_ROLLBACK=FAIL' END;
