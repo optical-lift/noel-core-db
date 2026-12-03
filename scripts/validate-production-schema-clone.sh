@@ -194,6 +194,7 @@ signed_generated_listening_storage_probe=false
 signed_private_mp3_profile_probe=false
 signed_private_callback_executor_probe=false
 signed_private_callback_runtime_probe=false
+signed_moonwell_application_probe=false
 signed_private_course_working_loop_probe=false
 signed_sk101_course_management_probe=false
 signed_sk101_admission_probe=false
@@ -517,6 +518,44 @@ fi
 
 # HELD signed runtime login: same protected local clone and native fixtures.
 # SQL and ACL postconditions are identical to the earlier successful clone.
+# Exact held application proof: same native fixture, no role recreation.
+if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_moonwell_application_signed_clone_only_v1[.]sql$ ]]; then
+  app_dir="$repo_root/candidate/candidates/shared-listening-delivery-artifact-v1/moonwell-application-proof"
+  native_dir="$repo_root/candidates/shared-listening-delivery-artifact-v1"
+  if [ "$lane" != shared ] || [ -n "$candidate_fixture" ] || [ -z "$candidate_validation" ] ||
+     [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ] ||
+     [ "$(git -C "$repo_root/candidate" rev-parse HEAD)" != 420ded1cfbe5b9a5fa218fddb590068bd12674cf ] ||
+     [ "$(git hash-object "$candidate_migration")" != 1ca3f91bd69efb065ff8b38a3fa52fbcf30130f6 ] ||
+     [ "$(git hash-object "$candidate_validation")" != 341d8b255033407dd87a9fe0b05d46e0d105caa8 ] ||
+     [ "$(git hash-object "$native_dir/verify_private_callback_runtime_signed.py")" != 944c6d2bef403abf899f92ce3fa8343bb3860c11 ] ||
+     [ "$(git hash-object "$native_dir/verify_private_callback_executor_signed.py")" != 2431a312b1002bc05241bafad1c81da002dfa7df ] ||
+     [ "$(git hash-object "$native_dir/verify_generated_listening_storage_signed.py")" != e7d3f38887ea1419940bf371f1dbb8aea7b16455 ] ||
+     [ "$(git hash-object "$app_dir/clone_only.sql")" != 1ca3f91bd69efb065ff8b38a3fa52fbcf30130f6 ] ||
+     [ "$(git hash-object "$app_dir/verify_private_callback_application_signed.py")" != 87686a932ce804a12357f1b3e7fffdc17ed46b3d ] ||
+     [ "$(git hash-object "$app_dir/source/native_listening_source_evidence.py")" != af71252767796172d282ef00ea093e835bdbfc18 ] ||
+     [ "$(git hash-object "$app_dir/source/private_native_callback_host.py")" != 586c6f6cd1df098bdd8e8e48a8baaf354b23d707 ] ||
+     [ "$(git hash-object "$app_dir/source/private_native_callback_executor.py")" != 8965b7aaedcd7ecf8b21d735b4d6e3acd0f8b7ca ] ||
+     [ "$(git hash-object "$app_dir/source/private_native_callback_transaction.py")" != a8bf3b4aa8175b97243c1c11342989b85c205ad7 ] ||
+     [ "$(git hash-object "$app_dir/source/requirements-private-callback.lock")" != f67223728d8d87f2c38d9890725b46594dcd5e57 ]; then
+    echo 'Refuse unpinned Moonwell application proof or noncanonical native fixture.' >&2
+    exit 2
+  fi
+  # Copy only pinned candidate test inputs alongside the existing native fixture.
+  # Candidate remains a held snapshot; no new canonical application implementation.
+  app_runtime="$runtime_dir/moonwell-proof"
+  mkdir -p "$app_runtime/moonwell-application-proof/source"
+  cp "$native_dir/verify_private_callback_runtime_signed.py" "$native_dir/verify_private_callback_executor_signed.py" \
+     "$native_dir/verify_generated_listening_storage_signed.py" "$app_runtime/"
+  cp "$app_dir/verify_private_callback_application_signed.py" "$app_runtime/moonwell-application-proof/"
+  cp "$app_dir/source/"{native_listening_source_evidence.py,private_native_callback_host.py,private_native_callback_executor.py,private_native_callback_transaction.py,requirements-private-callback.lock} "$app_runtime/moonwell-application-proof/source/"
+  python3 -m venv "$runtime_dir/moonwell-venv"
+  app_python="$runtime_dir/moonwell-venv/bin/python"
+  "$app_python" -m pip install --require-hashes --only-binary=:all: -r "$app_runtime/moonwell-application-proof/source/requirements-private-callback.lock"
+  "$app_python" -m py_compile "$app_runtime/moonwell-application-proof/"*.py "$app_runtime/moonwell-application-proof/source/"*.py
+  signed_moonwell_application_probe=true
+  signed_private_callback_runtime_probe=true
+fi
+
 if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_private_callback_runtime_signed_login_clone_only_v1[.]sql$ ]] || [ "$(basename "$candidate_migration")" = "20261203001156_shared_private_callback_runtime_login_v1.sql" ]; then
   native_dir="$repo_root/candidates/shared-listening-delivery-artifact-v1"
   runtime_signed_proof="$native_dir/verify_private_callback_runtime_signed.py"
@@ -2804,10 +2843,17 @@ PY_CALLBACK_EXISTING_STORAGE_POLICIES
     # role using the helper's in-memory, loopback-only disposable credential.
     phase="genuine signed runtime login and native Storage proof"
     psql "$database_url" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema'" >"$artifacts_dir/private-callback-local-reload.log" 2>&1
+    if [ "$signed_moonwell_application_probe" = true ]; then
+      (cd "$project_dir"; "$app_python" "$app_runtime/moonwell-application-proof/verify_private_callback_application_signed.py" \
+        --db-url "$database_url" --output "$artifacts_dir/signed-moonwell-application-summary.txt") \
+        >"$artifacts_dir/signed-moonwell-application.log" 2>&1
+      test "$(cat "$artifacts_dir/signed-moonwell-application-summary.txt")" = 'PASS exact held application driver and signed native Storage metadata, first-master/profile selection, private callbacks/replay/denial and disposable credential cleanup; loopback only, no production TLS or host activation.'
+    else
     (cd "$project_dir"; python3 "$runtime_signed_proof" --db-url "$database_url" \
       --output "$artifacts_dir/signed-private-callback-runtime-summary.txt") \
       >"$artifacts_dir/signed-private-callback-runtime.log" 2>&1
     test "$(cat "$artifacts_dir/signed-private-callback-runtime-summary.txt")" = 'PASS genuine disposable runtime login, fixed SET LOCAL callbacks, signed native GoTrue/Storage, transaction reset and denial; no publication or hosted credentials.'
+    fi
     # Repeat exact passwordless ACL proof after temporary credential cleanup.
     psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$candidate_validation" \
       >"$artifacts_dir/runtime-post-cleanup-postconditions.log" 2>&1
@@ -2905,7 +2951,9 @@ if [ "$pre1_rest_proof" = true ]; then
 fi
 
 
-if [ "$signed_private_callback_runtime_probe" = true ]; then
+if [ "$signed_moonwell_application_probe" = true ]; then
+  printf '\nSIGNED Moonwell application: exact held source, real psycopg, genuine local GoTrue/Storage metadata and byte parity, canonical first-master/profile, private callbacks/replay/denial, cleanup. TEST ONLY; no production TLS, host activation or publication.\n' >> "$artifacts_dir/summary.md"
+elif [ "$signed_private_callback_runtime_probe" = true ]; then
   printf '\nSIGNED private callback runtime: genuine dedicated password-authenticated loopback LOGIN, exact SET LOCAL two-wrapper transactions, native GoTrue/Storage, direct/unrelated-role denial, transaction reset, temporary password revoked and passwordless ACL postconditions rechecked. TEST ONLY; no production login, media, host or publication.\n' >> "$artifacts_dir/summary.md"
 fi
 if [ "$signed_private_callback_executor_probe" = true ]; then
