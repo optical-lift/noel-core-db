@@ -35,6 +35,11 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 8f9f03d203f1a84c13f1c81ba86acdae49a83ef6
+          path: .fictional-u2e-source
+          persist-credentials: false
       - name: Verify exact held source and fictional-only substrate
         env:
           EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
@@ -45,9 +50,16 @@ jobs:
           test "$(git hash-object candidates/atlas_uni_ops_c_u2c_single_rulebook_cutover_v1/01_single_authority_arbiter_held.sql)" = '4bf387ad518b4eaffa4d90de8e468906404cd703'
           test "$(git hash-object candidates/atlas_uni_ops_c_u2c_single_rulebook_cutover_v1/06_corrective_readiness_evidence_held.sql)" = '8f87df7c808b5f95bfc8d38ce49ef3ee9f2f207f'
           test "$(git hash-object candidates/atlas_uni_ops_c_u2c_single_rulebook_cutover_v1/07_corrective_readiness_postconditions_held.sql)" = '4d707d2b198d222b1d232c294599bde8d7bd1c33'
-          test "$(git hash-object candidates/atlas_uni_ops_c_u2c_single_rulebook_cutover_v1/08_corrective_readiness_fictional_pg17.sql)" = '69ed53637f69615b998c17b7739973dddba37938'
+          test "$(git hash-object candidates/atlas_uni_ops_c_u2c_single_rulebook_cutover_v1/08_corrective_readiness_fictional_pg17.sql)" = '9b707b59ae8cf4595520ada106bace842c56eb96'
           test "$(git hash-object candidates/atlas_uni_ops_c_u2c_single_rulebook_cutover_v1/09_corrective_prework_evidence_revalidation_held.sql)" = '9e9f1084afa497bd32540202be363224292d6dcd'
           test "$(git hash-object candidates/atlas_uni_ops_c_u2c_single_rulebook_cutover_v1/10_corrective_revalidation_fictional_pg17.sql)" = '6d19b94005f61820e4b2ed21ffdd92b44631ed04'
+          test "$(git -C .fictional-u2e-source rev-parse HEAD)" = '8f9f03d203f1a84c13f1c81ba86acdae49a83ef6'
+          test "$(git hash-object candidates/atlas_uni_ops_c_u2_prework_candidate_offer_v1/candidate.sql)" = '5881e9496b850b8ceefc5d1ee395d2c1218dacb3'
+          test "$(git hash-object candidates/atlas_uni_ops_c_u2_prework_candidate_offer_v1/finalize_accepted_source_bridge_held.sql)" = '666922bbc23475cd6b5a388c8478822ea675db96'
+          test "$(git hash-object .fictional-u2e-source/candidates/atlas_uni_ops_c_u2e_seasonal_scheduler_mandate_v1/01_pending_campaign_root_source_held.sql)" = 'a558a8bd09e9e470ec82619193e3162b6818f0f7'
+          test "$(git hash-object .fictional-u2e-source/candidates/atlas_uni_ops_c_u2e_seasonal_scheduler_mandate_v1/02_close_ungoverned_offer_and_finalizer_held.sql)" = '4fdc9cf56cefe6c70ec5af24ec43f7a5e8a72015'
+          test "$(git hash-object candidates/atlas_uni_ops_c_u2c_single_rulebook_cutover_v1/11_corrective_campaign_offer_held.sql)" = '6aae5172a515d54364967fd0f2f8008ac5bb744b'
+          test "$(git hash-object candidates/atlas_uni_ops_c_u2c_single_rulebook_cutover_v1/12_corrective_campaign_offer_fictional_pg17.sql)" = '7a2ddc2741608226c2c3eec812d437ede2b74c9e'
           test "$PGHOST" = '127.0.0.1'
           test "$PGDATABASE" = 'corrective_synthetic'
           test "$(psql -Atqc 'SHOW server_version_num' | cut -c 1-2)" = '17'
