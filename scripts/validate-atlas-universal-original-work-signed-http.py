@@ -343,10 +343,84 @@ def main():
         deny_internal_legacy(args.db_url,api,key,worker,old_reader,old_args)
     print("PASS thirteen signed internal broad-farm source denials")
 
-    actual=ok(api,key,worker,"report_connected_person_company_work_self_api_v1",
-          dict(p_work_item_id=bed3,p_result_kind="completed",
-               p_idempotency_key="clone-universal-bed3-physical-actual",
-               p_payload={"physicalActual":"Stakes installed on fictional Bed 3"}))
+    # This is the source path the protected #2522 signed packet actually runs.
+    # Two separate real local GoTrue worker sessions compete for the SAME
+    # existing Bed 3 original; never broaden completion authority to a peer.
+    bed3_args=dict(
+      p_work_item_id=bed3,p_result_kind="completed",
+      p_idempotency_key="clone-universal-bed3-physical-actual",
+      p_payload={"physicalActual":"Stakes installed on fictional Bed 3"})
+    native_lifecycle=sql(args.db_url,
+       "SELECT to_regclass('atlas.work_lifecycle_events_v1') IS NOT NULL")=="t"
+    if native_lifecycle:
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        other_worker,other_claims=c1.sign_in(api,key,"worker")
+        original_claims=c1.jwt_payload(worker)
+        check(other_claims.get("sub")==c1.WORKER and
+              other_claims.get("session_id") and
+              other_claims.get("session_id")!=original_claims.get("session_id") and
+              sql(args.db_url,"SELECT count(*) FROM auth.sessions WHERE "
+                  f"id='{other_claims['session_id']}'::uuid "
+                  f"AND user_id='{c1.WORKER}'::uuid")=="1",
+              "Two distinct current signed GoTrue worker sessions required")
+        barrier=Barrier(2)
+        def compete(bearer,identity):
+            barrier.wait(timeout=15)
+            return rpc(api,key,bearer,
+              "report_connected_person_company_work_self_api_v1",
+              dict(bed3_args,p_idempotency_key=identity))
+        actions=("clone-universal-bed3-physical-actual",
+                 "clone-universal-bed3-competing-actual")
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            jobs=[pool.submit(compete,tok,key_id) for tok,key_id
+                  in ((worker,actions[0]),(other_worker,actions[1]))]
+            outcomes=[j.result(timeout=35) for j in jobs]
+        succeeded=[(idx,data) for idx,(status,data) in enumerate(outcomes)
+                   if status==200 and isinstance(data,dict) and
+                   data.get("ok") is True and data.get("workState")=="completed"]
+        check(bool(succeeded),"One genuine signed worker must complete Bed 3")
+        for status,data in outcomes:
+            check((status==200 and any(data is item for _,item in succeeded))
+                  or (status in (400,403,409) and isinstance(data,dict)
+                      and data.get("code") in ("23514","23505","42501")),
+                  "Concurrent source behavior must be an accepted receipt "
+                  f"or explicit denial, not a server error: {status}: {str(data)[:160]}")
+        result_id=sql(args.db_url,
+           f"SELECT id::text FROM atlas.work_execution_results "
+           f"WHERE work_item_id='{bed3}'::uuid")
+        check(bool(result_id) and
+              sql(args.db_url,f"SELECT count(*) FROM atlas.work_execution_results "
+                 f"WHERE work_item_id='{bed3}'::uuid")=="1" and
+              sql(args.db_url,f"SELECT count(*) FROM atlas.work_result_acceptances "
+                 f"WHERE work_item_id='{bed3}'::uuid AND decision='accepted'")=="1" and
+              sql(args.db_url,f"SELECT count(*) FROM atlas.work_lifecycle_events_v1 "
+                 f"WHERE work_item_id='{bed3}'::uuid AND "
+                 "event_kind='work_transition_applied' AND from_state='open' "
+                 "AND to_state='completed'")=="1",
+              "Concurrent original Bed 3 generated more than one Result, acceptance or Done")
+        winners=[(i,data) for i,data in succeeded
+                 if data.get("resultId")==result_id]
+        check(len(winners)>=1,"Source Result ID absent from signed accepted receipt")
+        winning_index,actual=winners[0]
+        replay_status,replay=rpc(api,key,other_worker,
+           "report_connected_person_company_work_self_api_v1",
+           dict(bed3_args,p_idempotency_key=actions[winning_index]))
+        check(replay_status==200 and isinstance(replay,dict) and
+              replay.get("resultId")==result_id and
+              replay.get("workState")=="completed",
+              "Same winning Result action must replay across signed sessions")
+        check(sql(args.db_url,f"SELECT count(*) FROM atlas.work_execution_results "
+                  f"WHERE work_item_id='{bed3}'::uuid")=="1" and
+              sql(args.db_url,f"SELECT count(*) FROM atlas.work_lifecycle_events_v1 "
+                  f"WHERE work_item_id='{bed3}'::uuid AND "
+                  "event_kind='work_transition_applied'")=="1",
+              "Replay created second Result or lifecycle Done")
+        print("PASS two signed Bed 3 sessions racing: one original Result, "
+              "accepted evidence and universal Done, exact cross-session replay")
+    else:
+        actual=ok(api,key,worker,
+                  "report_connected_person_company_work_self_api_v1",bed3_args)
     check(actual.get("workItemId")==bed3 and
           sql(args.db_url,f"select work_state from atlas.work_items where id='{bed3}'")
           =="completed" and

@@ -1,0 +1,528 @@
+name: HELD UNI-OPS Farm-Company signed source local clone (owner issue only)
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/held-uni-ops-farm-company-signed-clone.yml'
+  issues:
+    types: [opened, edited, reopened]
+
+permissions:
+  contents: read
+  packages: read
+  issues: read
+  pull-requests: read
+
+concurrency:
+  group: held-uni-ops-farm-company-signed-owner
+  cancel-in-progress: false
+
+jobs:
+  review-source-only:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify owner gate and absence of production mutation
+        shell: bash
+        run: |
+          set -euo pipefail
+          ruby -r yaml -e 'YAML.load_file(".github/workflows/held-uni-ops-farm-company-signed-clone.yml")'
+          python3 - <<'PY'
+          from pathlib import Path
+          w=Path('.github/workflows/held-uni-ops-farm-company-signed-clone.yml').read_text()
+          protected=w.split('\n  validate-protected:\n',1)[1]
+          for required in (
+             "github.event.issue.author_association == 'OWNER'",
+             "github.actor == github.repository_owner",
+             "environment: production",
+             "diagnostic_scope",
+             "NOEL_CORE_DATABASE_URL",
+             "supabase db dump",
+             "scripts/validate-production-schema-clone.sh",
+             "prepare_protected_clone_candidate_held.py",
+             "3f5fc0a705313745d5b5e5232726598f5d75fae8",
+             "candidate/uni-ops-universal-decision-boundary-20261106",
+          ):
+             assert required in protected,required
+          for forbidden in ('supabase db '+'push', 'supabase migration '+'up',
+                            'supabase db reset '+'--linked', 'apply_'+'migration',
+                            'secrets.SUPABASE_'+'SERVICE_ROLE_KEY'):
+             assert forbidden not in protected,forbidden
+          assert protected.index('Snapshot production user schemas read-only') < protected.index('Checkout exact held company source')
+          assert protected.index('Checkout exact held company source') < protected.index('Verify source and generate scratch SQL') < protected.index('Validate through canonical disposable schema clone')
+          import re
+          for key in ('diagnostic_scope','production_target','universal_head','p3_head'):
+             assert re.fullmatch(r'([a-z0-9_]+):\s*([a-zA-Z0-9_-]+)\s*', key+': abc_123'), key
+          print('PASS validated numeric key p3_head along with exact owner issue source fields')
+          # Compile the later allowlisted reporter in the UNPRIVILEGED PR job.
+          # This catches Python syntax errors before an owner issue can run.
+          import textwrap
+          reporter=w.rsplit('      - name: Report allowlisted local failure phase without private diagnostics\n',1)[1]
+          block=reporter.split("          python3 - <<'PY'\n",1)[1].split("\n          PY",1)[0]
+          compile(textwrap.dedent(block),'<redacted-protected-clone-classifier>','exec')
+          assert "first_sql_source={first_source}" in reporter
+          assert "first_sql_class={first_class}" in reporter
+          assert "print(raw)" not in reporter and "print(message)" not in reporter
+          assert "print(private_log)" not in reporter and "print(fixture)" not in reporter
+          for exact in ("fixture_step={fixture_step}",
+                        "fixture_sqlstate={fixture_sqlstate}",
+                        "fixture_sqlstate=code if code in allowed_states else 'other'",
+                        "('guard','DO $fixture_guard$')",
+                        "('operation_reference','INSERT INTO atlas.operation_classes(')",
+                        "('operation_reference_check','DO $verify_reference$')",
+                        "('source_postcondition','DO $verify_native_source$')"):
+              assert exact in reporter,exact
+          print('PASS redacted SQL classifier compiles; only allowlisted Harvest fixture step and SQLSTATE')
+          print('PASS owner issue protected test gate and no production mutation path')
+          PY
+
+      - name: Checkout exact held signed-test sources without protected credentials
+        uses: actions/checkout@v4
+        with:
+          ref: 399ec950d1a8a0c395e6f28dfc2fc887883ba50c
+          path: signed
+          persist-credentials: false
+
+      - name: Checkout exact default-closed held Company receipt wrapper
+        uses: actions/checkout@v4
+        with:
+          ref: a6b9da805f676488ec3be3c55c456ffb72755383
+          path: receipt_transport
+          persist-credentials: false
+
+      - name: Verify signed-source hashes, Python syntax and scratch-only controller
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C signed hash-object candidates/uni_ops_universal_company_decision_v1/tests/validate_farm_company_signed_source_clone.py)" = '1d0fef102fc978b31f993f25544986261e9e99e8'
+          test "$(git -C signed hash-object candidates/uni_ops_universal_company_decision_v1/tests/farm_company_harvest_disposable_fixture.sql)" = '3baef432c0131e1fa168506ae5f494c3f9bd707d'
+          test "$(git -C signed hash-object candidates/uni_ops_universal_company_decision_v1/tests/farm_bed_context_disposable_fixture.sql)" = 'b7943cc5c2fecc2a637df97826112119cff63cd3'
+          test "$(git -C signed hash-object candidates/uni_ops_universal_company_decision_v1/tests/install_farm_company_signed_clone_hook_held.py)" = '9c56d9913b636be6cf0f75c1be3f74a871232791'
+          test "$(git -C receipt_transport hash-object candidates/uni_ops_universal_company_decision_v1/07_company_case_receipt_public_transport_DEFAULT_CLOSED_held.sql)" = '714d7e34265ef883dd939b22ad7cdd701ad917dc'
+          python3 -m py_compile signed/candidates/uni_ops_universal_company_decision_v1/tests/validate_farm_company_signed_source_clone.py
+          python3 -m py_compile signed/candidates/uni_ops_universal_company_decision_v1/tests/install_farm_company_signed_clone_hook_held.py
+          cp scripts/validate-production-schema-clone.sh "$RUNNER_TEMP/held-uniops-local-only.sh"
+          python3 signed/candidates/uni_ops_universal_company_decision_v1/tests/install_farm_company_signed_clone_hook_held.py --controller "$RUNNER_TEMP/held-uniops-local-only.sh"
+          bash -n "$RUNNER_TEMP/held-uniops-local-only.sh"
+          python3 - <<'PY'
+          from pathlib import Path
+          import os,re
+          text=Path(os.environ['RUNNER_TEMP'],'held-uniops-local-only.sh').read_text()
+          assert text.count('signed_company_probe=true')==1
+          assert text.count('UNI-OPS SIGNED HOOK')==1
+          assert "PGOPTIONS='-c uni_ops.disposable_clone=true'" in text
+          fixture=Path('signed/candidates/uni_ops_universal_company_decision_v1/tests/farm_company_harvest_disposable_fixture.sql').read_text()
+          for forbidden in (r'^\s*INSERT\s+INTO\s+atlas\.uni_ops_governed_source_cases',
+                            r'^\s*INSERT\s+INTO\s+atlas\.uni_ops_governed_case_decision_events',
+                            r'^\s*INSERT\s+INTO\s+atlas\.farm_crop_ledger_custody_v1',
+                            r'^\s*GRANT\s+EXECUTE'):
+              assert not re.search(forbidden,fixture,re.I|re.M),forbidden
+          physical=Path('signed/candidates/uni_ops_universal_company_decision_v1/tests/farm_bed_context_disposable_fixture.sql').read_text()
+          assert "uni_ops.disposable_clone" in physical
+          assert "fa510000-0000-4000-8000-000000000001" in physical
+          assert "e5200000-0000-4000-8000-000000000b10" in physical
+          for forbidden in (r'(?im)^\s*INSERT\s+INTO\s+atlas\.work_items\b',
+                            r'(?im)^\s*INSERT\s+INTO\s+atlas\.work_allocations\b',
+                            r'(?im)^\s*GRANT\s+EXECUTE\b'):
+              assert not re.search(forbidden,physical),forbidden
+          print('PASS fixed fictional original Work source; no fake active responsibility or rights')
+          script=Path('signed/candidates/uni_ops_universal_company_decision_v1/tests/validate_farm_company_signed_source_clone.py').read_text()
+          for required in (
+              'def bounded_receipt(token, expected_decision):',
+              'Receipt expanded past reviewed safe fields',
+              'bounded_receipt(owner, None)',
+              'bounded_receipt(owner2, race_winner_event)',
+              'private_signed(db_url, owner2, "receipt",',
+              '"/rest/v1/rpc/" + REST_FUNCS[3]',
+              'rest_receipt(owner, None)',
+              'rest_denial(tokens[label], rest_body, label)',
+              'rest_denial(owner, rest_body, "revoked native root first session")',
+              'GRANT EXECUTE ON FUNCTION',
+              'Temporary clone grant widened beyond authenticated',
+              'NO production grant or release approval',
+              'self_adopt_existing_company_work_owner_self_api_v1',
+              'establish_work_growing_object_context_self_api_v1',
+              'Revoked signed root still read/wrote original Work/Bed context'
+          ):
+              assert required in script,required
+          wrapper=Path('receipt_transport/candidates/uni_ops_universal_company_decision_v1/07_company_case_receipt_public_transport_DEFAULT_CLOSED_held.sql').read_text()
+          assert not re.search(r'(?im)^\s*GRANT\s+EXECUTE\b',wrapper)
+          assert 'REVOKE ALL ON FUNCTION' in wrapper
+          assert 'FROM PUBLIC, anon, authenticated, service_role;' in wrapper
+          hook=Path('signed/candidates/uni_ops_universal_company_decision_v1/tests/install_farm_company_signed_clone_hook_held.py').read_text()
+          assert 'SIGNED_COMPANY_TRANSPORT_SQL' in hook
+          assert 'default-closed known-case transport installed in disposable clone' in hook
+          print('PASS authenticated-only temporary clone grant test and default-closed source, with no production grant')
+          PY
+
+  validate-protected:
+    if: >-
+      github.event_name == 'issues' &&
+      github.event.issue.state == 'open' &&
+      github.event.issue.author_association == 'OWNER' &&
+      github.actor == github.repository_owner &&
+      github.event.issue.title == 'UNI-OPS-01 farm company signed source held test request'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 45
+    steps:
+      - name: Pin exact owner test request before accessing protected schema
+        id: request
+        shell: bash
+        env:
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os,re
+          fields={}
+          for raw in os.environ.get('ISSUE_BODY','').splitlines():
+              m=re.fullmatch(r'([a-z0-9_]+):\s*([a-zA-Z0-9_-]+)\s*',raw)
+              if m:
+                  k,v=m.groups()
+                  if k in fields and fields[k]!=v: raise SystemExit('conflicting source ID')
+                  fields[k]=v
+          required=('diagnostic_scope','production_target','universal_head','p3_head','signed_test_head','receipt_transport_head')
+          if not all(x in fields for x in required):
+              raise SystemExit('missing exact owner-approved test source IDs')
+          if fields['diagnostic_scope']!='uni_ops_farm_company_signed_held_v1':
+              raise SystemExit('this workflow does not admit any other release/diagnostic scope')
+          if fields['production_target']!='zirqkouammpwxlqfbsvf':
+              raise SystemExit('not the exact production READ-ONLY schema source')
+          if not re.fullmatch(r'[0-9a-f]{40}',fields['universal_head']):
+              raise SystemExit('universal source must be an immutable Git commit')
+          if fields['p3_head']!='d608391b3374d8113d869a6338dffab299be1b1e':
+              raise SystemExit('P3 source head changed')
+          if fields['receipt_transport_head']!='a6b9da805f676488ec3be3c55c456ffb72755383':
+              raise SystemExit('Held default-closed receipt source changed')
+          if fields['universal_head']!='fceab782cb87fc8fcd1d595fc8cc51c48e16a31e' or fields['signed_test_head']!='399ec950d1a8a0c395e6f28dfc2fc887883ba50c':
+              raise SystemExit('Exact Company and test source changed')
+          with open(os.environ['GITHUB_OUTPUT'],'a',encoding='utf-8') as f:
+              f.write('signed_test_head='+fields['signed_test_head']+'\n')
+              f.write('receipt_transport_head='+fields['receipt_transport_head']+'\n')
+              f.write('universal_head='+fields['universal_head']+'\n')
+              f.write('p3_head='+fields['p3_head']+'\n')
+          print('PASS owner submitted only the required HELD test scope')
+          PY
+
+      - name: Checkout canonical main validator
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: canonical
+          persist-credentials: false
+
+      - name: Verify original guarded schema-clone custody
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd canonical
+          bash scripts/check-custody.sh
+          bash scripts/check-production-release-contract.sh
+          bash scripts/check-production-schema-validation-contract.sh
+
+      - name: Check all three exact source PRs remain held
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_UNIVERSAL: ${{ steps.request.outputs.universal_head }}
+          EXPECTED_P3: ${{ steps.request.outputs.p3_head }}
+        run: |
+          set -euo pipefail
+          u="$(gh api "repos/$GITHUB_REPOSITORY/pulls/2567" --jq '[.state,(.draft|tostring),.head.ref,.head.sha]|join("|")')"
+          p="$(gh api "repos/$GITHUB_REPOSITORY/pulls/2565" --jq '[.state,(.draft|tostring),.head.ref,.head.sha]|join("|")')"
+          test "$u" = "open|true|candidate/uni-ops-universal-decision-boundary-20261106|$EXPECTED_UNIVERSAL"
+          test "$p" = "open|true|candidate/uni-ops-p3-result-no-successor-20261106|$EXPECTED_P3"
+          base_test="$(gh api "repos/$GITHUB_REPOSITORY/pulls/2575" --jq '[.state,(.draft|tostring),.head.ref,.head.sha]|join("|")')"
+          test "$base_test" = 'open|true|test/uni-ops-farm-company-signed-acceptance-20261106|4ae96a32b6812bc74b16340174306cf62eea295b'
+          receipt_test="$(gh api "repos/$GITHUB_REPOSITORY/pulls/2585" --jq '[.state,(.draft|tostring),.head.ref,.head.sha]|join("|")')"
+          test "$receipt_test" = 'open|true|test/uni-ops-company-case-receipt-signed-20261106|fcc7fec11bcec096b451ca3610dc22a74e0f3d6a'
+          latest_test="$(gh api "repos/$GITHUB_REPOSITORY/pulls/2589" --jq '[.state,(.draft|tostring),.head.ref,.head.sha]|join("|")')"
+          test "$latest_test" = 'open|true|test/uni-ops-company-known-receipt-rest-local-grant-20261106|274800943b23a706806cb5c01dc47b9674bfce34'
+          bed_test="$(gh api "repos/$GITHUB_REPOSITORY/pulls/2595" --jq '[.state,(.draft|tostring),.head.ref,.head.sha]|join("|")')"
+          test "$bed_test" = 'open|true|test/uniops-farm-bed-context-real-signed-20261107|399ec950d1a8a0c395e6f28dfc2fc887883ba50c'
+          transport="$(gh api "repos/$GITHUB_REPOSITORY/pulls/2588" --jq '[.state,(.draft|tostring),.head.ref,.head.sha]|join("|")')"
+          test "$transport" = 'open|true|candidate/uni-ops-company-case-receipt-readonly-transport-held-20261106|a6b9da805f676488ec3be3c55c456ffb72755383'
+          echo 'PASS original and new signed test, Company/P3 and default-closed wrapper draft heads unchanged'
+
+      - name: Install pinned schema-clone CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL https://github.com/supabase/cli/releases/download/v2.116.0/supabase_linux_amd64.tar.gz -o "$RUNNER_TEMP/supabase.tgz"
+          tar -xzf "$RUNNER_TEMP/supabase.tgz" -C "$RUNNER_TEMP" supabase
+          sudo install -m 0755 "$RUNNER_TEMP/supabase" /usr/local/bin/supabase
+          test "$(supabase --version | tail -1)" = '2.116.0'
+
+      - name: Authenticate read-only container image pulls
+        shell: bash
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+          GHCR_USERNAME: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_USERNAME" --password-stdin
+
+      - name: Snapshot production user schemas read-only
+        shell: bash
+        env:
+          NOEL_CORE_DATABASE_URL: ${{ secrets.NOEL_CORE_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          test -n "$NOEL_CORE_DATABASE_URL"
+          supabase db dump --db-url "$NOEL_CORE_DATABASE_URL" --role-only --file "$RUNNER_TEMP/production-custom-roles.sql"
+          supabase db dump --db-url "$NOEL_CORE_DATABASE_URL" --file "$RUNNER_TEMP/production-user-schema.sql"
+          test -s "$RUNNER_TEMP/production-custom-roles.sql"
+          test -s "$RUNNER_TEMP/production-user-schema.sql"
+          echo 'Read-only schema/roles dump completed; never publish contents as artifact'
+
+      - name: Checkout exact held company source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.request.outputs.universal_head }}
+          path: universal
+          persist-credentials: false
+
+      - name: Checkout exact held Farm source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.request.outputs.p3_head }}
+          path: p3
+          persist-credentials: false
+
+      - name: Checkout exact held signed source test
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.request.outputs.signed_test_head }}
+          path: signed
+          persist-credentials: false
+
+      - name: Checkout exact held default-closed receipt transport source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.request.outputs.receipt_transport_head }}
+          path: receipt_transport
+          persist-credentials: false
+
+      - name: Checkout immutable fictional C1 source
+        uses: actions/checkout@v4
+        with:
+          ref: 9af4ab9b203877f048af09e23bac58bf86cd58fe
+          path: c1fixture
+          persist-credentials: false
+
+      - name: Verify source and generate scratch SQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C universal hash-object --no-filters candidates/uni_ops_universal_company_decision_v1/tests/prepare_protected_clone_candidate_held.py)" = '3f5fc0a705313745d5b5e5232726598f5d75fae8'
+          python3 -m py_compile universal/candidates/uni_ops_universal_company_decision_v1/tests/prepare_protected_clone_candidate_held.py
+          python3 universal/candidates/uni_ops_universal_company_decision_v1/tests/prepare_protected_clone_candidate_held.py \
+            --main-checkout canonical --p3-checkout p3 --universal-checkout universal \
+            --output "$RUNNER_TEMP/20261106235959_atlas_uni_ops_company_full_schema_TEST_ONLY.sql"
+          test -s "$RUNNER_TEMP/20261106235959_atlas_uni_ops_company_full_schema_TEST_ONLY.sql"
+          test "$(git -C signed hash-object candidates/uni_ops_universal_company_decision_v1/tests/validate_farm_company_signed_source_clone.py)" = '1d0fef102fc978b31f993f25544986261e9e99e8'
+          test "$(git -C signed hash-object candidates/uni_ops_universal_company_decision_v1/tests/farm_company_harvest_disposable_fixture.sql)" = '3baef432c0131e1fa168506ae5f494c3f9bd707d'
+          test "$(git -C signed hash-object candidates/uni_ops_universal_company_decision_v1/tests/farm_bed_context_disposable_fixture.sql)" = 'b7943cc5c2fecc2a637df97826112119cff63cd3'
+          test "$(git -C signed hash-object candidates/uni_ops_universal_company_decision_v1/tests/install_farm_company_signed_clone_hook_held.py)" = '9c56d9913b636be6cf0f75c1be3f74a871232791'
+          test "$(git -C c1fixture hash-object validation/fixtures/20261028235811_atlas_care_single_done_signed_proof_v1.sql)" = 'e877d93323ddc67d8778be8bea1dfa34319cc85c'
+          test "$(git -C receipt_transport hash-object candidates/uni_ops_universal_company_decision_v1/07_company_case_receipt_public_transport_DEFAULT_CLOSED_held.sql)" = '714d7e34265ef883dd939b22ad7cdd701ad917dc'
+          python3 -m py_compile signed/candidates/uni_ops_universal_company_decision_v1/tests/validate_farm_company_signed_source_clone.py signed/candidates/uni_ops_universal_company_decision_v1/tests/install_farm_company_signed_clone_hook_held.py
+          test ! -e "canonical/supabase/migrations/20261106235959_atlas_uni_ops_company_full_schema_TEST_ONLY.sql"
+          echo 'PASS fixed nine-source scratch candidate; never generated a releasable migration'
+
+      - name: Prepare ephemeral exact-source local GoTrue hook only
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 signed/candidates/uni_ops_universal_company_decision_v1/tests/install_farm_company_signed_clone_hook_held.py \
+            --controller canonical/scripts/validate-production-schema-clone.sh
+          bash -n canonical/scripts/validate-production-schema-clone.sh
+          echo 'PASS signed test hook attached to disposable checkout only'
+
+      - name: Validate through canonical disposable schema clone
+        id: clone_validation
+        shell: bash
+        env:
+          SIGNED_COMPANY_C1_FIXTURE: ${{ github.workspace }}/c1fixture/validation/fixtures/20261028235811_atlas_care_single_done_signed_proof_v1.sql
+          SIGNED_COMPANY_HARVEST_FIXTURE: ${{ github.workspace }}/signed/candidates/uni_ops_universal_company_decision_v1/tests/farm_company_harvest_disposable_fixture.sql
+          SIGNED_COMPANY_PROBE_SCRIPT: ${{ github.workspace }}/signed/candidates/uni_ops_universal_company_decision_v1/tests/validate_farm_company_signed_source_clone.py
+          SIGNED_COMPANY_TRANSPORT_SQL: ${{ github.workspace }}/receipt_transport/candidates/uni_ops_universal_company_decision_v1/07_company_case_receipt_public_transport_DEFAULT_CLOSED_held.sql
+          SIGNED_COMPANY_WORK_BED_FIXTURE: ${{ github.workspace }}/signed/candidates/uni_ops_universal_company_decision_v1/tests/farm_bed_context_disposable_fixture.sql
+        run: |
+          set -euo pipefail
+          # All raw startup, JWT, schema and SQL diagnostic text remains ephemeral.
+          bash canonical/scripts/validate-production-schema-clone.sh \
+            --migration-version 20261106235959 \
+            --release-lane atlas \
+            --candidate-migration "$RUNNER_TEMP/20261106235959_atlas_uni_ops_company_full_schema_TEST_ONLY.sql" \
+            --candidate-validation universal/candidates/uni_ops_universal_company_decision_v1/deferred_postconditions.sql \
+            --roles-dump "$RUNNER_TEMP/production-custom-roles.sql" \
+            --schema-dump "$RUNNER_TEMP/production-user-schema.sql" \
+            --artifacts-dir "$RUNNER_TEMP/uniops-company-clone-artifacts" \
+            >"$RUNNER_TEMP/uniops-company-private-run.log" 2>&1
+          test -s "$RUNNER_TEMP/uniops-company-clone-artifacts/uniops-farm-company-signed-summary.txt"
+          grep -q '^PASS local real GoTrue sessions' "$RUNNER_TEMP/uniops-company-clone-artifacts/uniops-farm-company-signed-summary.txt"
+
+      - name: Report allowlisted local failure phase without private diagnostics
+        if: always()
+        shell: bash
+        env:
+          CLONE_VALIDATION_OUTCOME: ${{ steps.clone_validation.outcome }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os,re
+          from pathlib import Path
+
+          base=Path(os.environ['RUNNER_TEMP'])/'uniops-company-clone-artifacts'
+          summary=base/'summary.md'
+          content=summary.read_text(encoding='utf-8',errors='replace')[:16000] if summary.is_file() else ''
+          # Only known phase IDENTIFIERS may escape a protected runner; never
+          # print a source dump, SQL error body, role, credential, or path.
+          allowed={
+              'release-lane custody check','validation fixture safety check',
+              'schema dump sanitation','disposable database startup',
+              'production custom-role restore','production user-schema restore',
+              'baseline domain schema lint','candidate validation fixture application',
+              'candidate migration application','candidate migration postconditions',
+              'candidate domain schema lint','candidate lint delta comparison',
+              'local database advisors','complete',
+              'signed Farm-to-Company original C1 fixture',
+              'native nonweekly Harvest generated source witness',
+              'default-closed known-case transport installed in disposable clone',
+              'source-guarded fictional Work-to-Bed prerequisites',
+              'exact original Harvest Journal manifest',
+              'genuine signed Farm-to-Company private source matrix'
+          }
+          phase='not_reported'
+          for tag in ('FAILED during ','Validation command exited during `'):
+              pos=content.rfind(tag)
+              if pos>=0:
+                  line=content[pos+len(tag):].splitlines()[0].strip().strip('*.` ')
+                  if line in allowed: phase=line
+                  break
+
+          category='none'
+          if os.environ.get('CLONE_VALIDATION_OUTCOME')=='failure':
+              category='unclassified_local_failure'
+              if phase=='disposable database startup':
+                  candidates=sorted(base.glob('disposable-database-startup-attempt-*.log'))
+                  # Categorization is fixed vocabulary; no diagnostic text echoed.
+                  body='\n'.join(x.read_text(encoding='utf-8',errors='replace')[-150000:] for x in candidates if x.is_file()).lower()
+                  patterns=(
+                     ('registry_throttling',r'toomanyrequests|too many requests|rate[ -]?limit|rate exceeded|\b429\b'),
+                     ('local_port_conflict',r'address already in use|port is already allocated|port is in use'),
+                     ('container_health_failure',r'container is not healthy|failed health check|health check failed|container .* unhealthy'),
+                     ('local_role_or_auth_failure',r'password authentication failed|fatal: +role .* does not exist'),
+                     ('local_docker_failure',r'cannot connect to the docker daemon|error response from daemon'),
+                     ('local_initdb_failure',r'initdb: error|database system is shut down')
+                  )
+                  for label,pattern in patterns:
+                      if re.search(pattern,body):
+                          category=label
+                          break
+
+          # Classify FIRST candidate SQL failure by reviewed source segment,
+          # never emit raw psql errors, table/column names, SQL or personal data.
+          first_source='not_applicable'
+          first_class='not_applicable'
+          if phase=='candidate migration application':
+              first_source='unlocated'
+              first_class='unclassified_candidate_sql'
+              log=base/'candidate-migration.log'
+              candidate=Path(os.environ['RUNNER_TEMP'])/'20261106235959_atlas_uni_ops_company_full_schema_TEST_ONLY.sql'
+              if log.is_file():
+                  raw=log.read_text(encoding='utf-8',errors='replace')[:300000]
+                  line_match=re.search(r'(?m)^psql:.*?:(\d+):\s+(?:ERROR|FATAL):\s*(.*)$',raw)
+                  if line_match:
+                      line_number=int(line_match.group(1))
+                      message=line_match.group(2).lower()
+                      classes=(
+                          ('missing_relation',r'relation .+ does not exist'),
+                          ('missing_column',r'column .+ does not exist'),
+                          ('missing_function',r'function .+ does not exist'),
+                          ('missing_constraint',r'constraint .+ does not exist'),
+                          ('missing_type',r'type .+ does not exist'),
+                          ('source_syntax_error',r'syntax error'),
+                          ('duplicate_existing_object',r'already exists'),
+                          ('ownership_or_privilege_denial',r'permission denied|must be owner of'),
+                          ('constraint_or_index_conflict',r'violates .* constraint|could not create unique index|duplicate key value'),
+                          ('source_drift_guard',r'changed|must not|source|ledger|governor|unsupported|refus'),
+                          ('wrong_type_or_operator',r'operator does not exist|cannot cast|invalid input syntax'),
+                      )
+                      for label,pattern in classes:
+                          if re.search(pattern,message):
+                              first_class=label
+                              break
+                      if candidate.is_file():
+                          markers={}
+                          safe_names={
+                              '20261026010327_atlas_farm_crop_custody_and_work_growing_object_link_v1.sql':'native_farm_custody',
+                              '14_harvest_bucket_result_no_automatic_preparation_held.sql':'nonweekly_harvest',
+                              '15_seed_inventory_result_no_auto_shortfall_task_held.sql':'seed_inventory',
+                              '01_domain_neutral_source_and_decision_records_held.sql':'company_case_schema',
+                              '02_private_company_governor_decision_writer_held.sql':'company_decision_writer',
+                              '03_private_current_governor_case_receipt_held.sql':'company_case_receipt',
+                              '06_bounded_existing_subject_disclosure_extension_held.sql':'native_subject_disclosure',
+                              '04_verified_farm_source_to_company_case_adapter_held.sql':'farm_source_adapter',
+                              '05_farm_to_one_company_governor_decision_wrapper_held.sql':'farm_governor_wrapper'
+                          }
+                          for ix,line in enumerate(candidate.read_text(encoding='utf-8',errors='replace').splitlines(),1):
+                              if line.startswith('-- BEGIN HELD EXACT SOURCE '):
+                                  name=line.rsplit('/',1)[-1]
+                                  if name in safe_names: markers[ix]=safe_names[name]
+                          for position in sorted(markers):
+                              if position<=line_number: first_source=markers[position]
+                              else: break
+          # Classify only the FIRST fictional Harvest fixture failure.
+          # Raw SQL, paths, identities and errors remain inside disposable CI.
+          fixture_step='not_applicable'
+          fixture_sqlstate='not_applicable'
+          if phase=='native nonweekly Harvest generated source witness':
+              fixture_step='unlocated'
+              fixture_sqlstate='unclassified'
+              logfile=base/'uniops-signed-harvest-fixture.log'
+              fixture=Path(os.environ['GITHUB_WORKSPACE'])/'signed'/'candidates'/'uni_ops_universal_company_decision_v1'/'tests'/'farm_company_harvest_disposable_fixture.sql'
+              if logfile.is_file() and fixture.is_file():
+                  private_log=logfile.read_text(encoding='utf-8',errors='replace')[:120000]
+                  first=re.search(r'(?m)^psql:[^\n]*?:(\d+):\s+(?:ERROR|FATAL):\s+([A-Z0-9]{5}):',private_log)
+                  if first:
+                      fail_line=int(first.group(1))
+                      allowed_states={
+                          '22023','22P02','23502','23503','23505','23514',
+                          '42501','42703','42883','42P01','42704','42601',
+                          'P0001','40P01','55000','22001'
+                      }
+                      code=first.group(2)
+                      fixture_sqlstate=code if code in allowed_states else 'other'
+                      allowed_steps=(
+                         ('guard','DO $fixture_guard$'),
+                         ('operation_reference','INSERT INTO atlas.operation_classes('),
+                         ('operation_reference_check','DO $verify_reference$'),
+                         ('task','INSERT INTO atlas.tasks('),
+                         ('crop_cycle','INSERT INTO atlas.crop_cycles('),
+                         ('task_crop_relation','INSERT INTO atlas.task_crop_cycles('),
+                         ('harvest_batch','INSERT INTO atlas.flower_harvest_batches('),
+                         ('bucket_observation','INSERT INTO atlas.flower_harvest_bucket_observations('),
+                         ('source_postcondition','DO $verify_native_source$')
+                      )
+                      for i,line in enumerate(fixture.read_text(encoding='utf-8').splitlines(),1):
+                          for label,marker in allowed_steps:
+                              if i<=fail_line and line.strip()==marker:
+                                  fixture_step=label
+          # Printed fields are fixed enum labels and allowlisted SQLSTATE.
+          outcome=os.environ.get('CLONE_VALIDATION_OUTCOME','unknown')
+          if outcome not in ('success','failure','cancelled','skipped'): outcome='unknown'
+          report=f'HELD schema-clone outcome={outcome}; sanitized_phase={phase}; startup_class={category}; first_sql_source={first_source}; first_sql_class={first_class}; fixture_step={fixture_step}; fixture_sqlstate={fixture_sqlstate}'
+          print(report)
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a',encoding='utf-8') as out:
+              out.write(report+'\n')
+              out.write('No raw production schema, SQL, role, user identity, or secret diagnostics published.\n')
+              out.write('No production write or release, no Person Work/Clock; protected private source methods remain ungranted to REST.\n')
+          PY

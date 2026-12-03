@@ -1,0 +1,318 @@
+name: Atlas Option C P0C protected signed contextual clone
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/atlas-option-c-p0c-protected-signed-clone.yml'
+  issues:
+    types: [opened, edited, reopened]
+permissions:
+  contents: read
+  packages: read
+jobs:
+  source-only:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Audit issue-only production credential boundary
+        shell: bash
+        run: |
+          set -euo pipefail
+          ruby -ryaml -e 'YAML.load_file(".github/workflows/atlas-option-c-p0c-protected-signed-clone.yml")'
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path(".github/workflows/atlas-option-c-p0c-protected-signed-clone.yml").read_text()
+          protected=p.split("\n  protected-signed-local:\n",1)[1]
+          for required in (
+            "github.event.issue.author_association == 'OWNER'",
+            "github.actor == github.repository_owner",
+            "environment: production",
+            "candidate_sha:",
+            "NOEL_CORE_DATABASE_URL",
+            "Snapshot production user schema and roles READ ONLY",
+            "Checkout immutable held source AFTER snapshot",
+            "scripts/validate-production-schema-clone.sh",
+            "option_c_contextual_signed_fixture_HELD.sql",
+            "atlas_option_c_contextual_review_signed_clone_only_v1",
+            "signed-option-c-context-summary.txt",
+            "test -s",
+          ):
+            assert required in protected,required
+          assert protected.index("Snapshot production user schema and roles READ ONLY") < protected.index("Checkout immutable held source AFTER snapshot")
+          assert protected.count("NOEL_CORE_DATABASE_URL:")==1
+          for bad in ("supabase db push","supabase migration up",
+                      "supabase db reset --linked","apply_migration",
+                      "secrets.SUPABASE_SERVICE_ROLE_KEY","gh pr merge"):
+            assert bad not in protected,bad
+          assert "option_c_clone_phase=" in protected
+          assert "option_c_signed_checkpoint=" in protected
+          assert "option_c_signed_acceptance_class=" in protected
+          assert "OPTION_C_P1B_ACCEPTANCE_CLASS=" in protected
+          assert "not_allowlisted" in protected and "not_reported" in protected
+          assert "print(matches)" not in protected and "print(msg)" not in protected
+          assert "option_c_signed_bounded_error=" in protected
+          assert "audited.get(match[-1],\"other_rpc\")" in protected
+          assert "print(reason)" not in protected
+          assert "checkpoints.get(line.strip())" in protected
+          assert "print(line)" not in protected
+          assert "Report only allowlisted failed clone phase" in protected
+          assert "print(raw)" not in protected and "print(text)" not in protected
+          print("PASS immutable owner-only disposable signed clone; live snapshot read-only")
+          PY
+  protected-signed-local:
+    if: >-
+      github.event_name == 'issues' &&
+      github.event.issue.state == 'open' &&
+      github.event.issue.author_association == 'OWNER' &&
+      github.actor == github.repository_owner &&
+      github.event.issue.title == 'Atlas Option C P0C: protected signed clone gate'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 55
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Bind owner-approved immutable candidate SHA
+        id: request
+        shell: bash
+        env:
+          ISSUE_BODY: ${{ github.event.issue.body }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os,re
+          s=os.environ.get("ISSUE_BODY","")
+          a=re.findall(r"^candidate_sha:\s*([0-9a-f]{40})\s*$",s,re.M)
+          target=re.findall(r"^production_target:\s*([a-z0-9]+)\s*$",s,re.M)
+          if len(a)!=1 or target!=["zirqkouammpwxlqfbsvf"]:
+            raise SystemExit("Exact source commit and correct project scope required")
+          with open(os.environ["GITHUB_OUTPUT"],"a") as f:
+            f.write("sha="+a[0]+"\n")
+          PY
+      - name: Checkout trusted canonical test harness
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Verify canonical source custody and clone contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/check-custody.sh
+          bash scripts/check-production-schema-validation-contract.sh
+          bash -n scripts/validate-production-schema-clone.sh
+      - name: Install pinned Supabase CLI and authenticate registry
+        shell: bash
+        env:
+          GHCR_USERNAME: ${{ github.actor }}
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl -fsSL https://github.com/supabase/cli/releases/download/v2.116.0/supabase_linux_amd64.tar.gz -o "$RUNNER_TEMP/supabase.tgz"
+          tar -xzf "$RUNNER_TEMP/supabase.tgz" -C "$RUNNER_TEMP" supabase
+          sudo install -m 0755 "$RUNNER_TEMP/supabase" /usr/local/bin/supabase
+          test "$(supabase --version | tail -n1)" = "2.116.0"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_USERNAME" --password-stdin
+      - name: Snapshot production user schema and roles READ ONLY
+        shell: bash
+        env:
+          NOEL_CORE_DATABASE_URL: ${{ secrets.NOEL_CORE_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          test -n "$NOEL_CORE_DATABASE_URL"
+          supabase db dump --db-url "$NOEL_CORE_DATABASE_URL" --role-only --file "$RUNNER_TEMP/option-c-roles.sql"
+          supabase db dump --db-url "$NOEL_CORE_DATABASE_URL" --file "$RUNNER_TEMP/option-c-schema.sql"
+          test -s "$RUNNER_TEMP/option-c-roles.sql"
+          test -s "$RUNNER_TEMP/option-c-schema.sql"
+      # Beyond this line, no live database credential is in any job step.
+      - name: Checkout immutable held source AFTER snapshot
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.request.outputs.sha }}
+          path: held
+          persist-credentials: false
+      - name: Checkout fixed synthetic base fixture
+        uses: actions/checkout@v4
+        with:
+          ref: 83833e3efbb2e18c6376b56eb3982df5b8c000b3
+          path: c1
+          persist-credentials: false
+      - name: Inspect held source without production credentials
+        shell: bash
+        env:
+          EXPECTED_SHA: ${{ steps.request.outputs.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git -C held rev-parse HEAD)" = "$EXPECTED_SHA"
+          test "$(git -C c1 rev-parse HEAD)" = "83833e3efbb2e18c6376b56eb3982df5b8c000b3"
+          base=held/candidates/atlas/governor_effective_subject_disclosure_review_v1
+          for name in contextual_authority_review_override_HELD.sql contextual_authority_review_postconditions_HELD.sql option_c_contextual_signed_fixture_HELD.sql; do
+            test -s "$base/$name"
+          done
+          test -s c1/validation/fixtures/20261019201528_atlas_company_work_operating_register_v1.sql
+          test -s validation/fixtures/atlas_ledger_reciprocal_root_signed_clone_20261030.sql
+          python3 held/scripts/validate-atlas-option-c-contextual-review-source.py
+          python3 -m py_compile held/scripts/install-atlas-option-c-contextual-signed-hook-HELD.py
+          python3 -m py_compile held/scripts/validate-atlas-option-c-contextual-signed-http.py
+          # Checked-out main exists only in this disposable runner. Do not
+          # commit or deploy this ephemeral signed test hook.
+          cp held/scripts/validate-atlas-option-c-contextual-signed-http.py scripts/validate-atlas-option-c-contextual-signed-http.py
+          python3 held/scripts/install-atlas-option-c-contextual-signed-hook-HELD.py --controller scripts/validate-production-schema-clone.sh
+          bash -n scripts/validate-production-schema-clone.sh
+      - name: Assemble only a disposable scratch migration and fictional fixture
+        shell: bash
+        id: scratch
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/option-c-local"
+          cd "$RUNNER_TEMP/option-c-local"
+          supabase init --force
+          supabase migration new atlas_option_c_contextual_review_signed_clone_only_v1
+          mapfile -t matches < <(find supabase/migrations -type f -name '*_atlas_option_c_contextual_review_signed_clone_only_v1.sql')
+          test "${#matches[@]}" -eq 1
+          sql_file="$PWD/${matches[0]}"
+          version="$(basename "$sql_file" | cut -d_ -f1)"
+          [[ "$version" =~ ^[0-9]{14}$ ]]
+          base="$GITHUB_WORKSPACE/held/candidates/atlas/governor_effective_subject_disclosure_review_v1"
+          cp "$base/contextual_authority_review_override_HELD.sql" "$sql_file"
+          fixture="$PWD/fictional-fixture.sql"
+          cat "$GITHUB_WORKSPACE/c1/validation/fixtures/20261019201528_atlas_company_work_operating_register_v1.sql" >"$fixture"
+          printf '\n' >>"$fixture"
+          cat "$GITHUB_WORKSPACE/validation/fixtures/atlas_ledger_reciprocal_root_signed_clone_20261030.sql" >>"$fixture"
+          printf '\n' >>"$fixture"
+          cat "$base/option_c_contextual_signed_fixture_HELD.sql" >>"$fixture"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "migration=$sql_file" >> "$GITHUB_OUTPUT"
+          echo "fixture=$fixture" >> "$GITHUB_OUTPUT"
+      - name: Run current-schema disposable PostgreSQL with independent local GoTrue and REST
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/validate-production-schema-clone.sh \
+            --migration-version "${{ steps.scratch.outputs.version }}" \
+            --release-lane atlas \
+            --candidate-migration "${{ steps.scratch.outputs.migration }}" \
+            --candidate-fixture "${{ steps.scratch.outputs.fixture }}" \
+            --candidate-validation "$GITHUB_WORKSPACE/held/candidates/atlas/governor_effective_subject_disclosure_review_v1/contextual_authority_review_postconditions_HELD.sql" \
+            --roles-dump "$RUNNER_TEMP/option-c-roles.sql" \
+            --schema-dump "$RUNNER_TEMP/option-c-schema.sql" \
+            --artifacts-dir "$RUNNER_TEMP/option-c-result"
+          test -s "$RUNNER_TEMP/option-c-result/signed-option-c-context-summary.txt"
+          grep -q '^PASS' "$RUNNER_TEMP/option-c-result/signed-option-c-context-summary.txt"
+          echo "PASS disposable local Option C signed governor/worker/outsider matrix; no production mutation." >> "$GITHUB_STEP_SUMMARY"
+      - name: Short bounded result on failure
+        if: always()
+        shell: bash
+        run: |
+          if test -s "$RUNNER_TEMP/option-c-result/signed-option-c-context-summary.txt"; then
+            echo "Signed local Option C receipt produced." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Signed local Option C proof incomplete or failed; no production changes." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Report only allowlisted failed clone phase
+        if: always()
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re,os
+          source=Path(os.environ['RUNNER_TEMP'])/'option-c-result'/'summary.md'
+          if not source.is_file():
+              print('option_c_clone_phase=before_summary_or_unavailable')
+              raise SystemExit(0)
+          text=source.read_text(encoding='utf-8')
+          phase=re.findall(r'Validation command exited during `([^`]+)`',text)
+          if not phase:
+              phase=re.findall(r'FAILED during ([A-Za-z0-9 /_-]+)[.]',text)
+          approved={
+              'validation fixture safety check':'fixture_safety',
+              'schema dump sanitation':'schema_sanitization',
+              'production custom-role restore':'roles_restore',
+              'production user-schema restore':'schema_restore',
+              'baseline domain schema lint':'baseline_lint',
+              'candidate validation fixture application':'fictional_fixture_application',
+              'candidate migration application':'held_sql_application',
+              'candidate migration postconditions':'clone_sql_postconditions',
+              'genuine signed local Option C selected versus primary Ledger authority':'signed_http_authority',
+              'candidate domain schema lint':'candidate_lint',
+              'local database advisors':'local_advisors',
+          }
+          key=phase[-1] if phase else ''
+          print('option_c_clone_phase='+approved.get(key,'unknown_or_incomplete'))
+          PY
+      - name: Report only allowlisted signed checkpoint
+        if: always()
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          source=Path(os.environ["RUNNER_TEMP"])/"option-c-result"/"signed-option-c-context.log"
+          checkpoints={
+            "PASS four independent real local signed GoTrue sessions":"sessions",
+            "PASS two simultaneous operating roots and independent primary scope":"two_roots",
+            "PASS unknown Principal returns null, not false authority certainty":"unresolved_target",
+            "PASS exact operating root does not bypass current legacy primary-root guard":"worker_legacy_deny",
+            "PASS unrelated actor cannot preview governor source facts":"outsider_deny",
+            "PASS no-root participant cannot preview governor source facts":"no_root_deny",
+            "PASS anonymous actor cannot preview governor source facts":"anonymous_deny",
+            "PASS governor cannot enumerate Person with no active operating Seat":"nonmember_deny",
+            "PASS newly lawful second governor independently signed":"second_governor",
+            "PASS independent authority-chain withdrawal reflected immediately":"withdrawal",
+            "PASS one governing root's withdrawal leaves independent primary root":"independent_root",
+            "PASS all held Option C real signed local tests":"complete",
+          }
+          last="before_sessions_or_log_missing"
+          if source.is_file():
+              for line in source.read_text(encoding="utf-8",errors="replace").splitlines():
+                  mark=checkpoints.get(line.strip())
+                  if mark:
+                      last=mark
+          print("option_c_signed_checkpoint="+last)
+          # Classify only previously audited source RPC names, never log text.
+          audited={
+            "establish_farm_crop_ledger_custody_self_api_v1":"farm_custody_rpc",
+            "establish_company_work_native_ledger_relevance_self_api_v1":"work_relevance_rpc",
+            "offer_connected_person_company_work_owner_self_api_v1":"work_offer_rpc",
+            "respond_connected_person_company_work_self_api_v1":"work_accept_rpc",
+            "work_growing_object_context_review_self_api_v1":"bed_review_rpc",
+            "establish_work_growing_object_context_self_api_v1":"bed_link_rpc",
+          }
+          import re
+          reason="not_a_named_source_rpc_failure"
+          if source.is_file():
+              match=re.findall(
+                  r"Signed canonical source command failed: ([a-z_0-9]+) HTTP [0-9]+",
+                  source.read_text(encoding="utf-8",errors="replace"))
+              if match:
+                  reason=audited.get(match[-1],"other_rpc")
+          print("option_c_signed_bounded_error="+reason)
+          # Only this fixed local test classification may cross the
+          # protected log boundary. No source message, SQL, tokens or
+          # guessed status from arbitrary lines is ever printed.
+          allowed={
+            "pending_offer","stale_work","active_responsibility",
+            "work_relevance","result_policy","allocation_offer_provenance",
+            "assigner_membership","recipient_basis","source_denied",
+            "other_source_guard","uniqueness","invalid_input",
+            "signed_session","other_failure"
+          }
+          acceptance="not_reported"
+          if source.is_file():
+              matches=re.findall(r"^OPTION_C_P1B_ACCEPTANCE_CLASS=([a-z_]+)$",
+                  source.read_text(encoding="utf-8",errors="replace"),re.M)
+              if matches:
+                  acceptance=matches[-1] if matches[-1] in allowed else "not_allowlisted"
+          print("option_c_signed_acceptance_class="+acceptance)
+          PY
+      - name: Upload only allowlisted signed summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: option-c-contextual-signed-summary
+          path: ${{ runner.temp }}/option-c-result/signed-option-c-context-summary.txt
+          if-no-files-found: ignore
+          retention-days: 14

@@ -30,6 +30,8 @@ jobs:
         env:
           ISSUE_TITLE: ${{ github.event.issue.title }}
           ISSUE_BODY: ${{ github.event.issue.body }}
+          REQUEST_ACTOR: ${{ github.actor }}
+          REPO_OWNER: ${{ github.repository_owner }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -48,6 +50,420 @@ jobs:
                       raise SystemExit(f'duplicate conflicting field: {key}')
                   fields[key] = value
 
+          # One immutable, held Shared Course working-loop package. This is
+          # a disposable clone request, never a production migration identity.
+          if title == 'Production schema validation request: Shared held private Course working loop':
+              expected = {'diagnostic_scope':'shared_private_course_working_loop_clone_only_v1',
+                          'release_lane':'shared','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'0fd98326892e9ed4cf22c15e572882fe97d3e383'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held private Course validation authorization required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-private-course-working-loop\nrelease_lane=shared\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
+          if title == 'Production schema validation request: Shared held SK101 released draft fence':
+              expected = {'diagnostic_scope':'shared_sk101_released_draft_fence_clone_only_v1',
+                          'release_lane':'shared','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'cf8f09c06880639beafa141775b87e2f689bb142'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held SK101 released draft-fence validation authorization required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-sk101-released-draft-fence\nrelease_lane=shared\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
+          if title == 'Production schema validation request: Shared held SK101 standing management':
+              expected = {'diagnostic_scope':'shared_sk101_standing_management_clone_only_v1',
+                          'release_lane':'shared','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'7dd1f2bd3adb6abf6020f754e196f3bcdb7a8483'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held SK101 standing management validation authorization required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-sk101-standing-management\nrelease_lane=shared\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
+          if title == 'Production schema validation request: Shared held SK101 management admission':
+              expected = {'diagnostic_scope':'shared_sk101_management_admission_clone_only_v1',
+                          'release_lane':'shared','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'5114ba2c187080ac231691cc3b0a3a9e80499ca0'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held SK101 admission validation authorization required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-sk101-management-admission\nrelease_lane=shared\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
+          # Exact owner-held SK101 coordinated Course-management candidate.
+          if title == 'Production schema validation request: Shared held SK101 Course management':
+              expected = {'diagnostic_scope':'shared_sk101_course_management_clone_only_v1',
+                          'release_lane':'shared','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'8b1099adcf9de1c5fa7c0b04a904f90caa25566a'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held SK101 Course-management validation authorization required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=20261122030000\nrelease_lane=shared\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
+          # Exact OWNER authorized orphan cancelled-occurrence trigger function.
+          # Source-only signed disposable PG17 proof, never a release request.
+          if title == 'Production schema validation request: Atlas held orphan cancellation trigger function':
+              expected = {'diagnostic_scope':'atlas_orphan_cancelled_occurrence_queue_trigger_function_signed_clone_only_v1',
+                          'release_lane':'atlas','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'d99335becb6a40fee45b326991340e895ea4ae4f'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner cutoff and protected orphan cancellation source approval required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-orphan-cancelled-occurrence-function\nrelease_lane=atlas\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
+          # Exact owner-held original TWO Anna/field-weeding service roots.
+          # This is only signed disposable current-schema validation, not a
+          # production migration version or a release authorization.
+          if title == 'Production schema validation request: Atlas held Anna two service roots':
+              expected = {'diagnostic_scope':'atlas_historical_anna_two_service_roots_signed_clone_only_v1',
+                          'release_lane':'atlas','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'abb37a36db19dc407c907217545200b725e69f57'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held Anna two service roots source and caller-cutoff authorization required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-anna-two-service-roots\nrelease_lane=atlas\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
+          # Exact held Household package only. This branch is a disposable
+          # validation request, NOT a migration identity or release request.
+          if title == 'Production schema validation request: Atlas held Household Work':
+              expected = {'diagnostic_scope':'atlas_household_work_subject_pair_repair_clone_only_v1',
+                          'release_lane':'atlas','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'fdbd73772b4760c9a97d743571705cfe29822a2f'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held Household validation authorization required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-household-work\nrelease_lane=atlas\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
+          # Exact held Laundry lifecycle package only. This branch is a disposable
+          # validation request, NOT a migration identity or release request.
+          if title == 'Production schema validation request: Atlas held Laundry lifecycle':
+              expected = {'diagnostic_scope':'atlas_household_laundry_lifecycle_clone_only_v1',
+                          'release_lane':'atlas','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'d865a4e510e26fdd9a154466ad9deb0af71a243f'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held Laundry lifecycle validation authorization required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-laundry-lifecycle\nrelease_lane=atlas\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
+          # Exact held Laundry renewal initial package only. This branch is a disposable
+          # validation request, NOT a migration identity or release request.
+          if title == 'Production schema validation request: Atlas held Laundry renewal initial':
+              expected = {'diagnostic_scope':'atlas_household_laundry_renewal_initial_clone_only_v1',
+                          'release_lane':'atlas','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'862e54018648341d1d4ddd8b55c559984b3f8f7c'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held Laundry renewal initial validation authorization required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-laundry-renewal-initial\nrelease_lane=atlas\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
+          # Exact held clean Need renewal initial package only. This branch is a disposable
+          # validation request, NOT a migration identity or release request.
+          if title == 'Production schema validation request: Atlas held clean Need renewal initial':
+              expected = {'diagnostic_scope':'atlas_household_need_renewal_clean_initial_clone_only_v1',
+                          'release_lane':'atlas','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'b5a64691e1e5f96741bde81469f636b8356198b4'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held clean Need renewal initial validation authorization required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-clean-renewal-initial\nrelease_lane=atlas\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
+          # Exact held Laundry renewal due package only. This branch is a disposable
+          # validation request, NOT a migration identity or release request.
+          if title == 'Production schema validation request: Atlas held Laundry renewal due':
+              expected = {'diagnostic_scope':'atlas_household_laundry_renewal_due_clone_only_v1',
+                          'release_lane':'atlas','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'e3290c01631f9d28d16fbecd3085c904eaab5a6c'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held Laundry renewal due validation authorization required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-laundry-renewal-due\nrelease_lane=atlas\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
+          # Exact held clean Need renewal due package only. This branch is a disposable
+          # validation request, NOT a migration identity or release request.
+          if title == 'Production schema validation request: Atlas held clean Need renewal due':
+              expected = {'diagnostic_scope':'atlas_household_need_renewal_clean_due_clone_only_v1',
+                          'release_lane':'atlas','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'b5a64691e1e5f96741bde81469f636b8356198b4'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held clean Need renewal due validation authorization required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-clean-renewal-due\nrelease_lane=atlas\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
+
+          # Exact owner-held genuine runtime login proof, on the same protected
+          # disposable clone; no production password, login, host or media.
+          if title == 'Production schema validation request: Shared held private callback runtime signed login':
+              expected = {'diagnostic_scope':'shared_native_private_callback_runtime_signed_login_clone_only_v1',
+                          'release_lane':'shared','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'d263a6a5c905d2c3c83b3c2b56d485e87593acf9'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held signed runtime validation authorization required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-private-callback-runtime-signed-login\nrelease_lane=shared\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
+          # Exact held private callback runtime LOGIN/SET membership source.
+          # Clone ONLY: no production LOGIN, password, credential, host or media.
+          if title == 'Production schema validation request: Shared held private callback runtime login':
+              expected = {'diagnostic_scope':'shared_native_private_callback_runtime_login_clone_only_v1',
+                          'release_lane':'shared','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'f103e7527fce0de7435d6368a9a79ffd6572785e'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held private runtime validation authorization required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-private-callback-runtime-login\nrelease_lane=shared\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
+          # Corrected immutable private callback: full-clone permission proof
+          # showed broad native schema access. New source puts exactly two
+          # approved wrappers in a dedicated private callback schema.
+          # The NOLOGIN role SQL runs on disposable protected clone only.
+          if title == 'Production schema validation request: Shared held private callback executor':
+              expected = {'diagnostic_scope':'shared_native_private_callback_executor_clone_only_v1',
+                          'release_lane':'shared','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'9936d07bcdb6130f441fc7e9a54ad958137d81d7'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held private callback executor clone authorization required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-private-callback-executor\nrelease_lane=shared\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
+          # One exact held private MP3 profile candidate. This is a source-
+          # pinned disposable full-schema clone, NOT an authorized migration.
+          if title == 'Production schema validation request: Shared held private MP3 profile':
+              expected = {'diagnostic_scope':'shared_native_private_mp3_profile_clone_only_v1',
+                          'release_lane':'shared','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'a873fdb0d92370687d2f675080dd5bf50ac5927f'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held private MP3 profile clone authorization required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-private-mp3-profile\nrelease_lane=shared\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
+          # Exact held private listening artifact lineage, no release identity.
+          if title == 'Production schema validation request: Shared held listening artifact':
+              expected = {'diagnostic_scope':'shared_listening_delivery_artifact_clone_only_v1',
+                          'release_lane':'shared','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'77e7b87f0f1889622da2199cd10b3980367058e6'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held listening artifact validation authorization required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-listening-artifact\nrelease_lane=shared\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
+          # Exact owner-reviewed generated listening staging proof only.
+          if title == 'Production schema validation request: Shared held generated listening storage':
+              expected = {'diagnostic_scope':'shared_generated_listening_storage_signed_clone_only_v1',
+                          'release_lane':'shared','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'66422d71e46daa14a2693043d6059c6ea35ca04d'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held generated listening validation authorization required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-generated-listening-storage\nrelease_lane=shared\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
+          # Exact held compact composer; no release identity.
+          if title == 'Production schema validation request: Atlas held compact composer':
+              expected = {'diagnostic_scope':'atlas_compact_composer_creation_clone_only_v1',
+                          'release_lane':'atlas','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'9987e46ecba21430bd70116a8d0a82074d5ebd7b'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held compact composer validation authorization required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-compact-composer-creation\nrelease_lane=atlas\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
+          # Exact held optional date; no release identity.
+          if title == 'Production schema validation request: Atlas held optional date':
+              expected = {'diagnostic_scope':'atlas_personal_optional_date_clone_only_v1',
+                          'release_lane':'atlas','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'70424420bfac82959755c8d8914a4794554e61cb'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held optional date validation authorization required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-personal-optional-date\nrelease_lane=atlas\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
+          # Exact held initial details; no release identity.
+          if title == 'Production schema validation request: Atlas held initial details':
+              expected = {'diagnostic_scope':'atlas_task_initial_details_clone_only_v1',
+                          'release_lane':'atlas','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'563e24c5b9b42094d8f94a599c6d46de53e566d4'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held initial details validation authorization required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-task-initial-details\nrelease_lane=atlas\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
+          # Exact 2026 unfinished retirement; owner-only disposable clone, no release.
+          if title == 'Production schema validation request: Atlas held obsolete 2026 unfinished retirement':
+              expected = {'diagnostic_scope':'atlas_obsolete_2026_unfinished_retirement_clone_only_v1',
+                          'release_lane':'atlas','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'a6c1522ea5cc154ae13dd4f872bc7251337f69e9'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held obsolete 2026 unfinished retirement proof required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-obsolete-unfinished-retirement\nrelease_lane=atlas\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
+          # Exact 2026 unfinished retirement; owner-only disposable clone, no release.
+          if title == 'Production schema validation request: Atlas held obsolete 2026 prerequisite-safe retirement V2':
+              expected = {'diagnostic_scope':'atlas_obsolete_2026_unfinished_retirement_prereq_guard_clone_only_v2',
+                          'release_lane':'atlas','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'6ed2978f7b79da1ffdb5dff096375c016f0a987d'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held obsolete 2026 unfinished retirement proof required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-obsolete-unfinished-prereq-v2\nrelease_lane=atlas\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
+          # V3 exact actual prerequisite CHAIN, owner-only disposable clone, no release.
+          if title == 'Production schema validation request: Atlas held obsolete 2026 prerequisite-chain retirement V3':
+              expected = {'diagnostic_scope':'atlas_obsolete_2026_unfinished_retirement_prereq_chain_clone_only_v3',
+                          'release_lane':'atlas','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'1b966a47d3cbb3672a0deb47c93c1a6aab9d0460'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held obsolete 2026 unfinished retirement proof required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-obsolete-unfinished-chain-v3\nrelease_lane=atlas\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
+          # Five existing live Work/worker-day consumers, exact held source only.
+          if title == 'Production schema validation request: Atlas held five live queue consumer decoupling':
+              expected = {'diagnostic_scope':'atlas_legacy_queue_live_consumer_decoupling_clone_only_v1',
+                          'release_lane':'atlas','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'eeded0cd1d3d26977c2f499af5288b59858195d2'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held five live queue consumer validation authorization required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-queue-consumer-decoupling\nrelease_lane=atlas\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
+          # Exact source-only Worker Day future projection cutover. One existing
+          # function/ACL remains unchanged; genuinely signed local clone ONLY.
+          if title == 'Production schema validation request: Atlas held Worker Day queue projection cutover':
+              expected = {'diagnostic_scope':'atlas_worker_day_legacy_queue_projection_clone_only_v1',
+                          'release_lane':'atlas','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'024c2b813456547eae6a38bddb629b3102fc0bcf'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held Worker Day source and signed clone approval required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-worker-day-queue-projection\nrelease_lane=atlas\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
+          # HELD orphan owner-completion serial branch ONLY: test on disposable
+          # source-exact PG17 clone, never a production-release approval.
+          if title == 'Production schema validation request: Atlas held owner-completion serial orphan branch':
+              expected = {'diagnostic_scope':'atlas_owner_completion_queue_orphan_branch_clone_only_v1',
+                          'release_lane':'atlas','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'ae73258185a6d9840ec9528c6f498ef620fb1fee'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held two-function serial orphan branch test approval required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-owner-completion-serial-orphan\nrelease_lane=atlas\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
+          # One immutable held queue-progression retirement, disposable clone only.
+          # It does not authorize harvest cutover or physical queue/table removal.
+          if title == 'Production schema validation request: Atlas held queue progression trigger retirement':
+              expected = {'diagnostic_scope':'atlas_historical_queue_progression_trigger_retirement_clone_only_v1',
+                          'release_lane':'atlas','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'849fb0eb5123545ddc10fb67e4c0bd9efe798c0e'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held progression trigger retirement validation authorization required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-queue-progression-retirement\nrelease_lane=atlas\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
+          # Exact one-function retirement, local disposable proof only.
+          if title == 'Production schema validation request: Atlas held orphan queue backfill retirement':
+              expected = {'diagnostic_scope':'atlas_legacy_queue_orphan_backfill_retirement_clone_only_v1',
+                          'release_lane':'atlas','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'833cbd7dbe2674fb747bc055878344b94be12c2b'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held orphan backfill validation authorization required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-orphan-queue-backfill-retirement\nrelease_lane=atlas\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
+          # Only the immutable held farm invitation candidate, disposable signed clone.
+          if title == 'Production schema validation request: Atlas held legacy farm invitation signed':
+              expected = {'diagnostic_scope':'atlas_legacy_farm_invitation_retirement_signed_clone_only_v1',
+                          'release_lane':'atlas','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'81164b4f75c8f616a01ad1d7cf906b3d6c9d080f'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held farm member signed validation approval required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-legacy-farm-invitation-retirement\nrelease_lane=atlas\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
+          # Exact held pressure-wash serial retirement, isolated original signed clone only.
+          if title == 'Production schema validation request: Atlas held pressure wash serial retirement':
+              expected = {'diagnostic_scope':'atlas_historical_pressure_wash_serial_branch_signed_clone_only_v1',
+                          'release_lane':'atlas','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'d23113bf916796fe1d176a51c909f3a843d47c8b'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held pressure-wash original source approval required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-pressure-wash-serial-retirement\nrelease_lane=atlas\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
+          # Original pot-up serial THREE-function branch, one owner-only source-pinned
+          # disposable clone. No live SQL, credentials, or production release.
+          if title == 'Production schema validation request: Atlas held pot up serial retirement':
+              expected = {'diagnostic_scope':'atlas_historical_pot_up_serial_branch_signed_clone_only_v1',
+                          'release_lane':'atlas','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'6d60443cd167dd5323ebd8c9c9ad656238ef5eb2'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held pot-up original source clone approval required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-pot-up-serial-retirement\nrelease_lane=atlas\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
           required = ('migration_version', 'release_lane', 'production_target', 'candidate_sha')
           missing = [key for key in required if key not in fields]
           if missing:
@@ -60,17 +476,26 @@ jobs:
 
           if not re.fullmatch(r'\d{14}', version):
               raise SystemExit('migration_version must be exactly 14 digits')
-          if lane not in {'atlas', 'wnph', 'noel', 'shared'}:
-              raise SystemExit('release_lane must be atlas, wnph, noel, or shared')
+          if lane not in {'atlas', 'wnph', 'titus', 'noel', 'shared'}:
+              raise SystemExit('release_lane must be atlas, wnph, titus, noel, or shared')
           if target != 'zirqkouammpwxlqfbsvf':
               raise SystemExit('production_target does not match noel-core production')
           if not re.fullmatch(r'[0-9a-f]{40}', candidate_sha):
               raise SystemExit('candidate_sha must be an immutable 40-character commit SHA')
 
-          title_lane = {'atlas': 'Atlas', 'wnph': 'WNPH', 'noel': 'Noel', 'shared': 'Shared'}[lane]
+          title_lane = {'atlas': 'Atlas', 'wnph': 'WNPH', 'titus': 'Titus', 'noel': 'Noel', 'shared': 'Shared'}[lane]
           expected_title = f'Production schema validation request: {title_lane} {version}'
           if title != expected_title:
               raise SystemExit(f'issue title must be exactly: {expected_title}')
+
+          # Exact numbered runtime rehearsal: owner and immutable package only.
+          # Prevent a differently named/lane/version request from bypassing the signed proof.
+          if version == '20261203001156':
+              expected = {'migration_version':'20261203001156', 'release_lane':'shared',
+                          'production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'5580ba06b3a10732314506789b0d0ae9c939172d'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held numbered runtime rehearsal authorization required')
 
           output = Path(os.environ['GITHUB_OUTPUT'])
           with output.open('a', encoding='utf-8') as handle:
@@ -153,6 +578,1079 @@ jobs:
           RELEASE_LANE: ${{ steps.request.outputs.release_lane }}
         run: |
           set -euo pipefail
+          # Original held SQL, original fixture and tests. Never a live release.
+          if [[ "$RELEASE_LANE" == "atlas" && "$MIGRATION_VERSION" == "held-legacy-farm-invitation-retirement" ]]; then
+            test "$(git -C candidate rev-parse HEAD)" = 81164b4f75c8f616a01ad1d7cf906b3d6c9d080f
+            src="candidate/candidates/atlas/atlas_legacy_farm_invitation_retirement_v1/candidate.sql"
+            fixture="candidate/candidates/atlas/atlas_legacy_farm_invitation_retirement_v1/clone_fixture.sql"
+            post="candidate/candidates/atlas/atlas_legacy_farm_invitation_retirement_v1/postconditions.sql"
+            test "$(git hash-object "$src")" = 080ba4d73e4340cba0211c6b804bcea46231e016
+            test "$(git hash-object "$fixture")" = 83fd7f693be14f5b36cd4f135346f637ef49c45c
+            test "$(git hash-object "$post")" = 45152d53023ee4ca68a5b6188584edf9c08786bc
+            test "$(git hash-object scripts/validate-atlas-c1-signed-http.py)" = 1b82e698705e473280f1fc55b0e762bce243effb
+            test "$(git hash-object validation/fixtures/20261022182439_atlas_work_item_prerequisites_v1.sql)" = 766ab2b69c53796ca6aa892d57a1188fab799bc8
+            test "$(git hash-object scripts/validate-atlas-legacy-farm-invite-signed-http.py)" = a8cb9318d48e85ac61cc81d5ad063fdc8989d9e9
+            test "$(git hash-object scripts/atlas-legacy-farm-member-disposable-fixture.sql)" = db6a08e231fa5fbee0efb37fd798a938a8fd79af
+            test ! -e candidate/supabase/migrations/held-legacy-farm-invitation-retirement.sql
+            scratch="$(mktemp -d "$RUNNER_TEMP/held-legacy-farm-invite.XXXXXX")"
+            (cd "$scratch"; supabase init --force; supabase migration new atlas_legacy_farm_invitation_retirement_clone_only_v1)
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_atlas_legacy_farm_invitation_retirement_clone_only_v1.sql')
+            test "${#scratch_files[@]}" -eq 1
+            candidate_migration="${scratch_files[0]}"
+            version="$(basename "$candidate_migration" | cut -d_ -f1)"
+            [[ "$version" =~ ^[0-9]{14}$ ]]
+            cp "$src" "$candidate_migration"
+            cmp "$src" "$candidate_migration"
+            bash scripts/check-migration-release-lane.sh "$version" atlas "$candidate_migration"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$version"
+              echo "fixture_path=$fixture"
+              echo "validation_path=$post"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Original immutable orphan cancellation trigger-function packet.
+          # This branch is local signed clone ONLY; no numbered migration.
+          if [[ "$RELEASE_LANE" == "atlas" && "$MIGRATION_VERSION" == "held-orphan-cancelled-occurrence-function" ]]; then
+            test "$(git -C candidate rev-parse HEAD)" = d99335becb6a40fee45b326991340e895ea4ae4f
+            src="candidate/candidates/atlas/atlas_orphan_cancelled_occurrence_queue_trigger_function_retirement_v1/candidate.sql"
+            fixture="candidate/candidates/atlas/atlas_orphan_cancelled_occurrence_queue_trigger_function_retirement_v1/clone_fixture.sql"
+            post="candidate/candidates/atlas/atlas_orphan_cancelled_occurrence_queue_trigger_function_retirement_v1/postconditions.sql"
+            test "$(git hash-object "$src")" = 3033f34ea33af750028ac51df9a307c6d2cd4975
+            test "$(git hash-object "$fixture")" = 6401f4cf44f2c172c156fcc9729c87836988c252
+            test "$(git hash-object "$post")" = 9b8fdd20c8ea65e0bae98d7b905b4b98967ff24d
+            test "$(git hash-object validation/fixtures/20261022182439_atlas_work_item_prerequisites_v1.sql)" = 766ab2b69c53796ca6aa892d57a1188fab799bc8
+            test "$(git hash-object scripts/validate-atlas-c1-signed-http.py)" = 1b82e698705e473280f1fc55b0e762bce243effb
+            test "$(git hash-object scripts/validate-atlas-work-prerequisite-signed-http.py)" = eb3bbfb45848a7fca90cc503e153f1451d8d7471
+            test "$(git hash-object scripts/validate-atlas-access03c-pre1-local-row-integrity.py)" = a6dbf950b689505babe33811f421add9db2a742d
+            test ! -e candidate/supabase/migrations/held-orphan-cancelled-occurrence-function.sql
+            scratch="$(mktemp -d "$RUNNER_TEMP/held-orphan-cancelled-occurrence.XXXXXX")"
+            (cd "$scratch"; supabase init --force; supabase migration new atlas_orphan_cancelled_occurrence_queue_trigger_function_clone_only_v1)
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_atlas_orphan_cancelled_occurrence_queue_trigger_function_clone_only_v1.sql')
+            test "${#scratch_files[@]}" -eq 1
+            candidate_migration="${scratch_files[0]}"
+            version="$(basename "$candidate_migration" | cut -d_ -f1)"
+            [[ "$version" =~ ^[0-9]{14}$ ]]
+            cp "$src" "$candidate_migration"
+            cmp "$src" "$candidate_migration"
+            bash scripts/check-migration-release-lane.sh "$version" atlas "$candidate_migration"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$version"
+              echo "fixture_path=$fixture"
+              echo "validation_path=$post"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Exact three-function original source; not canonical production version.
+          if [[ "$RELEASE_LANE" == "atlas" && "$MIGRATION_VERSION" == "held-pressure-wash-serial-retirement" ]]; then
+            test "$(git -C candidate rev-parse HEAD)" = d23113bf916796fe1d176a51c909f3a843d47c8b
+            src="candidate/candidates/atlas/atlas_historical_pressure_wash_serial_branch_retirement_v1/candidate.sql"
+            fixture="candidate/candidates/atlas/atlas_historical_pressure_wash_serial_branch_retirement_v1/clone_fixture.sql"
+            post="candidate/candidates/atlas/atlas_historical_pressure_wash_serial_branch_retirement_v1/postconditions.sql"
+            test "$(git hash-object "$src")" = 25e2791bd2da2477015260017eb2e982ec5b083d
+            test "$(git hash-object "$fixture")" = 18b25f7902786e2a1697fb6ac35dbff74328ae69
+            test "$(git hash-object "$post")" = 2397e06f23bfdce901400fcbc68c7c6b56900b96
+            test "$(git hash-object validation/fixtures/20261022182439_atlas_work_item_prerequisites_v1.sql)" = 766ab2b69c53796ca6aa892d57a1188fab799bc8
+            test "$(git hash-object scripts/validate-atlas-c1-signed-http.py)" = 1b82e698705e473280f1fc55b0e762bce243effb
+            test "$(git hash-object scripts/validate-atlas-work-prerequisite-signed-http.py)" = eb3bbfb45848a7fca90cc503e153f1451d8d7471
+            test "$(git hash-object scripts/validate-atlas-access03c-pre1-local-row-integrity.py)" = a6dbf950b689505babe33811f421add9db2a742d
+            test ! -e candidate/supabase/migrations/held-pressure-wash-serial-retirement.sql
+            scratch="$(mktemp -d "$RUNNER_TEMP/held-pressure-wash-serial.XXXXXX")"
+            (cd "$scratch"; supabase init --force; supabase migration new atlas_historical_pressure_wash_serial_branch_clone_only_v1)
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_atlas_historical_pressure_wash_serial_branch_clone_only_v1.sql')
+            test "${#scratch_files[@]}" -eq 1
+            candidate_migration="${scratch_files[0]}"
+            version="$(basename "$candidate_migration" | cut -d_ -f1)"
+            [[ "$version" =~ ^[0-9]{14}$ ]]
+            cp "$src" "$candidate_migration"
+            cmp "$src" "$candidate_migration"
+            bash scripts/check-migration-release-lane.sh "$version" atlas "$candidate_migration"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$version"
+              echo "fixture_path=$fixture"
+              echo "validation_path=$post"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Exact original HELD Anna two-service-root SOURCE ONLY; not a
+          # generated migration or production-release permission.
+          if [[ "$RELEASE_LANE" == "atlas" && "$MIGRATION_VERSION" == "held-anna-two-service-roots" ]]; then
+            test "$(git -C candidate rev-parse HEAD)" = abb37a36db19dc407c907217545200b725e69f57
+            src="candidate/candidates/atlas/atlas_historical_anna_two_service_roots_retirement_v1/candidate.sql"
+            fixture="candidate/candidates/atlas/atlas_historical_anna_two_service_roots_retirement_v1/clone_fixture.sql"
+            post="candidate/candidates/atlas/atlas_historical_anna_two_service_roots_retirement_v1/postconditions.sql"
+            test "$(git hash-object "$src")" = cb4f5cf649663ca9d18e7e77133fc03cd754685a
+            test "$(git hash-object "$fixture")" = 76667bafa100414423367b109b3ee04ad21bbd12
+            test "$(git hash-object "$post")" = 411b0a9ee497969752bde4aa7c39bcbc0654dec1
+            test "$(git hash-object validation/fixtures/20261022182439_atlas_work_item_prerequisites_v1.sql)" = 766ab2b69c53796ca6aa892d57a1188fab799bc8
+            test "$(git hash-object scripts/validate-atlas-c1-signed-http.py)" = 1b82e698705e473280f1fc55b0e762bce243effb
+            test "$(git hash-object scripts/validate-atlas-work-prerequisite-signed-http.py)" = eb3bbfb45848a7fca90cc503e153f1451d8d7471
+            test "$(git hash-object scripts/validate-atlas-access03c-pre1-local-row-integrity.py)" = a6dbf950b689505babe33811f421add9db2a742d
+            test ! -e candidate/supabase/migrations/held-anna-two-service-roots.sql
+            scratch="$(mktemp -d "$RUNNER_TEMP/held-anna-two-service-roots.XXXXXX")"
+            (cd "$scratch"; supabase init --force; supabase migration new atlas_historical_anna_two_service_roots_clone_only_v1)
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_atlas_historical_anna_two_service_roots_clone_only_v1.sql')
+            test "${#scratch_files[@]}" -eq 1
+            candidate_migration="${scratch_files[0]}"
+            version="$(basename "$candidate_migration" | cut -d_ -f1)"
+            [[ "$version" =~ ^[0-9]{14}$ ]]
+            cp "$src" "$candidate_migration"
+            cmp "$src" "$candidate_migration"
+            bash scripts/check-migration-release-lane.sh "$version" atlas "$candidate_migration"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$version"
+              echo "fixture_path=$fixture"
+              echo "validation_path=$post"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Immutable ORIGINAL source package, not a production version.
+          if [[ "$RELEASE_LANE" == "atlas" && "$MIGRATION_VERSION" == "held-pot-up-serial-retirement" ]]; then
+            test "$(git -C candidate rev-parse HEAD)" = 6d60443cd167dd5323ebd8c9c9ad656238ef5eb2
+            src="candidate/candidates/atlas/atlas_historical_pot_up_serial_branch_retirement_v1/candidate.sql"
+            fixture="candidate/candidates/atlas/atlas_historical_pot_up_serial_branch_retirement_v1/clone_fixture.sql"
+            post="candidate/candidates/atlas/atlas_historical_pot_up_serial_branch_retirement_v1/postconditions.sql"
+            test "$(git hash-object "$src")" = eb06b31b273f010549e4a39678f2c6a44b39ba13
+            test "$(git hash-object "$fixture")" = 4d22ffe6cf1c59e2c11d89dc717f399032b18f59
+            test "$(git hash-object "$post")" = eb37d62f184e26185fe567f2471cc4eb80f9eb03
+            test "$(git hash-object validation/fixtures/20261022182439_atlas_work_item_prerequisites_v1.sql)" = 766ab2b69c53796ca6aa892d57a1188fab799bc8
+            test "$(git hash-object scripts/validate-atlas-c1-signed-http.py)" = 1b82e698705e473280f1fc55b0e762bce243effb
+            test "$(git hash-object scripts/validate-atlas-work-prerequisite-signed-http.py)" = eb3bbfb45848a7fca90cc503e153f1451d8d7471
+            test "$(git hash-object scripts/validate-atlas-access03c-pre1-local-row-integrity.py)" = a6dbf950b689505babe33811f421add9db2a742d
+            test ! -e candidate/supabase/migrations/held-pot-up-serial-retirement.sql
+            scratch="$(mktemp -d "$RUNNER_TEMP/held-pot-up-serial.XXXXXX")"
+            (cd "$scratch"; supabase init --force; supabase migration new atlas_historical_pot_up_serial_branch_clone_only_v1)
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_atlas_historical_pot_up_serial_branch_clone_only_v1.sql')
+            test "${#scratch_files[@]}" -eq 1
+            candidate_migration="${scratch_files[0]}"
+            version="$(basename "$candidate_migration" | cut -d_ -f1)"
+            [[ "$version" =~ ^[0-9]{14}$ ]]
+            cp "$src" "$candidate_migration"
+            cmp "$src" "$candidate_migration"
+            bash scripts/check-migration-release-lane.sh "$version" atlas "$candidate_migration"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$version"
+              echo "fixture_path=$fixture"
+              echo "validation_path=$post"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$RELEASE_LANE" == "shared" && "$MIGRATION_VERSION" == "held-sk101-released-draft-fence" ]]; then
+            test "$(git -C candidate rev-parse HEAD)" = "cf8f09c06880639beafa141775b87e2f689bb142"
+            test "$(git hash-object "candidate/candidates/shared-sk101-standing-management-v1/validate-released-draft-fence.py")" = "18e5106a92441eede31c5ca911c643e1b2bc0a34"
+            scratch="$(mktemp -d "$RUNNER_TEMP/sk101-draft-fence.XXXXXX")"
+            (cd "$scratch"; supabase init --force; supabase migration new shared_sk101_released_draft_fence_clone_only_v1)
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_shared_sk101_released_draft_fence_clone_only_v1.sql')
+            test "${#scratch_files[@]}" = 1
+            candidate_migration="${scratch_files[0]}"
+            version="$(basename "$candidate_migration" | cut -d- -f1 | cut -d_ -f1)"
+            [[ "$version" =~ ^[0-9]{14}$ ]]
+            printf 'SELECT 1;\n' > "$candidate_migration"
+            bash scripts/check-migration-release-lane.sh "$version" shared "$candidate_migration"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$version"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$RELEASE_LANE" == "shared" && "$MIGRATION_VERSION" == "held-sk101-standing-management" ]]; then
+            test "$(git -C candidate rev-parse HEAD)" = "7dd1f2bd3adb6abf6020f754e196f3bcdb7a8483"
+            test "$(git hash-object "candidate/candidates/shared-sk101-standing-management-v1/validate-standing-management.py")" = "dee7a1b526c195be9260b0f70bd0b13c5c05d94b"
+            scratch="$(mktemp -d "$RUNNER_TEMP/sk101-standing-management.XXXXXX")"
+            (cd "$scratch"; supabase init --force; supabase migration new shared_sk101_standing_management_clone_only_v1)
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_shared_sk101_standing_management_clone_only_v1.sql')
+            test "${#scratch_files[@]}" = 1
+            candidate_migration="${scratch_files[0]}"
+            version="$(basename "$candidate_migration" | cut -d- -f1 | cut -d_ -f1)"
+            [[ "$version" =~ ^[0-9]{14}$ ]]
+            src="candidate/candidates/shared-sk101-standing-management-v1/standing-grants.sql"
+            test "$(git hash-object "$src")" = "8b1d9fff57ba821a0302cc156070f0a0eb9cb2d7"
+            cp "$src" "$candidate_migration"
+            cmp "$src" "$candidate_migration"
+            bash scripts/check-migration-release-lane.sh "$version" shared "$candidate_migration"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$version"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$RELEASE_LANE" == "shared" && "$MIGRATION_VERSION" == "held-sk101-management-admission" ]]; then
+            test "$(git -C candidate rev-parse HEAD)" = "5114ba2c187080ac231691cc3b0a3a9e80499ca0"
+            src="candidate/candidates/shared-sk101-management-admission-v1/management-admission.sql"
+            test "$(git hash-object "$src")" = "54ae5e06377a229530807f01a4878bc52ff4a8f7"
+            test "$(git hash-object "candidate/candidates/shared-sk101-management-admission-v1/validate-management-admission-signed-http.py")" = "ab8edf9cfcc4320c4e216e37d986f71ac1dc7b17"
+            scratch="$(mktemp -d "$RUNNER_TEMP/sk101-admission.XXXXXX")"
+            (cd "$scratch"; supabase init --force; supabase migration new shared_sk101_management_admission_clone_only_v1)
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_shared_sk101_management_admission_clone_only_v1.sql')
+            test "${#scratch_files[@]}" = 1
+            candidate_migration="${scratch_files[0]}"
+            version="$(basename "$candidate_migration" | cut -d- -f1 | cut -d_ -f1)"
+            [[ "$version" =~ ^[0-9]{14}$ ]]
+            cp "$src" "$candidate_migration"
+            bash scripts/check-migration-release-lane.sh "$version" shared "$candidate_migration"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$version"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$RELEASE_LANE" == "shared" && "$MIGRATION_VERSION" == "20261122030000" ]]; then
+            test "$(git -C candidate rev-parse HEAD)" = "8b1099adcf9de1c5fa7c0b04a904f90caa25566a"
+            src="candidate/candidates/shared-sk101-course-management-v1/candidate.sql"
+            fixture="candidate/validation/fixtures/20261122030000_shared_sk101_course_management_v1.sql"
+            post="candidate/validation/migrations/20261122030000_shared_sk101_course_management_v1.sql"
+            test "$(git hash-object "$src")" = 146caf904994e738200f5d79b981d7fdf3942f87
+            test "$(git hash-object "$fixture")" = 3f05af628dc4df7f8c483947f77c9996aa9655b3
+            test "$(git hash-object "$post")" = a7e5fd416d3ebb490fcfb57827adef58a1749a4f
+            test "$(git hash-object scripts/validate-sk101-course-management-signed-http.py)" = 19db2b16772539a884437801758a15ee6a16db00
+            scratch="$(mktemp -d "$RUNNER_TEMP/sk101-course-management.XXXXXX")"
+            (cd "$scratch"; supabase init --force; supabase migration new shared_sk101_course_management_clone_only_v1)
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_shared_sk101_course_management_clone_only_v1.sql')
+            test "${#scratch_files[@]}" = 1
+            candidate_migration="${scratch_files[0]}"
+            version="$(basename "$candidate_migration" | cut -d_ -f1)"
+            [[ "$version" =~ ^[0-9]{14}$ ]]
+            cp "$src" "$candidate_migration"
+            bash scripts/check-migration-release-lane.sh "$version" shared "$candidate_migration"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$version"
+              echo "fixture_path=$fixture"
+              echo "validation_path=$post"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$RELEASE_LANE" == "shared" && "$MIGRATION_VERSION" == "held-private-course-working-loop" ]]; then
+            test "$(git -C candidate rev-parse HEAD)" = "0fd98326892e9ed4cf22c15e572882fe97d3e383"
+            src="candidate/candidates/shared-private-course-working-loop-validation-v1/combined_candidate.sql"
+            test "$(git hash-object "$src")" = 33aa73e850a22eeecabcb456dc67523c7d351370
+            test "$(git hash-object scripts/private-course-working-loop-postconditions.sql)" = 43820e70118372c2974a747c4b86a149107e895d
+            test "$(git hash-object scripts/validate-private-course-working-loop-signed-http.py)" = 5ee0d666be7bddacb91a4a362e1cb24823c4f5f8
+            test "$(git hash-object scripts/validate-atlas-c1-signed-http.py)" = 1b82e698705e473280f1fc55b0e762bce243effb
+            scratch="$(mktemp -d "$RUNNER_TEMP/private-course-working-loop.XXXXXX")"
+            (cd "$scratch"; supabase init --force; supabase migration new shared_private_course_working_loop_clone_only_v1)
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_shared_private_course_working_loop_clone_only_v1.sql')
+            test "${#scratch_files[@]}" = 1
+            candidate_migration="${scratch_files[0]}"
+            version="$(basename "$candidate_migration" | cut -d_ -f1)"
+            [[ "$version" =~ ^[0-9]{14}$ ]]
+            cp "$src" "$candidate_migration"
+            bash scripts/check-migration-release-lane.sh "$version" shared "$candidate_migration"
+            sha256sum "$candidate_migration" scripts/private-course-working-loop-postconditions.sql
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$version"
+              echo "validation_path=scripts/private-course-working-loop-postconditions.sql"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ "$RELEASE_LANE" == "atlas" && "$MIGRATION_VERSION" == "held-household-work" ]]; then
+            # No candidate scripts run before the protected snapshot; no
+            # production secret is available in this or subsequent steps.
+            test "$(git -C candidate rev-parse HEAD)" = "fdbd73772b4760c9a97d743571705cfe29822a2f"
+            src="candidate/candidates/atlas/household_work_subject_pair_repair_v1/candidate.sql"
+            post="candidate/candidates/atlas/household_work_subject_pair_repair_v1/postconditions.sql"
+            proof="candidate/candidates/atlas/household_work_subject_pair_repair_v1/validate_signed_household_work.py"
+            fixture="candidates/atlas/household_work_subject_pair_repair_v1/clone_fixture.sql"
+            test "$(git hash-object "$src")" = de88e16dc36ac052f2fb0e90b708c30253db06d1
+            test "$(git hash-object "$post")" = 742f436f96149186a0c5c9d3b9d6d598b885667f
+            test "$(git hash-object "$proof")" = a561ee3d34bad17837d02eed3908db3a7be6d61c
+            test "$(git hash-object "$fixture")" = 737c8f98e4c0dcd4e9371a3bc99e123b05aae6c7
+            # CLI-generated SCRATCH identity only, never a canonical migration.
+            scratch="$(mktemp -d "$RUNNER_TEMP/household-clone.XXXXXX")"
+            (cd "$scratch"; supabase init --force; supabase migration new atlas_household_work_subject_pair_repair_clone_only_v1)
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_atlas_household_work_subject_pair_repair_clone_only_v1.sql')
+            test "${#scratch_files[@]}" = 1
+            candidate_migration="${scratch_files[0]}"
+            version="$(basename "$candidate_migration" | cut -d_ -f1)"
+            [[ "$version" =~ ^[0-9]{14}$ ]]
+            cp "$src" "$candidate_migration"
+            bash scripts/check-migration-release-lane.sh "$version" atlas "$candidate_migration"
+            # Execute the pinned probe with the trusted MAIN helper modules.
+            # The relative path is required by the existing local C1 loader.
+            held_proof="candidates/atlas/household_work_subject_pair_repair_v1/validate_signed_household_work.py"
+            mkdir -p "$(dirname "$held_proof")"
+            cp "$proof" "$held_proof"
+            sha256sum "$candidate_migration" "$fixture" "$post" "$held_proof"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$version"
+              echo "fixture_path=$fixture"
+              echo "validation_path=$post"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$RELEASE_LANE" == "atlas" && "$MIGRATION_VERSION" == "held-laundry-lifecycle" ]]; then
+            # No candidate scripts run before the protected snapshot; no
+            # production secret is available in this or subsequent steps.
+            test "$(git -C candidate rev-parse HEAD)" = "d865a4e510e26fdd9a154466ad9deb0af71a243f"
+            src="candidate/candidates/atlas/household_laundry_process_reassessment_v1/candidate.sql"
+            post="candidate/candidates/atlas/household_laundry_process_reassessment_v1/postconditions.sql"
+            proof="candidate/candidates/atlas/household_laundry_process_reassessment_v1/validate_signed_process_reassessment.py"
+            fixture="candidates/atlas/household_work_subject_pair_repair_v1/clone_fixture.sql"
+            test "$(git hash-object "$src")" = 058c6627e5c369ed9b83b0f972abc949739095e7
+            test "$(git hash-object "$post")" = ce747e365321526757e2302f32572dfd45ca91e9
+            test "$(git hash-object "$proof")" = 9f1ae62612df98ae0a8b2d73482ebbf58f11fa19
+            test "$(git hash-object "$fixture")" = 737c8f98e4c0dcd4e9371a3bc99e123b05aae6c7
+            # CLI-generated SCRATCH identity only, never a canonical migration.
+            scratch="$(mktemp -d "$RUNNER_TEMP/household-clone.XXXXXX")"
+            (cd "$scratch"; supabase init --force; supabase migration new atlas_household_laundry_lifecycle_clone_only_v1)
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_atlas_household_laundry_lifecycle_clone_only_v1.sql')
+            test "${#scratch_files[@]}" = 1
+            candidate_migration="${scratch_files[0]}"
+            version="$(basename "$candidate_migration" | cut -d_ -f1)"
+            [[ "$version" =~ ^[0-9]{14}$ ]]
+            cp "$src" "$candidate_migration"
+            bash scripts/check-migration-release-lane.sh "$version" atlas "$candidate_migration"
+            # Execute the pinned probe with the trusted MAIN helper modules.
+            # The relative path is required by the existing local C1 loader.
+            held_proof="candidates/atlas/household_laundry_process_reassessment_v1/validate_signed_process_reassessment.py"
+            mkdir -p "$(dirname "$held_proof")"
+            cp "$proof" "$held_proof"
+            sha256sum "$candidate_migration" "$fixture" "$post" "$held_proof"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$version"
+              echo "fixture_path=$fixture"
+              echo "validation_path=$post"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$RELEASE_LANE" == "atlas" && "$MIGRATION_VERSION" == "held-laundry-renewal-initial" ]]; then
+            # No candidate scripts run before the protected snapshot; no
+            # production secret is available in this or subsequent steps.
+            test "$(git -C candidate rev-parse HEAD)" = "862e54018648341d1d4ddd8b55c559984b3f8f7c"
+            src="candidate/candidates/atlas/household_laundry_renewal_attention_v1/candidate.sql"
+            post="candidate/candidates/atlas/household_laundry_renewal_attention_v1/postconditions.sql"
+            proof="candidate/candidates/atlas/household_laundry_renewal_attention_v1/validate_signed_renewal_initial.py"
+            fixture="candidate/candidates/atlas/household_laundry_renewal_attention_v1/clone_fixture.sql"
+            test "$(git hash-object "$src")" = 9cb29da5dfd9042224fcc1e1e08414a537c72fa0
+            test "$(git hash-object "$post")" = 76728974daa1622c11f0c4a9d08e6b26b8c1af11
+            test "$(git hash-object "$proof")" = 09af135127887ca34ed428ec7c4531ab6dc8dc9d
+            renewal_probe="candidate/candidates/atlas/household_laundry_renewal_attention_v1/validate_signed_renewal_attention.py"
+            test "$(git hash-object "$renewal_probe")" = 69426f1df315dafe528981b69dd50a84100ec78c
+            test "$(git hash-object "$fixture")" = 0a6225004cdd8d693d2f243b770d1b8b7412f5cf
+            # CLI-generated SCRATCH identity only, never a canonical migration.
+            scratch="$(mktemp -d "$RUNNER_TEMP/household-clone.XXXXXX")"
+            (cd "$scratch"; supabase init --force; supabase migration new atlas_household_laundry_renewal_initial_clone_only_v1)
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_atlas_household_laundry_renewal_initial_clone_only_v1.sql')
+            test "${#scratch_files[@]}" = 1
+            candidate_migration="${scratch_files[0]}"
+            version="$(basename "$candidate_migration" | cut -d_ -f1)"
+            [[ "$version" =~ ^[0-9]{14}$ ]]
+            cp "$src" "$candidate_migration"
+            bash scripts/check-migration-release-lane.sh "$version" atlas "$candidate_migration"
+            # Execute the pinned probe with the trusted MAIN helper modules.
+            # The relative path is required by the existing local C1 loader.
+            held_proof="candidates/atlas/household_laundry_renewal_attention_v1/validate_signed_renewal_initial.py"
+            mkdir -p "$(dirname "$held_proof")"
+            cp "$proof" "$held_proof"
+            cp "$renewal_probe" "$(dirname "$held_proof")/validate_signed_renewal_attention.py"
+            sha256sum "$candidate_migration" "$fixture" "$post" "$held_proof"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$version"
+              echo "fixture_path=$fixture"
+              echo "validation_path=$post"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$RELEASE_LANE" == "atlas" && "$MIGRATION_VERSION" == "held-clean-renewal-initial" ]]; then
+            # No candidate scripts run before the protected snapshot; no
+            # production secret is available in this or subsequent steps.
+            test "$(git -C candidate rev-parse HEAD)" = "b5a64691e1e5f96741bde81469f636b8356198b4"
+            src="candidate/candidates/atlas/household_need_renewal_clean_cutover_v1/candidate.sql"
+            post="candidate/candidates/atlas/household_need_renewal_clean_cutover_v1/postconditions.sql"
+            proof="candidate/candidates/atlas/household_need_renewal_clean_cutover_v1/validate_signed_renewal_initial.py"
+            fixture="candidate/candidates/atlas/household_need_renewal_clean_cutover_v1/clone_fixture.sql"
+            test "$(git hash-object "$src")" = 27561382cbc33be1da2b1128481702b2d511001f
+            test "$(git hash-object "$post")" = 23eaa37cd92a4e72ba954d5892e6b2bae0466aee
+            test "$(git hash-object "$proof")" = 1251c8971f26518220f8e8851ce9b220b10e60af
+            renewal_probe="candidate/candidates/atlas/household_need_renewal_clean_cutover_v1/validate_signed_renewal_attention.py"
+            test "$(git hash-object "$renewal_probe")" = 9440ffcedd817b33e2736a969e40c523f75e18a3
+            test "$(git hash-object "$fixture")" = d0c82b47f242b3ef4fe077f86fd1d20f378e359f
+            # CLI-generated SCRATCH identity only, never a canonical migration.
+            scratch="$(mktemp -d "$RUNNER_TEMP/household-clone.XXXXXX")"
+            (cd "$scratch"; supabase init --force; supabase migration new atlas_household_need_renewal_clean_initial_clone_only_v1)
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_atlas_household_need_renewal_clean_initial_clone_only_v1.sql')
+            test "${#scratch_files[@]}" = 1
+            candidate_migration="${scratch_files[0]}"
+            version="$(basename "$candidate_migration" | cut -d_ -f1)"
+            [[ "$version" =~ ^[0-9]{14}$ ]]
+            cp "$src" "$candidate_migration"
+            bash scripts/check-migration-release-lane.sh "$version" atlas "$candidate_migration"
+            # Execute the pinned probe with the trusted MAIN helper modules.
+            # The relative path is required by the existing local C1 loader.
+            held_proof="candidates/atlas/household_need_renewal_clean_cutover_v1/validate_signed_renewal_initial.py"
+            mkdir -p "$(dirname "$held_proof")"
+            cp "$proof" "$held_proof"
+            cp "$renewal_probe" "$(dirname "$held_proof")/validate_signed_renewal_attention.py"
+            sha256sum "$candidate_migration" "$fixture" "$post" "$held_proof"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$version"
+              echo "fixture_path=$fixture"
+              echo "validation_path=$post"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$RELEASE_LANE" == "atlas" && "$MIGRATION_VERSION" == "held-laundry-renewal-due" ]]; then
+            # No candidate scripts run before the protected snapshot; no
+            # production secret is available in this or subsequent steps.
+            test "$(git -C candidate rev-parse HEAD)" = "e3290c01631f9d28d16fbecd3085c904eaab5a6c"
+            src="candidate/candidates/atlas/household_laundry_renewal_attention_v1/candidate.sql"
+            post="candidate/candidates/atlas/household_laundry_renewal_attention_v1/postconditions.sql"
+            proof="candidate/candidates/atlas/household_laundry_renewal_attention_v1/validate_signed_renewal_historical.py"
+            fixture="candidate/candidates/atlas/household_laundry_renewal_attention_v1/clone_fixture.sql"
+            test "$(git hash-object "$src")" = 9cb29da5dfd9042224fcc1e1e08414a537c72fa0
+            test "$(git hash-object "$post")" = 76728974daa1622c11f0c4a9d08e6b26b8c1af11
+            test "$(git hash-object "$proof")" = cd244d0f961187bd022309c50790fe5334e92afc
+            renewal_probe="candidate/candidates/atlas/household_laundry_renewal_attention_v1/validate_signed_renewal_due.py"
+            test "$(git hash-object "$renewal_probe")" = dde6d83550b892ada267d68a99bde3d493860faa
+            test "$(git hash-object "$fixture")" = 0a6225004cdd8d693d2f243b770d1b8b7412f5cf
+            # CLI-generated SCRATCH identity only, never a canonical migration.
+            scratch="$(mktemp -d "$RUNNER_TEMP/household-clone.XXXXXX")"
+            (cd "$scratch"; supabase init --force; supabase migration new atlas_household_laundry_renewal_due_clone_only_v1)
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_atlas_household_laundry_renewal_due_clone_only_v1.sql')
+            test "${#scratch_files[@]}" = 1
+            candidate_migration="${scratch_files[0]}"
+            version="$(basename "$candidate_migration" | cut -d_ -f1)"
+            [[ "$version" =~ ^[0-9]{14}$ ]]
+            cp "$src" "$candidate_migration"
+            bash scripts/check-migration-release-lane.sh "$version" atlas "$candidate_migration"
+            # Execute the pinned probe with the trusted MAIN helper modules.
+            # The relative path is required by the existing local C1 loader.
+            held_proof="candidates/atlas/household_laundry_renewal_attention_v1/validate_signed_renewal_historical.py"
+            mkdir -p "$(dirname "$held_proof")"
+            cp "$proof" "$held_proof"
+            cp "$renewal_probe" "$(dirname "$held_proof")/validate_signed_renewal_due.py"
+            sha256sum "$candidate_migration" "$fixture" "$post" "$held_proof"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$version"
+              echo "fixture_path=$fixture"
+              echo "validation_path=$post"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$RELEASE_LANE" == "atlas" && "$MIGRATION_VERSION" == "held-clean-renewal-due" ]]; then
+            # No candidate scripts run before the protected snapshot; no
+            # production secret is available in this or subsequent steps.
+            test "$(git -C candidate rev-parse HEAD)" = "b5a64691e1e5f96741bde81469f636b8356198b4"
+            src="candidate/candidates/atlas/household_need_renewal_clean_cutover_v1/candidate.sql"
+            post="candidate/candidates/atlas/household_need_renewal_clean_cutover_v1/postconditions.sql"
+            proof="candidate/candidates/atlas/household_need_renewal_clean_cutover_v1/validate_signed_renewal_historical.py"
+            fixture="candidate/candidates/atlas/household_need_renewal_clean_cutover_v1/clone_fixture.sql"
+            test "$(git hash-object "$src")" = 27561382cbc33be1da2b1128481702b2d511001f
+            test "$(git hash-object "$post")" = 23eaa37cd92a4e72ba954d5892e6b2bae0466aee
+            test "$(git hash-object "$proof")" = 6be4632c95c076e3a962a7b8e10967063cc14984
+            renewal_probe="candidate/candidates/atlas/household_need_renewal_clean_cutover_v1/validate_signed_renewal_due.py"
+            test "$(git hash-object "$renewal_probe")" = cbb87cb6cd0feadb459007bc6938f0f566454598
+            test "$(git hash-object "$fixture")" = d0c82b47f242b3ef4fe077f86fd1d20f378e359f
+            # CLI-generated SCRATCH identity only, never a canonical migration.
+            scratch="$(mktemp -d "$RUNNER_TEMP/household-clone.XXXXXX")"
+            (cd "$scratch"; supabase init --force; supabase migration new atlas_household_need_renewal_clean_due_clone_only_v1)
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_atlas_household_need_renewal_clean_due_clone_only_v1.sql')
+            test "${#scratch_files[@]}" = 1
+            candidate_migration="${scratch_files[0]}"
+            version="$(basename "$candidate_migration" | cut -d_ -f1)"
+            [[ "$version" =~ ^[0-9]{14}$ ]]
+            cp "$src" "$candidate_migration"
+            bash scripts/check-migration-release-lane.sh "$version" atlas "$candidate_migration"
+            # Execute the pinned probe with the trusted MAIN helper modules.
+            # The relative path is required by the existing local C1 loader.
+            held_proof="candidates/atlas/household_need_renewal_clean_cutover_v1/validate_signed_renewal_historical.py"
+            mkdir -p "$(dirname "$held_proof")"
+            cp "$proof" "$held_proof"
+            cp "$renewal_probe" "$(dirname "$held_proof")/validate_signed_renewal_due.py"
+            sha256sum "$candidate_migration" "$fixture" "$post" "$held_proof"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$version"
+              echo "fixture_path=$fixture"
+              echo "validation_path=$post"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+
+          if [[ "$RELEASE_LANE" == "shared" && "$MIGRATION_VERSION" == "held-private-callback-runtime-signed-login" ]]; then
+            # One immutable proposed LOGIN + exact SET-only membership package.
+            # A temporary password is created and removed only inside the local clone proof.
+            test "$(git -C candidate rev-parse HEAD)" = d263a6a5c905d2c3c83b3c2b56d485e87593acf9
+            src="candidate/candidates/shared-listening-delivery-artifact-v1/private_callback_runtime_login_candidate.sql"
+            post="candidate/candidates/shared-listening-delivery-artifact-v1/private_callback_runtime_login_postconditions.sql"
+            isolated="candidate/validation/shared-listening-delivery-artifact-v1/private_callback_runtime_login_tests.sql"
+            test "$(git hash-object "$src")" = e57786e357c82354e78d178fb7e680cc70308f59
+            test "$(git hash-object "$post")" = 341d8b255033407dd87a9fe0b05d46e0d105caa8
+            test "$(git hash-object "$isolated")" = a84a4f83a60935e88feda730d53c6fbf44867cc5
+            signed="candidate/candidates/shared-listening-delivery-artifact-v1/verify_private_callback_runtime_signed.py"
+            held_dir="candidates/shared-listening-delivery-artifact-v1"
+            test "$(git hash-object "$signed")" = 944c6d2bef403abf899f92ce3fa8343bb3860c11
+            test "$(git hash-object "$held_dir/verify_private_callback_executor_signed.py")" = 2431a312b1002bc05241bafad1c81da002dfa7df
+            test "$(git hash-object "$held_dir/verify_generated_listening_storage_signed.py")" = e7d3f38887ea1419940bf371f1dbb8aea7b16455
+            python3 -m py_compile "$signed"
+            cp "$signed" "$held_dir/verify_private_callback_runtime_signed.py"
+            test ! -e "candidate/supabase/migrations/held-private-callback-runtime-signed-login.sql"
+            scratch="$(mktemp -d "$RUNNER_TEMP/private-callback-runtime-clone.XXXXXX")"
+            (cd "$scratch"; supabase init --force; supabase migration new shared_private_callback_runtime_signed_login_clone_only_v1)
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_shared_private_callback_runtime_signed_login_clone_only_v1.sql')
+            test "${#scratch_files[@]}" -eq 1
+            candidate_migration="${scratch_files[0]}"
+            version="$(basename "$candidate_migration" | cut -d_ -f1)"
+            [[ "$version" =~ ^[0-9]{14}$ ]]
+            cp "$src" "$candidate_migration"
+            cmp "$src" "$candidate_migration"
+            bash scripts/check-migration-release-lane.sh "$version" shared "$candidate_migration"
+            sha256sum "$candidate_migration" "$post" "$isolated" "$signed"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$version"
+              echo "validation_path=$post"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$RELEASE_LANE" == "shared" && "$MIGRATION_VERSION" == "held-private-callback-runtime-login" ]]; then
+            # One immutable proposed LOGIN + exact SET-only membership package.
+            # This creates NO credentials, password or hosted worker; test clone only.
+            test "$(git -C candidate rev-parse HEAD)" = f103e7527fce0de7435d6368a9a79ffd6572785e
+            src="candidate/candidates/shared-listening-delivery-artifact-v1/private_callback_runtime_login_candidate.sql"
+            post="candidate/candidates/shared-listening-delivery-artifact-v1/private_callback_runtime_login_postconditions.sql"
+            isolated="candidate/validation/shared-listening-delivery-artifact-v1/private_callback_runtime_login_tests.sql"
+            test "$(git hash-object "$src")" = e57786e357c82354e78d178fb7e680cc70308f59
+            test "$(git hash-object "$post")" = 341d8b255033407dd87a9fe0b05d46e0d105caa8
+            test "$(git hash-object "$isolated")" = a84a4f83a60935e88feda730d53c6fbf44867cc5
+            test ! -e "candidate/supabase/migrations/held-private-callback-runtime-login.sql"
+            scratch="$(mktemp -d "$RUNNER_TEMP/private-callback-runtime-clone.XXXXXX")"
+            (cd "$scratch"; supabase init --force; supabase migration new shared_private_callback_runtime_login_clone_only_v1)
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_shared_private_callback_runtime_login_clone_only_v1.sql')
+            test "${#scratch_files[@]}" -eq 1
+            candidate_migration="${scratch_files[0]}"
+            version="$(basename "$candidate_migration" | cut -d_ -f1)"
+            [[ "$version" =~ ^[0-9]{14}$ ]]
+            cp "$src" "$candidate_migration"
+            cmp "$src" "$candidate_migration"
+            bash scripts/check-migration-release-lane.sh "$version" shared "$candidate_migration"
+            sha256sum "$candidate_migration" "$post" "$isolated"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$version"
+              echo "validation_path=$post"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$RELEASE_LANE" == "shared" && "$MIGRATION_VERSION" == "held-private-callback-executor" ]]; then
+            # Immutable source-only held candidate from draft Noel PR #3274.
+            test "$(git -C candidate rev-parse HEAD)" = "9936d07bcdb6130f441fc7e9a54ad958137d81d7"
+            src="candidate/candidates/shared-listening-delivery-artifact-v1/private_callback_executor_candidate.sql"
+            post="candidate/candidates/shared-listening-delivery-artifact-v1/private_callback_executor_postconditions.sql"
+            signed="candidate/candidates/shared-listening-delivery-artifact-v1/verify_private_callback_executor_signed.py"
+            test "$(git hash-object "$src")" = b5aa4105e9816d194f740ac365113263f67d8086
+            test "$(git hash-object "$post")" = a749d7ef221ad82fd19a76e1f565612037c997fb
+            test "$(git hash-object "$signed")" = 2431a312b1002bc05241bafad1c81da002dfa7df
+            # Original trusted signed probe from canonical MAIN, unmodified.
+            test "$(git hash-object candidates/shared-listening-delivery-artifact-v1/verify_generated_listening_storage_signed.py)" = e7d3f38887ea1419940bf371f1dbb8aea7b16455
+            python3 -m py_compile "$signed"
+            held_dir="candidates/shared-listening-delivery-artifact-v1"
+            cp "$signed" "$held_dir/verify_private_callback_executor_signed.py"
+            test ! -e "candidate/supabase/migrations/held-private-callback-executor.sql"
+            scratch="$(mktemp -d "$RUNNER_TEMP/private-callback-executor-clone.XXXXXX")"
+            (cd "$scratch"; supabase init --force; supabase migration new shared_private_listening_callback_executor_clone_only_v1)
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_shared_private_listening_callback_executor_clone_only_v1.sql')
+            test "${#scratch_files[@]}" = 1
+            candidate_migration="${scratch_files[0]}"
+            version="$(basename "$candidate_migration" | cut -d_ -f1)"
+            [[ "$version" =~ ^[0-9]{14}$ ]]
+            cp "$src" "$candidate_migration"
+            cmp "$src" "$candidate_migration"
+            bash scripts/check-migration-release-lane.sh "$version" shared "$candidate_migration"
+            sha256sum "$candidate_migration" "$post" "$signed"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$version"
+              echo "validation_path=$post"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$RELEASE_LANE" == "shared" && "$MIGRATION_VERSION" == "held-private-mp3-profile" ]]; then
+            # Exact reviewed immutable source/shape only; no fixture with fake
+            # identities is accepted as a signed protected test.
+            test "$(git -C candidate rev-parse HEAD)" = "a873fdb0d92370687d2f675080dd5bf50ac5927f"
+            src="candidate/candidates/shared-listening-delivery-artifact-v1/private_mp3_delivery_profile_candidate.sql"
+            post="candidate/candidates/shared-listening-delivery-artifact-v1/private_mp3_delivery_profile_postconditions.sql"
+            test "$(git hash-object "$src")" = 861a34074818d33ff2f260bfbecfb1fe9738a7dd
+            test "$(git hash-object "$post")" = 724c57e6b3cc224351480d636a417e9408a2798d
+            signed="candidate/candidates/shared-listening-delivery-artifact-v1/verify_private_mp3_profile_signed.py"
+            test "$(git hash-object "$signed")" = fbb3632c5ce4dc22c31ffd2a2938ee570c14ba2d
+            # The original trusted helper is on MAIN, never candidate-supplied.
+            test "$(git hash-object candidates/shared-listening-delivery-artifact-v1/verify_generated_listening_storage_signed.py)" = e7d3f38887ea1419940bf371f1dbb8aea7b16455
+            python3 -m py_compile "$signed"
+            held_dir="candidates/shared-listening-delivery-artifact-v1"
+            mkdir -p "$held_dir"
+            cp "$signed" "$held_dir/verify_private_mp3_profile_signed.py"
+            test ! -e "candidate/supabase/migrations/held-private-mp3-profile.sql"
+            # Keep migration identity TEST-ONLY, generated by the canonical
+            # CLI in the existing protected clone machinery.
+            scratch="$(mktemp -d "$RUNNER_TEMP/private-mp3-profile-clone.XXXXXX")"
+            (cd "$scratch"; supabase init --force; supabase migration new shared_native_private_mp3_profile_clone_only_v1)
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_shared_native_private_mp3_profile_clone_only_v1.sql')
+            test "${#scratch_files[@]}" = 1
+            candidate_migration="${scratch_files[0]}"
+            version="$(basename "$candidate_migration" | cut -d_ -f1)"
+            [[ "$version" =~ ^[0-9]{14}$ ]]
+            cp "$src" "$candidate_migration"
+            cmp "$src" "$candidate_migration"
+            bash scripts/check-migration-release-lane.sh "$version" shared "$candidate_migration"
+            sha256sum "$candidate_migration" "$post"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$version"
+              echo "validation_path=$post"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$RELEASE_LANE" == "shared" && "$MIGRATION_VERSION" == "held-listening-artifact" ]]; then
+            test "$(git -C candidate rev-parse HEAD)" = "77e7b87f0f1889622da2199cd10b3980367058e6"
+            src="candidate/candidates/shared-listening-delivery-artifact-v1/candidate.sql"
+            post="candidate/candidates/shared-listening-delivery-artifact-v1/postconditions.sql"
+            test "$(git hash-object "$src")" = e00f5763392744f2dc983df95762c804dad79971
+            test "$(git hash-object "$post")" = 7a48a99393112f7dffed1620c7c277c00aa56520
+            # Existing protected carrier; exact CLI-generated scratch file only.
+            scratch="$(mktemp -d "$RUNNER_TEMP/listening-clone.XXXXXX")"
+            (cd "$scratch"; supabase init --force; supabase migration new shared_listening_delivery_artifact_clone_only_v1)
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_shared_listening_delivery_artifact_clone_only_v1.sql')
+            test "${#scratch_files[@]}" = 1
+            candidate_migration="${scratch_files[0]}"
+            version="$(basename "$candidate_migration" | cut -d_ -f1)"
+            [[ "$version" =~ ^[0-9]{14}$ ]]
+            cp "$src" "$candidate_migration"
+            bash scripts/check-migration-release-lane.sh "$version" shared "$candidate_migration"
+            sha256sum "$candidate_migration" "$post"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$version"
+              echo "validation_path=$post"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$RELEASE_LANE" == "shared" && "$MIGRATION_VERSION" == "held-generated-listening-storage" ]]; then
+            test "$(git -C candidate rev-parse HEAD)" = "66422d71e46daa14a2693043d6059c6ea35ca04d"
+            completion="candidate/candidates/shared-listening-delivery-artifact-v1/generated_production_completion_candidate.sql"
+            staging="candidate/candidates/shared-listening-delivery-artifact-v1/generated_listening_storage_candidate.sql"
+            original="candidate/candidates/shared-listening-delivery-artifact-v1/manuscript_original_registration_candidate.sql"
+            proof="candidate/candidates/shared-listening-delivery-artifact-v1/verify_generated_listening_storage_signed.py"
+            test "$(git hash-object "$completion")" = 1c7b398136b399983b1acdb2712b70958761d768
+            test "$(git hash-object "$staging")" = 106268970a69c33c5a8d30d737e5d98af807ccfa
+            test "$(git hash-object "$original")" = de89478c094719912a9ac145af28e01186584c32
+            test "$(git hash-object "$proof")" = e7d3f38887ea1419940bf371f1dbb8aea7b16455
+            python3 -m py_compile "$proof"
+            scratch="$(mktemp -d "$RUNNER_TEMP/generated-listening-clone.XXXXXX")"
+            (cd "$scratch"; supabase init --force; supabase migration new shared_generated_listening_storage_signed_clone_only_v1)
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_shared_generated_listening_storage_signed_clone_only_v1.sql')
+            test "${#scratch_files[@]}" -eq 1
+            candidate_migration="${scratch_files[0]}"
+            version="$(basename "$candidate_migration" | cut -d_ -f1)"
+            [[ "$version" =~ ^[0-9]{14}$ ]]
+            cat "$completion" "$original" "$staging" > "$candidate_migration"
+            bash scripts/check-migration-release-lane.sh "$version" shared "$candidate_migration"
+            held_dir="candidates/shared-listening-delivery-artifact-v1"
+            mkdir -p "$held_dir"
+            cp "$completion" "$original" "$staging" "$proof" "$held_dir/"
+            sha256sum "$candidate_migration" "$proof"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$version"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$RELEASE_LANE" == "atlas" && "$MIGRATION_VERSION" == "held-compact-composer-creation" ]]; then
+            test "$(git -C candidate rev-parse HEAD)" = "9987e46ecba21430bd70116a8d0a82074d5ebd7b"
+            src="candidate/candidates/atlas/atlas_personal_connected_task_creation_v1/candidate.sql"
+            fixture="candidate/candidates/atlas/atlas_personal_connected_task_creation_v1/fixture.sql"
+            post="candidate/candidates/atlas/atlas_personal_connected_task_creation_v1/postconditions.sql"
+            proof="candidate/candidates/atlas/atlas_personal_connected_task_creation_v1/validate_signed_composer.py"
+            test "$(git hash-object "$src")" = 2d54e30d73c7fd2b83bd06d36f5634f51b5c573b
+            test "$(git hash-object "$fixture")" = 01d36beb7116e7fd7c27c89e9d5dfb2c9d6a3f9f
+            test "$(git hash-object "$post")" = 6d924c434f8720fa061a8d0afa4493f028f64318
+            test "$(git hash-object "$proof")" = 0190b3f3ef8e2761ee59a0800f4447e0afe9b9ce
+            test "$(git hash-object "scripts/validate-atlas-c1-signed-http.py")" = 1b82e698705e473280f1fc55b0e762bce243effb
+            test "$(git hash-object "scripts/validate-atlas-work-prerequisite-signed-http.py")" = eb3bbfb45848a7fca90cc503e153f1451d8d7471
+            # Existing protected read-only snapshot already completed. No
+            # production secrets in this or subsequent local execution steps.
+            scratch="$(mktemp -d "$RUNNER_TEMP/personal-assignment-clone.XXXXXX")"
+            (cd "$scratch"; supabase init --force; supabase migration new atlas_compact_composer_creation_clone_only_v1)
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_atlas_compact_composer_creation_clone_only_v1.sql')
+            test "${#scratch_files[@]}" = 1
+            candidate_migration="${scratch_files[0]}"
+            version="$(basename "$candidate_migration" | cut -d_ -f1)"
+            [[ "$version" =~ ^[0-9]{14}$ ]]
+            cp "$src" "$candidate_migration"
+            bash scripts/check-migration-release-lane.sh "$version" atlas "$candidate_migration"
+            held_proof="candidates/atlas/atlas_personal_connected_task_creation_v1/validate_signed_composer.py"
+            mkdir -p "$(dirname "$held_proof")"
+            cp "$proof" "$held_proof"
+            sha256sum "$candidate_migration" "$fixture" "$post" "$held_proof"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$version"
+              echo "fixture_path=$fixture"
+              echo "validation_path=$post"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$RELEASE_LANE" == "atlas" && "$MIGRATION_VERSION" == "held-personal-optional-date" ]]; then
+            test "$(git -C candidate rev-parse HEAD)" = "70424420bfac82959755c8d8914a4794554e61cb"
+            src="candidate/candidates/atlas/atlas_personal_optional_date_v1/candidate.sql"
+            fixture="candidate/candidates/atlas/atlas_personal_optional_date_v1/fixture.sql"
+            post="candidate/candidates/atlas/atlas_personal_optional_date_v1/postconditions.sql"
+            proof="candidate/candidates/atlas/atlas_personal_optional_date_v1/validate_signed_optional_date.py"
+            test "$(git hash-object "$src")" = 65b34da7bc274ddd148f043ecdda9c2cc4beb6ce
+            test "$(git hash-object "$fixture")" = 01d36beb7116e7fd7c27c89e9d5dfb2c9d6a3f9f
+            test "$(git hash-object "$post")" = 4dd0d59c1e70b5e8fe37323bd759bce2ef144e46
+            test "$(git hash-object "$proof")" = 3b6aca3d427b62a0139d870b985ee1057ab5821d
+            test "$(git hash-object "scripts/validate-atlas-c1-signed-http.py")" = 1b82e698705e473280f1fc55b0e762bce243effb
+            test "$(git hash-object "scripts/validate-atlas-work-prerequisite-signed-http.py")" = eb3bbfb45848a7fca90cc503e153f1451d8d7471
+            # Existing protected read-only snapshot already completed. No
+            # production secrets in this or subsequent local execution steps.
+            scratch="$(mktemp -d "$RUNNER_TEMP/personal-assignment-clone.XXXXXX")"
+            (cd "$scratch"; supabase init --force; supabase migration new atlas_personal_optional_date_clone_only_v1)
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_atlas_personal_optional_date_clone_only_v1.sql')
+            test "${#scratch_files[@]}" = 1
+            candidate_migration="${scratch_files[0]}"
+            version="$(basename "$candidate_migration" | cut -d_ -f1)"
+            [[ "$version" =~ ^[0-9]{14}$ ]]
+            cp "$src" "$candidate_migration"
+            bash scripts/check-migration-release-lane.sh "$version" atlas "$candidate_migration"
+            held_proof="candidates/atlas/atlas_personal_optional_date_v1/validate_signed_optional_date.py"
+            mkdir -p "$(dirname "$held_proof")"
+            cp "$proof" "$held_proof"
+            sha256sum "$candidate_migration" "$fixture" "$post" "$held_proof"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$version"
+              echo "fixture_path=$fixture"
+              echo "validation_path=$post"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$RELEASE_LANE" == "atlas" && "$MIGRATION_VERSION" == "held-task-initial-details" ]]; then
+            test "$(git -C candidate rev-parse HEAD)" = "563e24c5b9b42094d8f94a599c6d46de53e566d4"
+            src="candidate/candidates/atlas/atlas_task_initial_details_v1/candidate.sql"
+            fixture="candidate/candidates/atlas/atlas_task_initial_details_v1/fixture.sql"
+            post="candidate/candidates/atlas/atlas_task_initial_details_v1/postconditions.sql"
+            proof="candidate/candidates/atlas/atlas_task_initial_details_v1/validate_signed_initial_details.py"
+            test "$(git hash-object "$src")" = 493836a06949401d067f444d2729366239292588
+            test "$(git hash-object "$fixture")" = 01d36beb7116e7fd7c27c89e9d5dfb2c9d6a3f9f
+            test "$(git hash-object "$post")" = a6cd2160b7a14832c3390921d2e9aeced5d58f43
+            test "$(git hash-object "$proof")" = 1f60014949cd290a3e517a954fb5291634f711e4
+            test "$(git hash-object "scripts/validate-atlas-c1-signed-http.py")" = 1b82e698705e473280f1fc55b0e762bce243effb
+            test "$(git hash-object "scripts/validate-atlas-work-prerequisite-signed-http.py")" = eb3bbfb45848a7fca90cc503e153f1451d8d7471
+            # Existing protected read-only snapshot already completed. No
+            # production secrets in this or subsequent local execution steps.
+            scratch="$(mktemp -d "$RUNNER_TEMP/personal-assignment-clone.XXXXXX")"
+            (cd "$scratch"; supabase init --force; supabase migration new atlas_task_initial_details_clone_only_v1)
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_atlas_task_initial_details_clone_only_v1.sql')
+            test "${#scratch_files[@]}" = 1
+            candidate_migration="${scratch_files[0]}"
+            version="$(basename "$candidate_migration" | cut -d_ -f1)"
+            [[ "$version" =~ ^[0-9]{14}$ ]]
+            cp "$src" "$candidate_migration"
+            bash scripts/check-migration-release-lane.sh "$version" atlas "$candidate_migration"
+            held_proof="candidates/atlas/atlas_task_initial_details_v1/validate_signed_initial_details.py"
+            mkdir -p "$(dirname "$held_proof")"
+            cp "$proof" "$held_proof"
+            sha256sum "$candidate_migration" "$fixture" "$post" "$held_proof"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$version"
+              echo "fixture_path=$fixture"
+              echo "validation_path=$post"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$RELEASE_LANE" == "atlas" && "$MIGRATION_VERSION" == "held-obsolete-unfinished-retirement" ]]; then
+            test "$(git -C candidate rev-parse HEAD)" = "a6c1522ea5cc154ae13dd4f872bc7251337f69e9"
+            src="candidate/candidates/atlas/atlas_obsolete_2026_unfinished_retirement_v1/candidate.sql"
+            post="candidate/candidates/atlas/atlas_obsolete_2026_unfinished_retirement_v1/postconditions.sql"
+            fixture="candidate/candidates/atlas/atlas_obsolete_2026_unfinished_retirement_v1/clone_fixture.sql"
+            test "$(git hash-object "$src")" = 55f7f92430cea0beeef79f9c4705a8a7f2afe9a0
+            test "$(git hash-object "$post")" = 722d802f517b99e34fbe284e2e20b71daa99c6a6
+            test "$(git hash-object "$fixture")" = d06aa20d0c0694160cb32126abf3ffa49b2d3822
+            test "$(git hash-object validation/fixtures/20261022182439_atlas_work_item_prerequisites_v1.sql)" = 766ab2b69c53796ca6aa892d57a1188fab799bc8
+            test "$(git hash-object scripts/validate-atlas-obsolete-queue-retirement-row-change.py)" = bed62188f2e6ab3d8540c317e562c631b0f5bd0f
+            test "$(git hash-object scripts/validate-atlas-access03c-pre1-local-row-integrity.py)" = a6dbf950b689505babe33811f421add9db2a742d
+            test "$(git hash-object scripts/validate-atlas-work-prerequisite-signed-http.py)" = eb3bbfb45848a7fca90cc503e153f1451d8d7471
+            test "$(git hash-object scripts/validate-atlas-c1-signed-http.py)" = 1b82e698705e473280f1fc55b0e762bce243effb
+            scratch="$(mktemp -d "$RUNNER_TEMP/obsolete-unfinished-clone.XXXXXX")"
+            (cd "$scratch"; supabase init --force; supabase migration new atlas_obsolete_2026_unfinished_retirement_clone_only_v1)
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_atlas_obsolete_2026_unfinished_retirement_clone_only_v1.sql')
+            test "${#scratch_files[@]}" = 1
+            candidate_migration="${scratch_files[0]}"
+            version="$(basename "$candidate_migration" | cut -d_ -f1)"
+            [[ "$version" =~ ^[0-9]{14}$ ]]
+            cp "$src" "$candidate_migration"
+            cmp "$src" "$candidate_migration"
+            bash scripts/check-migration-release-lane.sh "$version" atlas "$candidate_migration"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$version"
+              echo "fixture_path=$fixture"
+              echo "validation_path=$post"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$RELEASE_LANE" == "atlas" && "$MIGRATION_VERSION" == "held-obsolete-unfinished-prereq-v2" ]]; then
+            test "$(git -C candidate rev-parse HEAD)" = "6ed2978f7b79da1ffdb5dff096375c016f0a987d"
+            src="candidate/candidates/atlas/atlas_obsolete_2026_unfinished_retirement_prereq_guard_v2/candidate.sql"
+            post="candidate/candidates/atlas/atlas_obsolete_2026_unfinished_retirement_prereq_guard_v2/postconditions.sql"
+            fixture="candidate/candidates/atlas/atlas_obsolete_2026_unfinished_retirement_prereq_guard_v2/clone_fixture.sql"
+            test "$(git hash-object "$src")" = 7d8d56797f553618b1b6fff73feddf464f394878
+            test "$(git hash-object "$post")" = 1a539dae9781ca6524abbbfd3f45ce96951e4141
+            test "$(git hash-object "$fixture")" = 26ec0ece68dccb5d9d966a20ecf30dcbf2fc7f32
+            test "$(git hash-object validation/fixtures/20261022182439_atlas_work_item_prerequisites_v1.sql)" = 766ab2b69c53796ca6aa892d57a1188fab799bc8
+            test "$(git hash-object scripts/validate-atlas-obsolete-queue-retirement-row-change.py)" = bed62188f2e6ab3d8540c317e562c631b0f5bd0f
+            test "$(git hash-object scripts/validate-atlas-access03c-pre1-local-row-integrity.py)" = a6dbf950b689505babe33811f421add9db2a742d
+            test "$(git hash-object scripts/validate-atlas-work-prerequisite-signed-http.py)" = eb3bbfb45848a7fca90cc503e153f1451d8d7471
+            test "$(git hash-object scripts/validate-atlas-c1-signed-http.py)" = 1b82e698705e473280f1fc55b0e762bce243effb
+            scratch="$(mktemp -d "$RUNNER_TEMP/obsolete-prerequisite-safe-clone.XXXXXX")"
+            (cd "$scratch"; supabase init --force; supabase migration new atlas_obsolete_2026_unfinished_retirement_prereq_guard_clone_only_v2)
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_atlas_obsolete_2026_unfinished_retirement_prereq_guard_clone_only_v2.sql')
+            test "${#scratch_files[@]}" = 1
+            candidate_migration="${scratch_files[0]}"
+            version="$(basename "$candidate_migration" | cut -d_ -f1)"
+            [[ "$version" =~ ^[0-9]{14}$ ]]
+            cp "$src" "$candidate_migration"
+            cmp "$src" "$candidate_migration"
+            bash scripts/check-migration-release-lane.sh "$version" atlas "$candidate_migration"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$version"
+              echo "fixture_path=$fixture"
+              echo "validation_path=$post"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$RELEASE_LANE" == "atlas" && "$MIGRATION_VERSION" == "held-obsolete-unfinished-chain-v3" ]]; then
+            test "$(git -C candidate rev-parse HEAD)" = "1b966a47d3cbb3672a0deb47c93c1a6aab9d0460"
+            src="candidate/candidates/atlas/atlas_obsolete_2026_unfinished_retirement_prereq_chain_v3/candidate.sql"
+            post="candidate/candidates/atlas/atlas_obsolete_2026_unfinished_retirement_prereq_chain_v3/postconditions.sql"
+            fixture="candidate/candidates/atlas/atlas_obsolete_2026_unfinished_retirement_prereq_chain_v3/clone_fixture.sql"
+            test "$(git hash-object "$src")" = 12bc33affcd9a57eba4d19e332a010588f2b22cb
+            test "$(git hash-object "$post")" = 1a96988eef4bffd515e03be9d5c918ed08641faf
+            test "$(git hash-object "$fixture")" = 8e4ed1f4e10b178bdd9afdf25a5b42445e22f1d0
+            test "$(git hash-object validation/fixtures/20261022182439_atlas_work_item_prerequisites_v1.sql)" = 766ab2b69c53796ca6aa892d57a1188fab799bc8
+            test "$(git hash-object scripts/validate-atlas-obsolete-queue-retirement-row-change.py)" = bed62188f2e6ab3d8540c317e562c631b0f5bd0f
+            test "$(git hash-object scripts/validate-atlas-access03c-pre1-local-row-integrity.py)" = a6dbf950b689505babe33811f421add9db2a742d
+            test "$(git hash-object scripts/validate-atlas-work-prerequisite-signed-http.py)" = eb3bbfb45848a7fca90cc503e153f1451d8d7471
+            test "$(git hash-object scripts/validate-atlas-c1-signed-http.py)" = 1b82e698705e473280f1fc55b0e762bce243effb
+            scratch="$(mktemp -d "$RUNNER_TEMP/obsolete-prerequisite-safe-clone.XXXXXX")"
+            (cd "$scratch"; supabase init --force; supabase migration new atlas_obsolete_2026_unfinished_retirement_prereq_chain_clone_only_v3)
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_atlas_obsolete_2026_unfinished_retirement_prereq_chain_clone_only_v3.sql')
+            test "${#scratch_files[@]}" = 1
+            candidate_migration="${scratch_files[0]}"
+            version="$(basename "$candidate_migration" | cut -d_ -f1)"
+            [[ "$version" =~ ^[0-9]{14}$ ]]
+            cp "$src" "$candidate_migration"
+            cmp "$src" "$candidate_migration"
+            bash scripts/check-migration-release-lane.sh "$version" atlas "$candidate_migration"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$version"
+              echo "fixture_path=$fixture"
+              echo "validation_path=$post"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$RELEASE_LANE" == "atlas" && "$MIGRATION_VERSION" == "held-queue-consumer-decoupling" ]]; then
+            test "$(git -C candidate rev-parse HEAD)" = "eeded0cd1d3d26977c2f499af5288b59858195d2"
+            src="candidate/candidates/atlas/atlas_legacy_queue_live_consumer_decoupling_v1/candidate.sql"
+            post="candidate/candidates/atlas/atlas_legacy_queue_live_consumer_decoupling_v1/postconditions.sql"
+            fixture="validation/fixtures/20261022182439_atlas_work_item_prerequisites_v1.sql"
+            test "$(git hash-object "$src")" = d62d42837f4a36e7ba0ded4bf4b8c29f948488fa
+            test "$(git hash-object "$post")" = 7d3b3ff7c7951405b823b3a2a25f3ef4c087832c
+            test "$(git hash-object "$fixture")" = 766ab2b69c53796ca6aa892d57a1188fab799bc8
+            test "$(git hash-object scripts/validate-atlas-access03c-pre1-local-row-integrity.py)" = a6dbf950b689505babe33811f421add9db2a742d
+            test "$(git hash-object scripts/validate-atlas-work-prerequisite-signed-http.py)" = eb3bbfb45848a7fca90cc503e153f1451d8d7471
+            test "$(git hash-object scripts/validate-atlas-c1-signed-http.py)" = 1b82e698705e473280f1fc55b0e762bce243effb
+            scratch="$(mktemp -d "$RUNNER_TEMP/queue-consumer-clone.XXXXXX")"
+            (cd "$scratch"; supabase init --force; supabase migration new atlas_legacy_queue_live_consumer_decoupling_clone_only_v1)
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_atlas_legacy_queue_live_consumer_decoupling_clone_only_v1.sql')
+            test "${#scratch_files[@]}" = 1
+            candidate_migration="${scratch_files[0]}"
+            version="$(basename "$candidate_migration" | cut -d_ -f1)"
+            [[ "$version" =~ ^[0-9]{14}$ ]]
+            cp "$src" "$candidate_migration"
+            cmp "$src" "$candidate_migration"
+            bash scripts/check-migration-release-lane.sh "$version" atlas "$candidate_migration"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$version"
+              echo "fixture_path=$fixture"
+              echo "validation_path=$post"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Held one-function Worker Day projection: immutable source hash,
+          # existing signed fixture and all-Atlas original-row no-loss proof.
+          if [[ "$RELEASE_LANE" == "atlas" && "$MIGRATION_VERSION" == "held-worker-day-queue-projection" ]]; then
+            test "$(git -C candidate rev-parse HEAD)" = "024c2b813456547eae6a38bddb629b3102fc0bcf"
+            src="candidate/candidates/atlas/atlas_worker_day_legacy_queue_projection_cutover_v1/candidate.sql"
+            post="candidate/candidates/atlas/atlas_worker_day_legacy_queue_projection_cutover_v1/postconditions.sql"
+            fixture="validation/fixtures/atlas_worker_day_queue_projection_farm_member_only_v1.sql"
+            test "$(git hash-object "$src")" = 0156d850400d4a949f630625dbb504c5fd18f5f2
+            test "$(git hash-object "$post")" = fa7a4462ab6729093c4df575e9efe1db9f240da9
+            test "$(git hash-object "$fixture")" = 27d1505aa28a5cb5ada61a6489fc8c1178b5c080
+            test "$(git hash-object validation/fixtures/20261022182439_atlas_work_item_prerequisites_v1.sql)" = 766ab2b69c53796ca6aa892d57a1188fab799bc8
+            test "$(git hash-object scripts/validate-atlas-access03c-pre1-local-row-integrity.py)" = a6dbf950b689505babe33811f421add9db2a742d
+            test "$(git hash-object scripts/validate-atlas-work-prerequisite-signed-http.py)" = eb3bbfb45848a7fca90cc503e153f1451d8d7471
+            test "$(git hash-object scripts/validate-atlas-c1-signed-http.py)" = 1b82e698705e473280f1fc55b0e762bce243effb
+            scratch="$(mktemp -d "$RUNNER_TEMP/worker-day-queue-projection.XXXXXX")"
+            (cd "$scratch"; supabase init --force; supabase migration new atlas_worker_day_legacy_queue_projection_clone_only_v1)
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_atlas_worker_day_legacy_queue_projection_clone_only_v1.sql')
+            test "${#scratch_files[@]}" = 1
+            candidate_migration="${scratch_files[0]}"
+            version="$(basename "$candidate_migration" | cut -d_ -f1)"
+            [[ "$version" =~ ^[0-9]{14}$ ]]
+            cp "$src" "$candidate_migration"
+            cmp "$src" "$candidate_migration"
+            bash scripts/check-migration-release-lane.sh "$version" atlas "$candidate_migration"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$version"
+              echo "fixture_path=$fixture"
+              echo "validation_path=$post"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Original owner-only exact held source, never a releasable migration.
+          if [[ "$RELEASE_LANE" == "atlas" && "$MIGRATION_VERSION" == "held-owner-completion-serial-orphan" ]]; then
+            test "$(git -C candidate rev-parse HEAD)" = "ae73258185a6d9840ec9528c6f498ef620fb1fee"
+            src="candidate/candidates/atlas/atlas_owner_completion_queue_dead_branch_retirement_v1/candidate.sql"
+            post="candidate/candidates/atlas/atlas_owner_completion_queue_dead_branch_retirement_v1/postconditions.sql"
+            fixture="candidate/candidates/atlas/atlas_owner_completion_queue_dead_branch_retirement_v1/clone_fixture.sql"
+            test "$(git hash-object "$src")" = a5a23c42557bf6913321689fb9853afb57ff2c0e
+            test "$(git hash-object "$post")" = a3dbc4fe6f5db230ed3dbf071e514ff06487e807
+            test "$(git hash-object "$fixture")" = 19981823e3d6e7da8a82b5d609fb1558e38c4251
+            test "$(git hash-object validation/fixtures/20261022182439_atlas_work_item_prerequisites_v1.sql)" = 766ab2b69c53796ca6aa892d57a1188fab799bc8
+            test "$(git hash-object scripts/validate-atlas-access03c-pre1-local-row-integrity.py)" = a6dbf950b689505babe33811f421add9db2a742d
+            test "$(git hash-object scripts/validate-atlas-work-prerequisite-signed-http.py)" = eb3bbfb45848a7fca90cc503e153f1451d8d7471
+            test "$(git hash-object scripts/validate-atlas-c1-signed-http.py)" = 1b82e698705e473280f1fc55b0e762bce243effb
+            test ! -e "candidate/supabase/migrations/held-owner-completion-serial-orphan.sql"
+            scratch="$(mktemp -d "$RUNNER_TEMP/held-owner-queue-orphan-clone.XXXXXX")"
+            (cd "$scratch"; supabase init --force; supabase migration new atlas_owner_completion_queue_orphan_branch_clone_only_v1)
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_atlas_owner_completion_queue_orphan_branch_clone_only_v1.sql')
+            test "${#scratch_files[@]}" = 1
+            candidate_migration="${scratch_files[0]}"
+            version="$(basename "$candidate_migration" | cut -d_ -f1)"
+            [[ "$version" =~ ^[0-9]{14}$ ]]
+            cp "$src" "$candidate_migration"
+            cmp "$src" "$candidate_migration"
+            bash scripts/check-migration-release-lane.sh "$version" atlas "$candidate_migration"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$version"
+              echo "fixture_path=$fixture"
+              echo "validation_path=$post"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$RELEASE_LANE" == "atlas" && "$MIGRATION_VERSION" == "held-queue-progression-retirement" ]]; then
+            test "$(git -C candidate rev-parse HEAD)" = "849fb0eb5123545ddc10fb67e4c0bd9efe798c0e"
+            src="candidate/candidates/atlas/atlas_historical_queue_progression_trigger_retirement_v1/candidate.sql"
+            post="candidate/candidates/atlas/atlas_historical_queue_progression_trigger_retirement_v1/postconditions.sql"
+            fixture="validation/fixtures/20261022182439_atlas_work_item_prerequisites_v1.sql"
+            test "$(git hash-object "$src")" = a34107ba634c558af40fa437c29a013d6a7adc29
+            test "$(git hash-object "$post")" = 999201b8a73dfb04bbd680241a7fafab6028a218
+            test "$(git hash-object "$fixture")" = 766ab2b69c53796ca6aa892d57a1188fab799bc8
+            test "$(git hash-object scripts/validate-atlas-access03c-pre1-local-row-integrity.py)" = a6dbf950b689505babe33811f421add9db2a742d
+            test "$(git hash-object scripts/validate-atlas-work-prerequisite-signed-http.py)" = eb3bbfb45848a7fca90cc503e153f1451d8d7471
+            test "$(git hash-object scripts/validate-atlas-c1-signed-http.py)" = 1b82e698705e473280f1fc55b0e762bce243effb
+            # Above signed C1 provenance remains independently pinned below;
+            # no releaseable migration exists in candidate/supabase/migrations.
+            scratch="$(mktemp -d "$RUNNER_TEMP/queue-progression-clone.XXXXXX")"
+            (cd "$scratch"; supabase init --force; supabase migration new atlas_historical_queue_progression_trigger_retirement_clone_only_v1)
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_atlas_historical_queue_progression_trigger_retirement_clone_only_v1.sql')
+            test "${#scratch_files[@]}" = 1
+            candidate_migration="${scratch_files[0]}"
+            version="$(basename "$candidate_migration" | cut -d_ -f1)"
+            [[ "$version" =~ ^[0-9]{14}$ ]]
+            cp "$src" "$candidate_migration"
+            cmp "$src" "$candidate_migration"
+            bash scripts/check-migration-release-lane.sh "$version" atlas "$candidate_migration"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$version"
+              echo "fixture_path=$fixture"
+              echo "validation_path=$post"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$RELEASE_LANE" == "atlas" && "$MIGRATION_VERSION" == "held-orphan-queue-backfill-retirement" ]]; then
+            test "$(git -C candidate rev-parse HEAD)" = "833cbd7dbe2674fb747bc055878344b94be12c2b"
+            src="candidate/candidates/atlas/atlas_legacy_queue_orphan_backfill_retirement_v1/candidate.sql"
+            post="candidate/candidates/atlas/atlas_legacy_queue_orphan_backfill_retirement_v1/postconditions.sql"
+            fixture="validation/fixtures/20261022182439_atlas_work_item_prerequisites_v1.sql"
+            test "$(git hash-object "$src")" = 5956b80d02ff5e7d80553270b57d238e6fd2afd1
+            test "$(git hash-object "$post")" = d771e05ef86b08997b4d7a4b78d143a58547738c
+            test "$(git hash-object "$fixture")" = 766ab2b69c53796ca6aa892d57a1188fab799bc8
+            test "$(git hash-object scripts/validate-atlas-access03c-pre1-local-row-integrity.py)" = a6dbf950b689505babe33811f421add9db2a742d
+            test "$(git hash-object scripts/validate-atlas-work-prerequisite-signed-http.py)" = eb3bbfb45848a7fca90cc503e153f1451d8d7471
+            test "$(git hash-object scripts/validate-atlas-c1-signed-http.py)" = 1b82e698705e473280f1fc55b0e762bce243effb
+            # Existing snapshot complete; trusted fixture and signed scripts only.
+            scratch="$(mktemp -d "$RUNNER_TEMP/orphan-backfill-clone.XXXXXX")"
+            (cd "$scratch"; supabase init --force; supabase migration new atlas_legacy_queue_orphan_backfill_retirement_clone_only_v1)
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_atlas_legacy_queue_orphan_backfill_retirement_clone_only_v1.sql')
+            test "${#scratch_files[@]}" = 1
+            candidate_migration="${scratch_files[0]}"
+            version="$(basename "$candidate_migration" | cut -d_ -f1)"
+            [[ "$version" =~ ^[0-9]{14}$ ]]
+            cp "$src" "$candidate_migration"
+            cmp "$src" "$candidate_migration"
+            bash scripts/check-migration-release-lane.sh "$version" atlas "$candidate_migration"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$version"
+              echo "fixture_path=$fixture"
+              echo "validation_path=$post"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
           # One exact non-releasable TEST SOURCE path; never accepted by the
           # production release migration directory or arbitrary candidate.
           if [[ "$RELEASE_LANE" == "atlas" && "$MIGRATION_VERSION" == "20261028235811" ]]; then
@@ -196,9 +1694,187 @@ jobs:
             exit 1
           fi
 
+          # Exact generator-produced private callback runtime LOGIN package.
+          # Use canonical signed helpers, never candidate executable code.
+          # This is rehearsal only, not production release admission.
+          if [[ "$MIGRATION_VERSION" == "20261203001156" ]]; then
+            test "$RELEASE_LANE" = shared
+            test "$(git -C candidate rev-parse HEAD)" = 5580ba06b3a10732314506789b0d0ae9c939172d
+            test "$(basename "$candidate_migration")" = "20261203001156_shared_private_callback_runtime_login_v1.sql"
+            test "$(git hash-object "$candidate_migration")" = e57786e357c82354e78d178fb7e680cc70308f59
+            test "${#fixtures[@]}" -eq 0
+            test "${#validations[@]}" -eq 1
+            test "$(basename "${validations[0]}")" = "20261203001156_shared_private_callback_runtime_login_v1.sql"
+            test "$(git hash-object "${validations[0]}")" = 341d8b255033407dd87a9fe0b05d46e0d105caa8
+            native_dir="candidates/shared-listening-delivery-artifact-v1"
+            test "$(git hash-object "$native_dir/verify_private_callback_runtime_signed.py")" = 944c6d2bef403abf899f92ce3fa8343bb3860c11
+            test "$(git hash-object "$native_dir/verify_private_callback_executor_signed.py")" = 2431a312b1002bc05241bafad1c81da002dfa7df
+            test "$(git hash-object "$native_dir/verify_generated_listening_storage_signed.py")" = e7d3f38887ea1419940bf371f1dbb8aea7b16455
+            test "$(git hash-object "candidate/$native_dir/private_callback_runtime_login_candidate.sql")" = e57786e357c82354e78d178fb7e680cc70308f59
+            test "$(git hash-object "candidate/$native_dir/private_callback_runtime_login_postconditions.sql")" = 341d8b255033407dd87a9fe0b05d46e0d105caa8
+            cmp "$candidate_migration" "$native_dir/private_callback_runtime_login_candidate.sql"
+            cmp "${validations[0]}" "$native_dir/private_callback_runtime_login_postconditions.sql"
+          fi
+
+          # EXACT canonical five-consumer cutover: generator intentionally
+          # carries no new fixture. Reuse the existing trusted original
+          # signed Work fixture from MAIN, never arbitrary candidate data.
+          # This runs solely in the disposable restored PG17 clone.
+          if [[ "$RELEASE_LANE" == "atlas" && "$MIGRATION_VERSION" == "20261121211411" ]]; then
+            test "$(git -C candidate rev-parse HEAD)" = "694bb5e6b7f9a452cffa5343ffd1c0e1063cc52a"
+            test "$(git hash-object "$candidate_migration")" = d62d42837f4a36e7ba0ded4bf4b8c29f948488fa
+            test "${#fixtures[@]}" = 0
+            test "${#validations[@]}" = 1
+            test "$(git hash-object "${validations[0]}")" = 7d3b3ff7c7951405b823b3a2a25f3ef4c087832c
+            trusted_fixture="validation/fixtures/20261022182439_atlas_work_item_prerequisites_v1.sql"
+            test "$(git hash-object "$trusted_fixture")" = 766ab2b69c53796ca6aa892d57a1188fab799bc8
+            fixtures=("$trusted_fixture")
+          fi
+
+
+          # Exact canonical two-function migration: reuse ORIGINAL signed,
+          # current-schema 730-Atlas-row local proof, never production SQL.
+          if [[ "$RELEASE_LANE" == "atlas" && "$MIGRATION_VERSION" == "20261121225626" ]]; then
+            test "$(git -C candidate rev-parse HEAD)" = "efedc90e4186349f7c7b904fc14344bdc86e7206"
+            test "$(basename "$candidate_migration")" = "20261121225626_atlas_owner_completion_queue_dead_branch_retirement_v1.sql"
+            test "$(git hash-object "$candidate_migration")" = a5a23c42557bf6913321689fb9853afb57ff2c0e
+            test "${#fixtures[@]}" = 1
+            test "${#validations[@]}" = 1
+            test "$(git hash-object "${fixtures[0]}")" = 19981823e3d6e7da8a82b5d609fb1558e38c4251
+            test "$(git hash-object "${validations[0]}")" = a3dbc4fe6f5db230ed3dbf071e514ff06487e807
+            test "$(git hash-object validation/fixtures/20261022182439_atlas_work_item_prerequisites_v1.sql)" = 766ab2b69c53796ca6aa892d57a1188fab799bc8
+            test "$(git hash-object scripts/validate-atlas-access03c-pre1-local-row-integrity.py)" = a6dbf950b689505babe33811f421add9db2a742d
+            test "$(git hash-object scripts/validate-atlas-work-prerequisite-signed-http.py)" = eb3bbfb45848a7fca90cc503e153f1451d8d7471
+            test "$(git hash-object scripts/validate-atlas-c1-signed-http.py)" = 1b82e698705e473280f1fc55b0e762bce243effb
+          fi
+
+
+          # Exact P0 Anna orphan branch: source-only deletion on protected
+          # disposable signed clone, not a production-release permission.
+          if [[ "$RELEASE_LANE" == "atlas" && "$MIGRATION_VERSION" == "20261121235035" ]]; then
+            test "$(git -C candidate rev-parse HEAD)" = "8c181e8190bba385392f3679554fc83228d9f6f3"
+            test "$(basename "$candidate_migration")" = "20261121235035_atlas_anna_orphaned_serial_effect_retirement_v1.sql"
+            test "$(git hash-object "$candidate_migration")" = 7fb7c4bdefc735484448fa3845e0125a2ffaa4eb
+            test "${#fixtures[@]}" = 1
+            test "${#validations[@]}" = 1
+            test "$(git hash-object "${fixtures[0]}")" = 5ddc096700e726fd9681df0067f23576b848f124
+            test "$(git hash-object "${validations[0]}")" = 5de235c8b83d3bfa4504aa9f3c28948cbd5848c9
+            test "$(git hash-object validation/fixtures/20261022182439_atlas_work_item_prerequisites_v1.sql)" = 766ab2b69c53796ca6aa892d57a1188fab799bc8
+            test "$(git hash-object scripts/validate-atlas-access03c-pre1-local-row-integrity.py)" = a6dbf950b689505babe33811f421add9db2a742d
+            test "$(git hash-object scripts/validate-atlas-work-prerequisite-signed-http.py)" = eb3bbfb45848a7fca90cc503e153f1451d8d7471
+            test "$(git hash-object scripts/validate-atlas-c1-signed-http.py)" = 1b82e698705e473280f1fc55b0e762bce243effb
+          fi
+
+          # TEST ONLY: exact two person/site-specific LEGACY Task trigger
+          # retirement, on disposable signed PG17 full-row clone, NOT live.
+          if [[ "$RELEASE_LANE" == "atlas" && "$MIGRATION_VERSION" == "20261122003235" ]]; then
+            test "$(git -C candidate rev-parse HEAD)" = "4406fd7e9a6179fa225b33ba663d50ec812a3201"
+            test "$(basename "$candidate_migration")" = "20261122003235_atlas_legacy_person_specific_task_trigger_retirement_v1.sql"
+            test "$(git hash-object "$candidate_migration")" = fade2e58598e4e32e49f9e84f481c54b3611ad9f
+            test "${#fixtures[@]}" = 1
+            test "${#validations[@]}" = 1
+            test "$(git hash-object "${fixtures[0]}")" = 60ac062da84b34be539ede296dda5434aa58d061
+            test "$(git hash-object "${validations[0]}")" = b720cc35fa78f3626a4a0f2c8d3138c7557cdea6
+            test "$(git hash-object validation/fixtures/20261022182439_atlas_work_item_prerequisites_v1.sql)" = 766ab2b69c53796ca6aa892d57a1188fab799bc8
+            test "$(git hash-object scripts/validate-atlas-access03c-pre1-local-row-integrity.py)" = a6dbf950b689505babe33811f421add9db2a742d
+            test "$(git hash-object scripts/validate-atlas-work-prerequisite-signed-http.py)" = eb3bbfb45848a7fca90cc503e153f1451d8d7471
+            test "$(git hash-object scripts/validate-atlas-c1-signed-http.py)" = 1b82e698705e473280f1fc55b0e762bce243effb
+          fi
+
+          # EXACT generator-produced pressure-wash THREE-function package only.
+          # Clone-only validation of immutable, versioned source; not a release.
+          # Preserves the original fixed GoTrue signed, full-Atlas row witness.
+          if [[ "$RELEASE_LANE" == "atlas" && "$MIGRATION_VERSION" == "20261122143231" ]]; then
+            test "$(git -C candidate rev-parse HEAD)" = 3d3d609ed72ceed87812892e2ae7f6d4f7f39ed2
+            test "$(basename "$candidate_migration")" = "20261122143231_atlas_historical_pressure_wash_serial_branch_retirement_v1.sql"
+            test "$(git hash-object "$candidate_migration")" = 25e2791bd2da2477015260017eb2e982ec5b083d
+            test "${#fixtures[@]}" -eq 1
+            test "${#validations[@]}" -eq 1
+            test "$(git hash-object "${fixtures[0]}")" = 18b25f7902786e2a1697fb6ac35dbff74328ae69
+            test "$(git hash-object "${validations[0]}")" = 2397e06f23bfdce901400fcbc68c7c6b56900b96
+            test "$(git hash-object validation/fixtures/20261022182439_atlas_work_item_prerequisites_v1.sql)" = 766ab2b69c53796ca6aa892d57a1188fab799bc8
+            test "$(git hash-object scripts/validate-atlas-c1-signed-http.py)" = 1b82e698705e473280f1fc55b0e762bce243effb
+            test "$(git hash-object scripts/validate-atlas-work-prerequisite-signed-http.py)" = eb3bbfb45848a7fca90cc503e153f1451d8d7471
+            test "$(git hash-object scripts/validate-atlas-access03c-pre1-local-row-integrity.py)" = a6dbf950b689505babe33811f421add9db2a742d
+            # Candidate checkout is deliberately shallow (exact HEAD only).
+            # Generator independently verified original ancestor on full-history main.
+            # Pin the original source packet bytes within this exact generated HEAD.
+            test "$(git hash-object candidate/candidates/atlas/atlas_historical_pressure_wash_serial_branch_retirement_v1/candidate.sql)" = 25e2791bd2da2477015260017eb2e982ec5b083d
+            test "$(git hash-object candidate/candidates/atlas/atlas_historical_pressure_wash_serial_branch_retirement_v1/clone_fixture.sql)" = 18b25f7902786e2a1697fb6ac35dbff74328ae69
+            test "$(git hash-object candidate/candidates/atlas/atlas_historical_pressure_wash_serial_branch_retirement_v1/postconditions.sql)" = 2397e06f23bfdce901400fcbc68c7c6b56900b96
+          fi
+
+          # Exact generator-produced pot-up three-function package only;
+          # same original immutable source bytes, real signed C1 and all-Atlas
+          # row no-loss witness on disposable PG17 clone. NO production release.
+          if [[ "$RELEASE_LANE" == "atlas" && "$MIGRATION_VERSION" == "20261122162537" ]]; then
+            test "$(git -C candidate rev-parse HEAD)" = bf3122174ea0ee52d446e2b849ef6f98cf17c9ec
+            test "$(basename "$candidate_migration")" = "20261122162537_atlas_historical_pot_up_serial_branch_retirement_v1.sql"
+            test "$(git hash-object "$candidate_migration")" = eb06b31b273f010549e4a39678f2c6a44b39ba13
+            test "${#fixtures[@]}" -eq 1
+            test "${#validations[@]}" -eq 1
+            test "$(git hash-object "${fixtures[0]}")" = 4d22ffe6cf1c59e2c11d89dc717f399032b18f59
+            test "$(git hash-object "${validations[0]}")" = eb37d62f184e26185fe567f2471cc4eb80f9eb03
+            test "$(git hash-object validation/fixtures/20261022182439_atlas_work_item_prerequisites_v1.sql)" = 766ab2b69c53796ca6aa892d57a1188fab799bc8
+            test "$(git hash-object scripts/validate-atlas-c1-signed-http.py)" = 1b82e698705e473280f1fc55b0e762bce243effb
+            test "$(git hash-object scripts/validate-atlas-work-prerequisite-signed-http.py)" = eb3bbfb45848a7fca90cc503e153f1451d8d7471
+            test "$(git hash-object scripts/validate-atlas-access03c-pre1-local-row-integrity.py)" = a6dbf950b689505babe33811f421add9db2a742d
+            # Shallow candidate checkout has only this exact generated HEAD.
+            # The canonical generator independently checked source ancestry.
+            test "$(git hash-object candidate/candidates/atlas/atlas_historical_pot_up_serial_branch_retirement_v1/candidate.sql)" = eb06b31b273f010549e4a39678f2c6a44b39ba13
+            test "$(git hash-object candidate/candidates/atlas/atlas_historical_pot_up_serial_branch_retirement_v1/clone_fixture.sql)" = 4d22ffe6cf1c59e2c11d89dc717f399032b18f59
+            test "$(git hash-object candidate/candidates/atlas/atlas_historical_pot_up_serial_branch_retirement_v1/postconditions.sql)" = eb37d62f184e26185fe567f2471cc4eb80f9eb03
+          fi
+
+
+          # Generated exact-version ONE orphan cancelled-occurrence trigger
+          # function, with SOURCE-only owner cutoff and previously proven held SQL.
+          # TEST ONLY: disposable, signed full-schema PG17 clone, no live release.
+          if [[ "$RELEASE_LANE" == "atlas" && "$MIGRATION_VERSION" == "20261123203746" ]]; then
+            test "$(git -C candidate rev-parse HEAD)" = 10123bda1e83e8233e43222f2370f94293e5f395
+            test "$(basename "$candidate_migration")" = "20261123203746_atlas_orphan_cancelled_occurrence_queue_trigger_function_retirement_v1.sql"
+            test "$(git hash-object "$candidate_migration")" = 3033f34ea33af750028ac51df9a307c6d2cd4975
+            test "${#fixtures[@]}" -eq 1
+            test "${#validations[@]}" -eq 1
+            test "$(git hash-object "${fixtures[0]}")" = 6401f4cf44f2c172c156fcc9729c87836988c252
+            test "$(git hash-object "${validations[0]}")" = 9b8fdd20c8ea65e0bae98d7b905b4b98967ff24d
+            test "$(git hash-object validation/fixtures/20261022182439_atlas_work_item_prerequisites_v1.sql)" = 766ab2b69c53796ca6aa892d57a1188fab799bc8
+            test "$(git hash-object scripts/validate-atlas-c1-signed-http.py)" = 1b82e698705e473280f1fc55b0e762bce243effb
+            test "$(git hash-object scripts/validate-atlas-work-prerequisite-signed-http.py)" = eb3bbfb45848a7fca90cc503e153f1451d8d7471
+            test "$(git hash-object scripts/validate-atlas-access03c-pre1-local-row-integrity.py)" = a6dbf950b689505babe33811f421add9db2a742d
+            # Git checkout is shallow at exact generated head; the original
+            # source-only PR was merged as a parent of generated commit history.
+            test "$(git hash-object candidate/candidates/atlas/atlas_orphan_cancelled_occurrence_queue_trigger_function_retirement_v1/candidate.sql)" = 3033f34ea33af750028ac51df9a307c6d2cd4975
+            test "$(git hash-object candidate/candidates/atlas/atlas_orphan_cancelled_occurrence_queue_trigger_function_retirement_v1/clone_fixture.sql)" = 6401f4cf44f2c172c156fcc9729c87836988c252
+            test "$(git hash-object candidate/candidates/atlas/atlas_orphan_cancelled_occurrence_queue_trigger_function_retirement_v1/postconditions.sql)" = 9b8fdd20c8ea65e0bae98d7b905b4b98967ff24d
+          fi
+
+          # Exact canonical generator-produced Anna TWO-service-root package.
+          # Reuse the original immutable SQL, fictional fixture and post with
+          # existing genuine signed GoTrue and whole-Atlas row proof; no live SQL.
+          if [[ "$RELEASE_LANE" == "atlas" && "$MIGRATION_VERSION" == "20261122175225" ]]; then
+            test "$(git -C candidate rev-parse HEAD)" = c9cc72002bad833f35d3bbee8de34244748a8e0c
+            test "$(basename "$candidate_migration")" = "20261122175225_atlas_historical_anna_two_service_roots_retirement_v1.sql"
+            test "$(git hash-object "$candidate_migration")" = cb4f5cf649663ca9d18e7e77133fc03cd754685a
+            test "${#fixtures[@]}" -eq 1
+            test "${#validations[@]}" -eq 1
+            test "$(git hash-object "${fixtures[0]}")" = 76667bafa100414423367b109b3ee04ad21bbd12
+            test "$(git hash-object "${validations[0]}")" = 411b0a9ee497969752bde4aa7c39bcbc0654dec1
+            test "$(git hash-object validation/fixtures/20261022182439_atlas_work_item_prerequisites_v1.sql)" = 766ab2b69c53796ca6aa892d57a1188fab799bc8
+            test "$(git hash-object scripts/validate-atlas-c1-signed-http.py)" = 1b82e698705e473280f1fc55b0e762bce243effb
+            test "$(git hash-object scripts/validate-atlas-work-prerequisite-signed-http.py)" = eb3bbfb45848a7fca90cc503e153f1451d8d7471
+            test "$(git hash-object scripts/validate-atlas-access03c-pre1-local-row-integrity.py)" = a6dbf950b689505babe33811f421add9db2a742d
+            # The original source-only merged PR #3264 is included in the
+            # immutable generated head; every original blob remains identical.
+            test "$(git hash-object candidate/candidates/atlas/atlas_historical_anna_two_service_roots_retirement_v1/candidate.sql)" = cb4f5cf649663ca9d18e7e77133fc03cd754685a
+            test "$(git hash-object candidate/candidates/atlas/atlas_historical_anna_two_service_roots_retirement_v1/clone_fixture.sql)" = 76667bafa100414423367b109b3ee04ad21bbd12
+            test "$(git hash-object candidate/candidates/atlas/atlas_historical_anna_two_service_roots_retirement_v1/postconditions.sql)" = 411b0a9ee497969752bde4aa7c39bcbc0654dec1
+          fi
+
           bash scripts/check-migration-release-lane.sh "$MIGRATION_VERSION" "$RELEASE_LANE" "$candidate_migration"
 
           sha256sum "$candidate_migration"
+          echo "actual_version=$MIGRATION_VERSION" >> "$GITHUB_OUTPUT"
           echo "path=$candidate_migration" >> "$GITHUB_OUTPUT"
           if [[ "${#fixtures[@]}" -eq 1 ]]; then
             sha256sum "${fixtures[0]}"
@@ -213,7 +1889,7 @@ jobs:
         id: validation
         shell: bash
         env:
-          MIGRATION_VERSION: ${{ steps.request.outputs.migration_version }}
+          MIGRATION_VERSION: ${{ steps.migration.outputs.actual_version }}
           RELEASE_LANE: ${{ steps.request.outputs.release_lane }}
           CANDIDATE_MIGRATION: ${{ steps.migration.outputs.path }}
           CANDIDATE_FIXTURE: ${{ steps.migration.outputs.fixture_path }}
