@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - "candidates/shared-listening-delivery-artifact-v1/**"
+      - "candidates/shared-transcript-outbound-worker-v1/**"
       - "validation/shared-listening-delivery-artifact-v1/**"
       - ".github/workflows/held-listening-delivery-artifact.yml"
 permissions:
@@ -69,4 +70,8 @@ jobs:
           # Actual password-authenticated dedicated role on the SAME disposable PG17 service.
           # Temporary credential stays in memory and is removed before success.
           python3 candidates/shared-listening-delivery-artifact-v1/verify_private_callback_runtime_signed.py --isolated --db-url postgresql://postgres:ephemeral-fixture-only@127.0.0.1:5432/postgres
+          # Held pure lease kernel, no canonical job writes or new runtime grants.
+          # Existing fixture already establishes all five denial principals.
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/lease_transition_kernel.sql
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/lease_transition_kernel_proof.sql
           echo "Synthetic isolated PostgreSQL only; no production clone, real signed Auth, media, publication or release."
