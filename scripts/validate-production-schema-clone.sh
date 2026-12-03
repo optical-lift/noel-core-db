@@ -1644,9 +1644,9 @@ if [ "$signed_sk101_standing_management_probe" = true ] &&
   sk101_snapshot="$repo_root/scripts/sk101-acl-snapshot.sql"
   sk101_compare="$repo_root/scripts/compare-sk101-acl.py"
   sk101_parity="$repo_root/scripts/sk101-disposable-acl-parity.sql"
-  test "$(git hash-object "$sk101_snapshot")" = c0b00215e8d3a6644059e28fc76f4eec77fe6df4
+  test "$(git hash-object "$sk101_snapshot")" = 357914667832c238d6eb76d79ffd293a2d121ecd
   test "$(git hash-object "$sk101_compare")" = dc3c831f5c1ae36ef63385cd0fad5f632cfbc187
-  test "$(git hash-object "$sk101_parity")" = 357914667832c238d6eb76d79ffd293a2d121ecd
+  test "$(git hash-object "$sk101_parity")" = c0b00215e8d3a6644059e28fc76f4eec77fe6df4
   [[ "$database_url" == "postgresql://postgres:postgres@127.0.0.1:${local_database_port}/postgres" ]]
   source_acl="$artifacts_dir/sk101-source-acl-before.json"
   cmp "$source_acl" "$artifacts_dir/sk101-source-acl-after.json"
