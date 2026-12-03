@@ -1974,6 +1974,31 @@ if [ "$signed_pressure_wash_retirement_probe" = true ]; then
     >"$artifacts_dir/pressure-wash-all-atlas-row-baseline.log" 2>&1
 fi
 
+# Record only local catalog privileges for the exact numbered rehearsal.
+if [ "$signed_sk101_standing_management_probe" = true ] &&
+   [[ "$(basename "$candidate_migration")" = 20261203021156_shared_sk101_standing_management_v1.sql ]]; then
+  sk101_log_rehearsal_acl() {
+    psql "$database_url" -X -v ON_ERROR_STOP=1 -P pager=off >"$artifacts_dir/sk101-numbered-acl-$1.log" <<'SQL'
+WITH targets(signature) AS (VALUES
+ ('public.shared_private_atlas_carrier_admit_management_service_v1(text,text,uuid)'),
+ ('public.shared_delegated_course_management_write_service_v1(text,uuid,text,uuid,uuid,integer,jsonb)'),
+ ('atlas.require_private_course_management_v1(text,uuid,text,boolean)')
+)
+SELECT t.signature, p.oid IS NOT NULL AS present,
+       p.prosecdef AS security_definer, p.proconfig AS configuration,
+       EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+               WHERE a.grantee=0 AND a.privilege_type='EXECUTE') AS public_execute,
+       has_function_privilege('anon', p.oid, 'EXECUTE') AS anon_execute,
+       has_function_privilege('authenticated', p.oid, 'EXECUTE') AS authenticated_execute,
+       has_function_privilege('service_role', p.oid, 'EXECUTE') AS service_execute,
+       p.proacl AS explicit_acl
+FROM targets t LEFT JOIN pg_proc p ON p.oid=to_regprocedure(t.signature)
+ORDER BY t.signature;
+SQL
+  }
+  sk101_log_rehearsal_acl before
+fi
+
 phase="candidate migration application"
 # Test the NEW exact-version live row guard with the ORIGINAL canonical
 # migration through the EXISTING releaser on this disposable local clone.
@@ -2079,6 +2104,10 @@ if [ "$signed_access01_event_choices_probe" = true ] || {
     psql "$database_url" -X -v ON_ERROR_STOP=1 \
       -f "$repo_root/scripts/atlas-access01-disposable-anon-parity-held.sql" \
       >"$artifacts_dir/access01-anon-parity.log" 2>&1
+fi
+
+if declare -F sk101_log_rehearsal_acl >/dev/null; then
+  sk101_log_rehearsal_acl after
 fi
 
 phase="candidate migration postconditions"
