@@ -488,6 +488,15 @@ jobs:
           if title != expected_title:
               raise SystemExit(f'issue title must be exactly: {expected_title}')
 
+          # Exact numbered runtime rehearsal: owner and immutable package only.
+          # Prevent a differently named/lane/version request from bypassing the signed proof.
+          if version == '20261203001156':
+              expected = {'migration_version':'20261203001156', 'release_lane':'shared',
+                          'production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'5580ba06b3a10732314506789b0d0ae9c939172d'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held numbered runtime rehearsal authorization required')
+
           output = Path(os.environ['GITHUB_OUTPUT'])
           with output.open('a', encoding='utf-8') as handle:
               handle.write(f'migration_version={version}\n')
@@ -1683,6 +1692,28 @@ jobs:
           if [[ "${#validations[@]}" -gt 1 ]]; then
             echo "::error::Expected at most one candidate postcondition file for ${MIGRATION_VERSION}; found ${#validations[@]}."
             exit 1
+          fi
+
+          # Exact generator-produced private callback runtime LOGIN package.
+          # Use canonical signed helpers, never candidate executable code.
+          # This is rehearsal only, not production release admission.
+          if [[ "$MIGRATION_VERSION" == "20261203001156" ]]; then
+            test "$RELEASE_LANE" = shared
+            test "$(git -C candidate rev-parse HEAD)" = 5580ba06b3a10732314506789b0d0ae9c939172d
+            test "$(basename "$candidate_migration")" = "20261203001156_shared_private_callback_runtime_login_v1.sql"
+            test "$(git hash-object "$candidate_migration")" = e57786e357c82354e78d178fb7e680cc70308f59
+            test "${#fixtures[@]}" -eq 0
+            test "${#validations[@]}" -eq 1
+            test "$(basename "${validations[0]}")" = "20261203001156_shared_private_callback_runtime_login_v1.sql"
+            test "$(git hash-object "${validations[0]}")" = 341d8b255033407dd87a9fe0b05d46e0d105caa8
+            native_dir="candidates/shared-listening-delivery-artifact-v1"
+            test "$(git hash-object "$native_dir/verify_private_callback_runtime_signed.py")" = 944c6d2bef403abf899f92ce3fa8343bb3860c11
+            test "$(git hash-object "$native_dir/verify_private_callback_executor_signed.py")" = 2431a312b1002bc05241bafad1c81da002dfa7df
+            test "$(git hash-object "$native_dir/verify_generated_listening_storage_signed.py")" = e7d3f38887ea1419940bf371f1dbb8aea7b16455
+            test "$(git hash-object "candidate/$native_dir/private_callback_runtime_login_candidate.sql")" = e57786e357c82354e78d178fb7e680cc70308f59
+            test "$(git hash-object "candidate/$native_dir/private_callback_runtime_login_postconditions.sql")" = 341d8b255033407dd87a9fe0b05d46e0d105caa8
+            cmp "$candidate_migration" "$native_dir/private_callback_runtime_login_candidate.sql"
+            cmp "${validations[0]}" "$native_dir/private_callback_runtime_login_postconditions.sql"
           fi
 
           # EXACT canonical five-consumer cutover: generator intentionally
