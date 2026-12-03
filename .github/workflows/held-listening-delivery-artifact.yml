@@ -74,4 +74,8 @@ jobs:
           # Existing fixture already establishes all five denial principals.
           psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/lease_transition_kernel.sql
           psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/lease_transition_kernel_proof.sql
+          # Canonical-row persistence tranche, still synthetic only.
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/job_persistence_fixture.sql
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/job_persistence_candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/job_persistence_proof.sql
           echo "Synthetic isolated PostgreSQL only; no production clone, real signed Auth, media, publication or release."
