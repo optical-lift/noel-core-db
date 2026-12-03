@@ -214,6 +214,18 @@ jobs:
               raise SystemExit(0)
 
 
+          # Exact held application proof on already-released runtime. Test only.
+          if title == 'Production schema validation request: Shared held Moonwell application signed proof':
+              expected = {'diagnostic_scope':'shared_moonwell_application_signed_clone_only_v1',
+                          'release_lane':'shared','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'420ded1cfbe5b9a5fa218fddb590068bd12674cf'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held Moonwell application proof authorization required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-moonwell-application-signed-proof\nrelease_lane=shared\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
           # Exact owner-held genuine runtime login proof, on the same protected
           # disposable clone; no production password, login, host or media.
           if title == 'Production schema validation request: Shared held private callback runtime signed login':
@@ -1092,6 +1104,38 @@ jobs:
             exit 0
           fi
 
+
+          if [[ "$RELEASE_LANE" == "shared" && "$MIGRATION_VERSION" == "held-moonwell-application-signed-proof" ]]; then
+            test "$(git -C candidate rev-parse HEAD)" = 420ded1cfbe5b9a5fa218fddb590068bd12674cf
+            app="candidate/candidates/shared-listening-delivery-artifact-v1/moonwell-application-proof"
+            test "$(git hash-object "$app/clone_only.sql")" = 1ca3f91bd69efb065ff8b38a3fa52fbcf30130f6
+            test "$(git hash-object "$app/verify_private_callback_application_signed.py")" = 87686a932ce804a12357f1b3e7fffdc17ed46b3d
+            test "$(git hash-object "$app/source/native_listening_source_evidence.py")" = af71252767796172d282ef00ea093e835bdbfc18
+            test "$(git hash-object "$app/source/private_native_callback_host.py")" = 586c6f6cd1df098bdd8e8e48a8baaf354b23d707
+            test "$(git hash-object "$app/source/private_native_callback_executor.py")" = 8965b7aaedcd7ecf8b21d735b4d6e3acd0f8b7ca
+            test "$(git hash-object "$app/source/private_native_callback_transaction.py")" = a8bf3b4aa8175b97243c1c11342989b85c205ad7
+            test "$(git hash-object "$app/source/requirements-private-callback.lock")" = f67223728d8d87f2c38d9890725b46594dcd5e57
+            post="validation/migrations/20261203001156_shared_private_callback_runtime_login_v1.sql"
+            test "$(git hash-object "$post")" = 341d8b255033407dd87a9fe0b05d46e0d105caa8
+            # Already released role is restored by the protected snapshot.
+            # Do NOT reapply its migration. Scratch SQL is read-only.
+            scratch="$(mktemp -d "$RUNNER_TEMP/moonwell-application-clone.XXXXXX")"
+            (cd "$scratch"; supabase init --force; supabase migration new shared_moonwell_application_signed_clone_only_v1)
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_shared_moonwell_application_signed_clone_only_v1.sql')
+            test "${#scratch_files[@]}" -eq 1
+            candidate_migration="${scratch_files[0]}"
+            version="$(basename "$candidate_migration" | cut -d_ -f1)"
+            [[ "$version" =~ ^[0-9]{14}$ ]]
+            cp "$app/clone_only.sql" "$candidate_migration"
+            cmp "$app/clone_only.sql" "$candidate_migration"
+            bash scripts/check-migration-release-lane.sh "$version" shared "$candidate_migration"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$version"
+              echo "validation_path=$post"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
 
           if [[ "$RELEASE_LANE" == "shared" && "$MIGRATION_VERSION" == "held-private-callback-runtime-signed-login" ]]; then
             # One immutable proposed LOGIN + exact SET-only membership package.
