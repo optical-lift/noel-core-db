@@ -517,7 +517,7 @@ fi
 
 # HELD signed runtime login: same protected local clone and native fixtures.
 # SQL and ACL postconditions are identical to the earlier successful clone.
-if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_private_callback_runtime_signed_login_clone_only_v1[.]sql$ ]]; then
+if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_private_callback_runtime_signed_login_clone_only_v1[.]sql$ ]] || [ "$(basename "$candidate_migration")" = "20261203001156_shared_private_callback_runtime_login_v1.sql" ]; then
   native_dir="$repo_root/candidates/shared-listening-delivery-artifact-v1"
   runtime_signed_proof="$native_dir/verify_private_callback_runtime_signed.py"
   if [ "$lane" != shared ] || [ -n "$candidate_fixture" ] || [ -z "$candidate_validation" ] ||
