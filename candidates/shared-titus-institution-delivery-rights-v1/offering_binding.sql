@@ -30,19 +30,12 @@ BEGIN
   END IF;
  END IF;
  IF NEW.institution_delivery_right_id IS NOT NULL THEN
-  PERFORM 1 FROM atlas.teaching_course_institution_delivery_rights r
-  JOIN atlas.teaching_courses c ON c.id=r.course_id
-  WHERE r.id=NEW.institution_delivery_right_id AND r.course_id=NEW.course_id
-    AND r.course_version_id=NEW.course_version_id AND r.ledger_id=NEW.ledger_id
-    AND r.accepted_at IS NOT NULL AND r.revoked_at IS NULL
-    AND c.ledger_id IS NULL AND c.created_by_person_entity_id=r.author_person_id
-    AND c.status='active'
-  FOR SHARE OF r;
-  IF NOT FOUND THEN
-   RAISE EXCEPTION 'Exact accepted institutional delivery right required' USING ERRCODE='42501';
+  PERFORM 1 FROM atlas.require_titus_delivery_ledger_self_v1(NEW.ledger_id);
+  IF (TG_OP='INSERT' AND NEW.state<>'draft') THEN
+   RAISE EXCEPTION 'Institutional Offering must be created as draft' USING ERRCODE='42501';
   END IF;
-  IF NEW.state<>'draft' THEN
-   RAISE EXCEPTION 'Institutional Offering lifecycle requires independent authority integration' USING ERRCODE='42501';
+  IF NEW.state IN ('draft','open') THEN
+   PERFORM atlas.require_current_titus_delivery_right_v1(NEW.institution_delivery_right_id);
   END IF;
  END IF;
  RETURN NEW;
