@@ -284,7 +284,7 @@ BEGIN
     OR jsonb_array_length(v_impact->'activeTimeContractIds')<>0
     OR jsonb_array_length(v_impact->'automaticUnwind'->'activeAdapterIds')<>0
  THEN RAISE EXCEPTION 'Original Work dependencies require separate reconciliation' USING ERRCODE='23514'; END IF;
- v_historical:=v_parent.source_object_type='legacy_task_slice'
+ v_historical:=coalesce(v_parent.source_object_type='legacy_task_slice',false)
     AND jsonb_array_length(v_impact->'requirements')=1;
  IF v_parent.source_object_type IN ('legacy_task','legacy_task_slice') AND NOT v_historical
  THEN RAISE EXCEPTION 'Historical source requires exact governed current-Need reconciliation' USING ERRCODE='23514'; END IF;
