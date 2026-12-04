@@ -264,6 +264,11 @@ BEGIN
           (NEW.source_basis->'physicalEvidence'->>'sourceCandidateId' IS DISTINCT FROM NEW.source_candidate_id::text
            OR NEW.source_basis->'physicalEvidence'->>'standingScopeId' IS DISTINCT FROM NEW.accepted_standing_scope_id::text
            OR NEW.source_basis->'physicalEvidence'->>'observedByPersonId' IS DISTINCT FROM NEW.target_person_id::text
+           OR EXISTS(SELECT 1 FROM atlas.governed_prework_candidate_offers_v1 consumed
+             WHERE consumed.id<>NEW.id AND consumed.offer_state='fulfilled'
+               AND consumed.source_candidate_id=NEW.source_candidate_id
+               AND consumed.source_basis->'physicalEvidence'->>'observationId'=
+                   NEW.source_basis->'physicalEvidence'->>'observationId')
            OR NOT coalesce(atlas.care_strategy_allows_ordinary_weeding_v1(NEW.subject_id,NEW.first_service_day),false)))
    THEN
      RAISE EXCEPTION 'Canonical Rulebook authority for this Subject is held'
