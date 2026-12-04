@@ -231,7 +231,8 @@ BEGIN
  SELECT * INTO v_group FROM atlas.work_decomposition_groups
   WHERE parent_work_item_id=v_parent.id;
  IF v_group.id IS NOT NULL THEN
-   IF v_group.action_id IS DISTINCT FROM p_action_id OR
+   IF v_group.authorized_ledger_id IS DISTINCT FROM p_ledger_id OR
+      v_group.action_id IS DISTINCT FROM p_action_id OR
       v_group.source_fingerprint IS DISTINCT FROM v_fingerprint THEN
      RAISE EXCEPTION 'Work was already decomposed by a different decision.' USING ERRCODE='23505';
    END IF;
