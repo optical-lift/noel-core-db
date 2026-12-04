@@ -109,6 +109,26 @@ def main():
     check(counts()==after,"Replay or collision created extra state")
     mine=ok(worker,"connected_person_my_work_self_api_v1",dict(p_limit=100,p_after_allocation_id=None))
     check(not any(w.get("workItemId") in ids for w in mine.get("items",[])),"Context became responsibility")
-    Path(args.output).write_text("PASS native original parent, exact farm custody choices and signed decomposition, wrong Ledger and actors denied, missing custody denied, duplicate rejection, parent history, unassigned children, no access/Result/Task/plan creation, replay. Separate legacy Bed and Event regressions required.\n")
+    # Withdrawal of the source custody must prevent new choices, new split,
+    # and replay disclosure, without deleting prior child history.
+    ended=ok(owner,"end_farm_crop_ledger_custody_self_api_v1",
+        dict(p_farm_id=FARM,p_ledger_id=LEDGER))
+    check(ended.get("ended") is True,"Exact signed farm custody must end")
+    deny(owner,SPLIT,action,"42501")
+    check(counts()==after,"Ended custody altered decomposition history")
+    second=ok(owner,"create_contextual_ledger_work_self_api_v1",
+        dict(p_organization_id=ORG,p_ledger_id=LEDGER,p_occurrence_id=None,
+             p_sentence="Synthetic native Work after custody withdrawal",
+             p_recipient_person_id=None,p_execution_date=None,p_unassigned=True,
+             p_source_action_id=str(uuid.uuid4())))
+    second_id=uid(second.get("workItemId"))
+    before_ended=counts()
+    check(ok(owner,CHOICES,{**choices,"p_work_item_id":second_id}).get("choices")==[],
+          "Ended custody still exposes physical choices")
+    deny(owner,SPLIT,{**action,"p_parent_work_item_id":second_id,
+                     "p_action_id":str(uuid.uuid4())},"42501")
+    check(counts()==before_ended,"Denied post-withdrawal split mutated source")
+    print("PASS ended custody blocks replay, new choices and new split; history conserved")
+    Path(args.output).write_text("PASS native original parent, exact farm custody choices and signed decomposition, wrong Ledger and actors denied, missing custody denied, duplicate rejection, parent history, unassigned children, no access/Result/Task/plan creation, replay, ended custody denial. Separate legacy Bed and Event regressions required.\n")
 
 if __name__=="__main__": main()
