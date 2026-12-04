@@ -128,8 +128,15 @@ def main():
     deny(owner,OWNER_RPC,{**action,"p_note":"Different declaration"},"Same key with different note",("23505",))
     exactly_one(work)
     check(total()==before,"Completion created another original, allocation, Task or plan")
-    page=ok(owner,"company_work_accountability_native_ledger_self_api_v1",
+    status,page=call(owner,"company_work_accountability_native_ledger_self_api_v1",
             dict(p_organization_id=ORG,p_ledger_id=LEDGER,p_scope="native_ledger",p_limit=200,p_after_work_item_id=None))
+    check(status==200 and isinstance(page,dict)
+          and page.get("contractVersion")=="company_work_accountability_native_ledger_v1"
+          and page.get("organizationId")==ORG
+          and page.get("selectedNativeLedgerId")==LEDGER
+          and page.get("scopeMode")=="native_ledger"
+          and isinstance(page.get("items"),list),
+          "Exact governing Ledger reader contract required")
     row=next((w for w in page.get("items",[]) if w.get("workItemId")==work),{})
     check(row.get("workState")=="completed" and row.get("latestAcceptedResult",{}).get("resultId")==result_id
           and row.get("latestAcceptedResult",{}).get("acceptanceKind")=="owner_recorded_completion",
