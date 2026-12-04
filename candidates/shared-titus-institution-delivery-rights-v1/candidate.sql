@@ -47,7 +47,7 @@ END $$;
 CREATE FUNCTION public.shared_teaching_institution_delivery_right_decide_self_api_v1(
  p_agreement_id uuid,p_decision text
 ) RETURNS uuid LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
-DECLARE v_actor uuid; v_authority uuid; v_right atlas.teaching_course_institution_delivery_rights%ROWTYPE;
+DECLARE v_actor uuid; v_authority uuid; v_context jsonb; v_right atlas.teaching_course_institution_delivery_rights%ROWTYPE;
 BEGIN
  v_actor:=atlas.current_person_for_private_course_v1();
  IF p_decision IS NULL OR p_decision NOT IN ('accept','revoke') THEN
@@ -56,6 +56,10 @@ BEGIN
  SELECT * INTO v_right FROM atlas.teaching_course_institution_delivery_rights WHERE id=p_agreement_id FOR UPDATE;
  IF NOT FOUND THEN RAISE EXCEPTION 'Agreement unavailable' USING ERRCODE='42501'; END IF;
  IF p_decision='accept' OR v_actor<>v_right.author_person_id THEN
+  v_context:=titus.require_current_account_context_self_v1('institution',v_right.ledger_id);
+  IF v_context->>'personId' IS DISTINCT FROM v_actor::text
+   OR v_context->>'ledgerId' IS DISTINCT FROM v_right.ledger_id::text
+  THEN RAISE EXCEPTION 'Exact current Titus institutional account required' USING ERRCODE='42501'; END IF;
   SELECT a.principal_ledger_authority_id INTO v_authority
   FROM atlas.capability_root_authority_context_self_v1(v_right.ledger_id) a
   JOIN atlas.person_canonical_entity_bindings b ON b.person_id=a.person_id

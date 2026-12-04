@@ -1,7 +1,7 @@
 -- Held follow-on. Requires exact U1 account-context source and edition-rights source.
 -- Receipt discovery is not an Offering, Teaching license, or delivery permission.
 CREATE FUNCTION public.shared_teaching_institution_delivery_right_receipts_self_api_v1(
- p_course_id uuid,p_ledger_id uuid,p_after_id uuid DEFAULT NULL
+ p_course_id uuid,p_ledger_id uuid,p_after_id uuid DEFAULT NULL,p_scope text DEFAULT NULL
 ) RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
  v_person uuid; v_personal boolean; v_account jsonb; v_items jsonb;
@@ -14,6 +14,13 @@ BEGIN
  SELECT EXISTS(SELECT 1 FROM atlas.teaching_courses c
   WHERE c.id=p_course_id AND c.ledger_id IS NULL AND c.created_by_person_entity_id=v_person)
  INTO v_personal;
+ IF p_scope IS NOT NULL AND p_scope NOT IN ('author','institution') THEN
+  RAISE EXCEPTION 'Exact receipt scope required' USING ERRCODE='22023';
+ END IF;
+ IF p_scope='author' AND NOT v_personal THEN
+  RAISE EXCEPTION 'Original author scope required' USING ERRCODE='42501';
+ END IF;
+ IF p_scope='institution' THEN v_personal:=false; END IF;
  IF NOT v_personal THEN
   v_account:=titus.require_current_account_context_self_v1('institution',p_ledger_id);
   IF v_account->>'kind' IS DISTINCT FROM 'institution'
@@ -50,7 +57,7 @@ BEGIN
   'nextAfterId',CASE WHEN jsonb_array_length(v_items)=51 THEN v_items->49->'agreementId' END
  );
 END $$;
-REVOKE ALL ON FUNCTION public.shared_teaching_institution_delivery_right_receipts_self_api_v1(uuid,uuid,uuid)
+REVOKE ALL ON FUNCTION public.shared_teaching_institution_delivery_right_receipts_self_api_v1(uuid,uuid,uuid,text)
  FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION public.shared_teaching_institution_delivery_right_receipts_self_api_v1(uuid,uuid,uuid)
+GRANT EXECUTE ON FUNCTION public.shared_teaching_institution_delivery_right_receipts_self_api_v1(uuid,uuid,uuid,text)
  TO authenticated;
