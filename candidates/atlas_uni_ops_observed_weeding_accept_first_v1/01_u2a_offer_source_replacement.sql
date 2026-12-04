@@ -401,6 +401,11 @@ BEGIN
       AND atlas.governed_prework_observed_weed_basis_v1(p_organization_id,p_ledger_id,
         p_farm_id,p_source_rule_id,s.id,v_property_version_id,rp.id)
         ->>'standingScopeId'=p_accepted_standing_scope_id::text
+      AND NOT EXISTS(SELECT 1 FROM atlas.governed_prework_candidate_offers_v1 consumed
+        WHERE consumed.offer_state='fulfilled' AND consumed.source_candidate_id=s.id
+          AND consumed.source_basis->'physicalEvidence'->>'observationId'=
+            atlas.governed_prework_observed_weed_basis_v1(p_organization_id,p_ledger_id,
+              p_farm_id,p_source_rule_id,s.id,v_property_version_id,rp.id)->>'observationId')
       AND atlas.care_strategy_allows_ordinary_weeding_v1(s.subject_id,p_first_service_day)))
    AND rp.rule_status='active'
    AND pg_catalog.jsonb_array_length(
