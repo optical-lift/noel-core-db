@@ -110,7 +110,7 @@ BEGIN
    AND condition_state IN ('medium_pressure','heavy')
    AND EXISTS(SELECT 1 FROM reality.auth_person_bindings ap
      WHERE ap.auth_user_id=observed_by_user_id AND ap.person_entity_id=sc.worker_person_id
-       AND ap.binding_state='active');
+       AND ap.binding_state='active' AND ap.retired_at IS NULL);
  IF c.id IS NULL OR e.id IS NULL
  OR c.last_observed_at IS DISTINCT FROM e.observed_at
  OR c.condition_state IS DISTINCT FROM e.condition_state
