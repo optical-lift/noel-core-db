@@ -7,6 +7,8 @@ CREATE TABLE atlas.teaching_course_institution_delivery_rights (
  author_person_id uuid NOT NULL REFERENCES reality.entities(id),
  accepted_by_person_id uuid REFERENCES reality.entities(id),
  accepted_authority_id uuid REFERENCES atlas.principal_ledger_authorities(id),
+ accepted_canonical_ledger_id uuid REFERENCES ledger.ledgers(id),
+ accepted_ledger_binding_id uuid REFERENCES compatibility.legacy_bindings(id),
  revoked_by_person_id uuid REFERENCES reality.entities(id),
  offered_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  accepted_at timestamptz,
@@ -14,6 +16,8 @@ CREATE TABLE atlas.teaching_course_institution_delivery_rights (
  FOREIGN KEY (course_id, course_version_id) REFERENCES atlas.teaching_course_versions(course_id,id),
  CHECK ((accepted_at IS NULL AND accepted_by_person_id IS NULL AND accepted_authority_id IS NULL) OR
         (accepted_at IS NOT NULL AND accepted_by_person_id IS NOT NULL AND accepted_authority_id IS NOT NULL)),
+ CHECK ((accepted_at IS NOT NULL) = (accepted_canonical_ledger_id IS NOT NULL)),
+ CHECK ((accepted_at IS NOT NULL) = (accepted_ledger_binding_id IS NOT NULL)),
  CHECK (accepted_by_person_id IS DISTINCT FROM author_person_id),
  CHECK ((revoked_at IS NULL AND revoked_by_person_id IS NULL) OR
         (revoked_at IS NOT NULL AND revoked_by_person_id IS NOT NULL))
@@ -47,7 +51,7 @@ END $$;
 CREATE FUNCTION public.shared_teaching_institution_delivery_right_decide_self_api_v1(
  p_agreement_id uuid,p_decision text
 ) RETURNS uuid LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
-DECLARE v_actor uuid; v_authority uuid; v_context jsonb; v_right atlas.teaching_course_institution_delivery_rights%ROWTYPE;
+DECLARE v_actor uuid; v_authority uuid; v_context jsonb; v_scope record; v_right atlas.teaching_course_institution_delivery_rights%ROWTYPE;
 BEGIN
  v_actor:=atlas.current_person_for_private_course_v1();
  IF p_decision IS NULL OR p_decision NOT IN ('accept','revoke') THEN
@@ -56,9 +60,11 @@ BEGIN
  SELECT * INTO v_right FROM atlas.teaching_course_institution_delivery_rights WHERE id=p_agreement_id FOR UPDATE;
  IF NOT FOUND THEN RAISE EXCEPTION 'Agreement unavailable' USING ERRCODE='42501'; END IF;
  IF p_decision='accept' OR v_actor<>v_right.author_person_id THEN
-  v_context:=titus.require_current_account_context_self_v1('institution',v_right.ledger_id);
+  SELECT * INTO STRICT v_scope FROM atlas.resolve_titus_delivery_ledger_v1(v_right.ledger_id);
+  v_context:=titus.require_current_account_context_self_v1('institution',v_scope.canonical_ledger_id);
   IF v_context->>'personId' IS DISTINCT FROM v_actor::text
-   OR v_context->>'ledgerId' IS DISTINCT FROM v_right.ledger_id::text
+   OR v_context->>'ledgerId' IS DISTINCT FROM v_scope.canonical_ledger_id::text
+   OR v_context->>'institutionId' IS DISTINCT FROM v_scope.institution_entity_id::text
   THEN RAISE EXCEPTION 'Exact current Titus institutional account required' USING ERRCODE='42501'; END IF;
   SELECT a.principal_ledger_authority_id INTO v_authority
   FROM atlas.capability_root_authority_context_self_v1(v_right.ledger_id) a
@@ -72,11 +78,14 @@ BEGIN
     AND c.ledger_id IS NULL AND c.created_by_person_entity_id=v_right.author_person_id
   ) THEN RAISE EXCEPTION 'Current agreement requires independent acceptance' USING ERRCODE='42501'; END IF;
   IF v_right.accepted_at IS NOT NULL THEN
-   IF (v_actor,v_authority) IS DISTINCT FROM (v_right.accepted_by_person_id,v_right.accepted_authority_id)
+   IF (v_actor,v_authority,v_scope.canonical_ledger_id,v_scope.ledger_binding_id) IS DISTINCT FROM
+      (v_right.accepted_by_person_id,v_right.accepted_authority_id,v_right.accepted_canonical_ledger_id,v_right.accepted_ledger_binding_id)
    THEN RAISE EXCEPTION 'Agreement was accepted by another administrator' USING ERRCODE='42501'; END IF;
   ELSE
    UPDATE atlas.teaching_course_institution_delivery_rights
-   SET accepted_at=clock_timestamp(),accepted_by_person_id=v_actor,accepted_authority_id=v_authority WHERE id=v_right.id;
+   SET accepted_at=clock_timestamp(),accepted_by_person_id=v_actor,accepted_authority_id=v_authority,
+       accepted_canonical_ledger_id=v_scope.canonical_ledger_id,accepted_ledger_binding_id=v_scope.ledger_binding_id
+   WHERE id=v_right.id;
   END IF;
  ELSIF v_right.revoked_at IS NULL THEN
   UPDATE atlas.teaching_course_institution_delivery_rights

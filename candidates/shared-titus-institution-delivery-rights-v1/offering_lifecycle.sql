@@ -1,12 +1,14 @@
 CREATE FUNCTION atlas.require_titus_delivery_ledger_self_v1(p_ledger_id uuid)
 RETURNS TABLE(person_id uuid,principal_id uuid)
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
-DECLARE v_actor uuid; v_context jsonb;
+DECLARE v_actor uuid; v_context jsonb; v_scope record;
 BEGIN
  v_actor:=atlas.current_person_for_private_course_v1();
- v_context:=titus.require_current_account_context_self_v1('institution',p_ledger_id);
+ SELECT * INTO STRICT v_scope FROM atlas.resolve_titus_delivery_ledger_v1(p_ledger_id);
+ v_context:=titus.require_current_account_context_self_v1('institution',v_scope.canonical_ledger_id);
  IF v_context->>'personId' IS DISTINCT FROM v_actor::text
- OR v_context->>'ledgerId' IS DISTINCT FROM p_ledger_id::text
+ OR v_context->>'ledgerId' IS DISTINCT FROM v_scope.canonical_ledger_id::text
+ OR v_context->>'institutionId' IS DISTINCT FROM v_scope.institution_entity_id::text
  THEN RAISE EXCEPTION 'Exact current Titus institutional account required' USING ERRCODE='42501'; END IF;
  RETURN QUERY SELECT a.person_id,a.principal_id
  FROM atlas.capability_root_authority_context_self_v1(p_ledger_id) a
@@ -20,11 +22,16 @@ REVOKE ALL ON FUNCTION atlas.require_titus_delivery_ledger_self_v1(uuid) FROM PU
 CREATE FUNCTION atlas.require_current_titus_delivery_right_v1(p_right uuid)
 RETURNS atlas.teaching_course_institution_delivery_rights
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
-DECLARE r atlas.teaching_course_institution_delivery_rights%ROWTYPE; v_activations uuid[];
+DECLARE r atlas.teaching_course_institution_delivery_rights%ROWTYPE; v_activations uuid[]; v_scope record;
 BEGIN
  SELECT * INTO r FROM atlas.teaching_course_institution_delivery_rights WHERE id=p_right FOR SHARE;
  IF NOT FOUND OR r.accepted_at IS NULL OR r.revoked_at IS NOT NULL THEN
   RAISE EXCEPTION 'Exact accepted delivery right required' USING ERRCODE='42501';
+ END IF;
+ SELECT * INTO STRICT v_scope FROM atlas.resolve_titus_delivery_ledger_v1(r.ledger_id);
+ IF (r.accepted_canonical_ledger_id,r.accepted_ledger_binding_id) IS DISTINCT FROM
+    (v_scope.canonical_ledger_id,v_scope.ledger_binding_id) THEN
+  RAISE EXCEPTION 'Accepted Ledger correspondence changed' USING ERRCODE='42501';
  END IF;
  SELECT array_agg(a.id) INTO v_activations FROM (
   SELECT ca.id FROM atlas.capability_activations ca

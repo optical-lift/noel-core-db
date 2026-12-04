@@ -4,7 +4,7 @@ CREATE FUNCTION public.shared_teaching_institution_delivery_right_receipts_self_
  p_course_id uuid,p_ledger_id uuid,p_after_id uuid DEFAULT NULL,p_scope text DEFAULT NULL
 ) RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE
- v_person uuid; v_personal boolean; v_account jsonb; v_items jsonb;
+ v_person uuid; v_personal boolean; v_account jsonb; v_scope record; v_canonical uuid; v_binding uuid; v_items jsonb;
 BEGIN
  v_person:=atlas.current_person_for_private_course_v1();
  IF p_course_id IS NULL OR p_ledger_id IS NULL THEN
@@ -22,11 +22,13 @@ BEGIN
  END IF;
  IF p_scope='institution' THEN v_personal:=false; END IF;
  IF NOT v_personal THEN
-  v_account:=titus.require_current_account_context_self_v1('institution',p_ledger_id);
+  SELECT * INTO STRICT v_scope FROM atlas.resolve_titus_delivery_ledger_v1(p_ledger_id);
+  v_canonical:=v_scope.canonical_ledger_id; v_binding:=v_scope.ledger_binding_id;
+  v_account:=titus.require_current_account_context_self_v1('institution',v_scope.canonical_ledger_id);
   IF v_account->>'kind' IS DISTINCT FROM 'institution'
-   OR v_account->>'ledgerId' IS DISTINCT FROM p_ledger_id::text
+   OR v_account->>'ledgerId' IS DISTINCT FROM v_scope.canonical_ledger_id::text
    OR v_account->>'personId' IS DISTINCT FROM v_person::text
-   OR v_account->>'institutionId' IS NULL
+   OR v_account->>'institutionId' IS DISTINCT FROM v_scope.institution_entity_id::text
   THEN RAISE EXCEPTION 'Exact current Titus institutional account required' USING ERRCODE='42501'; END IF;
   PERFORM 1 FROM atlas.capability_root_authority_context_self_v1(p_ledger_id) a
   JOIN atlas.person_canonical_entity_bindings b ON b.person_id=a.person_id
@@ -46,6 +48,9 @@ BEGIN
   FROM atlas.teaching_course_institution_delivery_rights d
   WHERE d.course_id=p_course_id AND d.ledger_id=p_ledger_id
     AND (NOT v_personal OR d.author_person_id=v_person)
+    AND (v_personal OR d.accepted_at IS NULL OR
+      (d.accepted_canonical_ledger_id,d.accepted_ledger_binding_id)=
+      (v_canonical,v_binding))
     AND (p_after_id IS NULL OR d.id>p_after_id)
   ORDER BY d.id LIMIT 51
  ) r;
