@@ -223,6 +223,10 @@ BEGIN
  ) THEN
    RAISE EXCEPTION 'Work lacks established relevance to governed Ledger.' USING ERRCODE='42501';
  END IF;
+ IF NOT atlas.work_prerequisite_ledger_scope_v1(p_organization_id,p_ledger_id,v_parent.id)
+    OR v_parent.household_id IS NOT NULL THEN
+   RAISE EXCEPTION 'Exact original institutional Work scope required' USING ERRCODE='42501';
+ END IF;
  v_fingerprint:=md5(p_parts::text||'|'||btrim(p_decision_reason));
  SELECT * INTO v_group FROM atlas.work_decomposition_groups
   WHERE parent_work_item_id=v_parent.id;
@@ -230,6 +234,22 @@ BEGIN
    IF v_group.action_id IS DISTINCT FROM p_action_id OR
       v_group.source_fingerprint IS DISTINCT FROM v_fingerprint THEN
      RAISE EXCEPTION 'Work was already decomposed by a different decision.' USING ERRCODE='23505';
+   END IF;
+   IF EXISTS (
+     SELECT 1 FROM atlas.work_decomposition_members m
+     WHERE m.group_id=v_group.id AND m.subject_domain='spatial'
+       AND m.subject_kind='growing_object'
+       AND NOT EXISTS (
+         SELECT 1 FROM atlas.growing_objects obj JOIN atlas.farms f ON f.id=obj.farm_id
+         JOIN atlas.farm_crop_ledger_custody_v1 c ON c.farm_id=f.id
+         WHERE obj.id=m.subject_id AND obj.object_type='bed'
+           AND f.organization_id=p_organization_id
+           AND c.ledger_id=p_ledger_id AND c.authority_domain='farm_crop_operations'
+           AND c.custody_state='active' AND c.ended_at IS NULL
+           AND (v_parent.organization_unit_id IS NULL OR v_parent.organization_unit_id=f.organization_unit_id)
+       )
+   ) THEN
+     RAISE EXCEPTION 'Original decomposition physical custody no longer current' USING ERRCODE='42501';
    END IF;
    SELECT coalesce(jsonb_agg(jsonb_build_object(
       'workItemId',m.child_work_item_id,'resultContractKey',(
@@ -241,10 +261,6 @@ BEGIN
    RETURN jsonb_build_object('ok',true,'contractVersion','original_canonical_work_decomposition_v1',
      'parentWorkItemId',v_parent.id,'decompositionId',v_group.id,'children',v_children,
      'idempotent',true,'parentHistoryPreserved',true,'childrenUnassigned',true);
- END IF;
- IF NOT atlas.work_prerequisite_ledger_scope_v1(p_organization_id,p_ledger_id,v_parent.id)
-    OR v_parent.household_id IS NOT NULL THEN
-   RAISE EXCEPTION 'Exact original institutional Work scope required' USING ERRCODE='42501';
  END IF;
  IF v_parent.work_state<>'open' THEN
    RAISE EXCEPTION 'Original Work must be open and current before decomposition.' USING ERRCODE='23514';
@@ -288,6 +304,9 @@ BEGIN
    EXCEPTION WHEN others THEN
      RAISE EXCEPTION 'Invalid original Subject identifier.' USING ERRCODE='22023';
    END;
+   IF btrim(v_part->>'subjectId') IS DISTINCT FROM v_subject_id::text THEN
+     RAISE EXCEPTION 'Exact canonical original Subject identifier required' USING ERRCODE='22023';
+   END IF;
    IF v_subject_domain='spatial' AND v_subject_kind='growing_object' THEN
      PERFORM 1 FROM atlas.growing_objects obj
        JOIN atlas.farms f ON f.id=obj.farm_id
