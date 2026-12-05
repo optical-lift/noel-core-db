@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""Fictional, independent GoTrue/PostgREST T5 proof on a schema-only local clone.
+Exact held source must be installed on the job-owned disposable DB first.
+No real account, course, data dump, public release, or external mailbox.
+"""
+import argparse
+import json
+import subprocess
+import importlib.util
+import os
+from pathlib import Path
+import re
+import time
+import uuid
+
+spec = importlib.util.spec_from_file_location("local_auth", Path(__file__).resolve().parents[2] / "scripts/validate-atlas-c1-signed-http.py")
+auth = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(auth)
+def check(v, m):
+    if not v:
+        raise AssertionError(m)
+def uid():
+    return str(uuid.uuid4())
+def person(n):
+    return f"f5a00000-0000-4000-8000-{n:012d}"
+def main():
+    p=argparse.ArgumentParser()
+    p.add_argument("--db-url", required=True)
+    p.add_argument("--output", required=True)
+    p.add_argument('--candidate-dir', required=True)
+    a=p.parse_args()
+    check(re.fullmatch(r"postgresql://postgres:postgres@127[.]0[.]0[.]1:[0-9]+/postgres",a.db_url), "disposable loopback DB required")
+    check(not any(os.getenv(k) for k in ("NOEL_CORE_DATABASE_URL","DATABASE_URL","SUPABASE_DB_URL","SUPABASE_ACCESS_TOKEN","SUPABASE_SERVICE_ROLE_KEY","SUPABASE_SECRET_KEY")), "hosted credentials forbidden")
+    sql=lambda q: auth.sql(a.db_url,q)
+    check(sql("SELECT current_setting('server_version_num')::int/10000")=="17","PG17 required")
+    check(sql("SELECT (NOT EXISTS(SELECT 1 FROM auth.users) AND NOT EXISTS(SELECT 1 FROM atlas.teaching_courses) AND NOT EXISTS(SELECT 1 FROM atlas.teaching_course_private_study_invitations))")=="t","schema-only empty clone required")
+    # Same real schema columns as existing protected canonical Person fixtures.
+    # Fake names/credentials are confined to this job. No JWT claim injection.
+    roles = ('author','learner','outsider','administrator','manager','teacher','unadmittedRoot')
+    for n, role in enumerate(roles,1):
+        name='t5-'+role.lower()
+        user,entity=person(n),person(n+100)
+        email=f"atlas-c1-{name}@example.invalid"
+        sql(f"""
+          INSERT INTO auth.users(id,aud,role,created_at,updated_at,is_anonymous,instance_id,email,
+          encrypted_password,email_confirmed_at,confirmation_token,recovery_token,email_change,email_change_token_new,
+          email_change_token_current,phone_change,phone_change_token,reauthentication_token,raw_app_meta_data,raw_user_meta_data)
+          VALUES('{user}','authenticated','authenticated',now(),now(),false,'00000000-0000-0000-0000-000000000000','{email}',
+          extensions.crypt('{auth.PASSWORD}',extensions.gen_salt('bf')),now(),'','','','','','','','','{{"provider":"email","providers":["email"]}}','{{}}');
+          INSERT INTO auth.identities(id,provider_id,user_id,identity_data,provider,created_at,updated_at)
+          VALUES(gen_random_uuid(),'{email}','{user}',jsonb_build_object('sub','{user}','email','{email}'),'email',now(),now());
+          INSERT INTO reality.entities(id,stable_key,entity_kind,display_name,identity_state)
+          VALUES('{entity}','{name}','person','Fictional {name}','canonical');
+          INSERT INTO reality.auth_person_bindings(auth_user_id,person_entity_id,binding_state,binding_basis)
+          VALUES('{user}','{entity}','active','{{"cloneFixture":true}}');
+          INSERT INTO atlas.people(id,display_name,status) VALUES('{entity}','Fictional {name}','active');
+          INSERT INTO atlas.person_auth_credentials(person_id,credential_kind,auth_user_id,status,provenance)
+          VALUES('{entity}','supabase_auth_user','{user}','active','{{"cloneFixture":true}}');
+          INSERT INTO atlas.principals(id,user_id,person_id,stable_key,name,status)
+          VALUES('{person(n+200)}','{user}','{entity}','{name}-principal','Fictional {name}','active');
+        """)
+    # Explicit synthetic owner responsibility, not new production standing.
+    sql(f"""INSERT INTO reality.responsibility_relations(carrier_person_entity_id,responsibility_key,title,relation_state,
+        jurisdiction_kind,jurisdiction_domain,permitted_operations,establishment_kind,establishment_basis)
+        VALUES('{person(101)}','titus_private_pilot_issuance','Fictional owner','active','domain','titus',
+        ARRAY['author_course_as_owner'],'clone_validation_fixture','{{"cloneFixture":true}}');
+        NOTIFY pgrst,'reload schema';""")
+    api,key=auth.local_status()
+    tokens={}
+    for n,role in enumerate(roles,1):
+        token,claims=auth.sign_in(api,key,"t5-"+role.lower())
+        check(claims["sub"]==person(n),"signed user mismatch")
+        session=str(uuid.UUID(claims["session_id"]))
+        check(sql(f"SELECT count(*) FROM auth.sessions WHERE id='{session}' AND user_id='{person(n)}'")=="1","persisted separate session required")
+        tokens[role]={'sub':person(n),'accessToken':token,'personId':person(n+100)}
+
+    canonical,atlas,org,entity=(person(n) for n in (301,302,303,304))
+    sql(f"""
+      BEGIN;
+      INSERT INTO reality.entities(id,stable_key,entity_kind,display_name,identity_state)
+      VALUES('{entity}','t5-fictional-institution','organization','Fictional botanical school','canonical');
+      INSERT INTO atlas.organizations(id,stable_key,name,status,onboarding_state)
+      VALUES('{org}','t5-fictional-institution','Fictional botanical school','active','ready');
+      INSERT INTO atlas.ledgers(id,stable_key,name,organization_id,ledger_kind,status)
+      VALUES('{atlas}','t5-fictional-atlas-ledger','Fictional Teaching Ledger','{org}','governed_reality','active');
+      INSERT INTO ledger.onboarding_cases(id,subject_entity_id,requested_by_person_entity_id,desired_ledger_name,onboarding_state,case_kind,onboarding_basis)
+      VALUES('{person(305)}','{entity}','{person(104)}','Fictional U1 Ledger','ready_to_activate','legacy_adjudicated_migration','{{"cloneFixture":true}}');
+      INSERT INTO ledger.ledgers(id,subject_entity_id,onboarding_case_id,stable_key,name,ledger_state,activated_at)
+      VALUES('{canonical}','{entity}','{person(305)}','t5-fictional-u1-ledger','Fictional U1 Ledger','active',now());
+      INSERT INTO compatibility.legacy_bindings(legacy_schema,legacy_table,legacy_key,disposition,new_schema,new_table,new_id,basis)
+      VALUES('atlas','organizations','{org}','maps_to','reality','entities','{entity}','{{"cloneFixture":true}}'),
+            ('atlas','ledgers','{atlas}','maps_to','ledger','ledgers','{canonical}','{{"cloneFixture":true}}');
+      INSERT INTO atlas.principal_ledger_authorities(principal_id,ledger_id,authority_kind,status,basis)
+      VALUES('{person(204)}','{atlas}','root_governing','active','protected_titus_clone_fixture'),
+            ('{person(207)}','{atlas}','root_governing','active','protected_titus_clone_fixture');
+      INSERT INTO atlas.person_canonical_entity_bindings(person_id,canonical_entity_id,binding_state,verification_method,
+        proof_artifact_hash,verification_authority,verified_by_principal_id,verified_at,verification_basis)
+      SELECT p,p,'verified','migration_verified',repeat('0',64),'protected_titus_clone_fixture','{person(204)}',now(),'{{"cloneFixture":true}}'
+      FROM unnest(ARRAY['{person(104)}'::uuid,'{person(107)}'::uuid]) AS x(p);
+      INSERT INTO reality.responsibility_relations(carrier_person_entity_id,responsibility_key,title,relation_state,
+        jurisdiction_kind,jurisdiction_entity_id,scope,permitted_operations,establishment_kind,establishment_basis)
+      VALUES('{person(105)}','titus_institution_account_management','Fictional account manager','active',
+        'entity','{entity}',jsonb_build_object('ledgerId','{canonical}'),ARRAY['invite','withdraw','cancel'],
+        'clone_validation_fixture','{{"cloneFixture":true}}');
+      COMMIT;
+    """)
+    # Tokens flow once over private stdin to a loopback-only process. No stdout or file.
+    payload=dict(api=api,key=key,db=a.db_url,actors=tokens,canonicalLedgerId=canonical,atlasLedgerId=atlas,institutionId=entity)
+    child=Path(a.candidate_dir).resolve() / "run_institution_scenario.mjs"
+    run=subprocess.run(["node",str(child)],input=json.dumps(payload),text=True,capture_output=True,timeout=180)
+    check(run.returncode==0,"signed edition-rights/Offering child failed; no institutional receipt")
+    expected="PASS signed institutional edition rights and Offering lifecycle"
+    check(run.stdout.strip()==expected,"missing signed institutional acceptance receipt")
+    Path(a.output).write_text(expected+"\n",encoding="utf-8")
+
+if __name__=="__main__": main()

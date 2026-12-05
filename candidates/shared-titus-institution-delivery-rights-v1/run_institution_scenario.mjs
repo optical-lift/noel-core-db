@@ -1,0 +1,36 @@
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {execFileSync} from "node:child_process";
+import {prepareInstitutionScenario,verifyInstitutionOffering} from "./signed_institution_setup.mjs";
+import {verifySignedEditionRights} from "./signed_rights_probe.mjs";
+const {api,key,db,actors,canonicalLedgerId,atlasLedgerId,institutionId}=JSON.parse(readFileSync(0,"utf8"));
+assert.match(api,/^http:\/\/127\.0\.0\.1:[0-9]+$/);
+assert.match(db,/^postgresql:\/\/postgres:postgres@127\.0\.0\.1:[0-9]+\/postgres$/);
+const uuid=s=>{assert.match(s,/^[0-9a-f-]{36}$/);return s};
+async function request(actor,name,params,profile){
+ assert.match(name,/^[a-z0-9_]+$/);
+ const r=await fetch(api+"/rest/v1/rpc/"+name,{method:"POST",redirect:"error",headers:{
+  apikey:key,Authorization:"Bearer "+actor.accessToken,"content-type":"application/json","content-profile":profile
+ },body:JSON.stringify(params)});
+ return {status:r.status,data:await r.json()};
+}
+const rpc=(actor,name,params)=>request(actor,name,params,"public");
+const witness=sql=>JSON.parse(execFileSync("psql",[db,"-X","-At","-v","ON_ERROR_STOP=1","-c",sql],{
+ encoding:"utf8",env:{...process.env,PGOPTIONS:"-c default_transaction_read_only=on"}
+}).trim());
+const readOffering=id=>witness("select to_jsonb(o) from atlas.teaching_course_offerings o where id='"+uuid(id)+"'");
+const captureOriginal=(a,b)=>witness("select jsonb_agg(row order by id) from (select c.id,jsonb_build_object('course',to_jsonb(c),'sealed',to_jsonb(s)) row from atlas.teaching_courses c join atlas.teaching_course_version_curriculum_snapshots s on s.course_id=c.id where c.id in ('"+uuid(a.courseId)+"','"+uuid(b.courseId)+"')) q");
+const fixture=await prepareInstitutionScenario({rpc,...actors,canonicalLedgerId,atlasLedgerId,institutionId,
+ captureOriginal,assertOriginal:(before,a,b)=>assert.deepEqual(captureOriginal(a,b),before),
+ async activateTeaching(actor,id){
+  const create=await request(actor,"create_capability_activation_self_api_v1",{p_ledger_id:id,p_capability_key:"teaching",
+   p_capability_version:1,p_subject_ledger_id:id,p_subject_kind:"ledger",p_subject_id:id,p_subject_key:null,p_subject_path:null},"atlas");
+  assert.equal(create.status,200,"signed Teaching activation create");
+  const activationId=create.data.capabilityActivationId??create.data.activationId;
+  assert(activationId,"exact activation receipt required");
+  const active=await request(actor,"transition_capability_activation_self_api_v1",{p_capability_activation_id:activationId,p_to_state:"active",p_reason:"Protected fictional institutional fixture"},"atlas");
+  assert.equal(active.status,200,"signed Teaching activation transition");
+ }});
+await verifySignedEditionRights({...fixture,rpc});
+await verifyInstitutionOffering({rpc,fixture,readOffering});
+console.log("PASS signed institutional edition rights and Offering lifecycle");
