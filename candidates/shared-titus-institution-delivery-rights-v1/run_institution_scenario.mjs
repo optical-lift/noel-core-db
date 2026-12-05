@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {execFileSync} from "node:child_process";
 import {prepareInstitutionScenario,verifyInstitutionOffering} from "./signed_institution_setup.mjs";
+import {verifyInstitutionParticipation} from "./signed_participation_probe.mjs";
 import {verifySignedEditionRights} from "./signed_rights_probe.mjs";
 const {api,key,db,actors,canonicalLedgerId,atlasLedgerId,institutionId}=JSON.parse(readFileSync(0,"utf8"));
 assert.match(api,/^http:\/\/127\.0\.0\.1:[0-9]+$/);
@@ -32,5 +33,7 @@ const fixture=await prepareInstitutionScenario({rpc,...actors,canonicalLedgerId,
   assert.equal(active.status,200,"signed Teaching activation transition");
  }});
 await verifySignedEditionRights({...fixture,rpc});
-await verifyInstitutionOffering({rpc,fixture,readOffering});
-console.log("PASS signed institutional edition rights and Offering lifecycle");
+const {offering}=await verifyInstitutionOffering({rpc,fixture,readOffering});
+const readEvents=id=>witness("select coalesce(jsonb_agg(to_jsonb(e) order by e.recorded_at,e.request_id),'[]') from atlas.teaching_institution_participation_events_v1 e where e.offering_id='"+uuid(id)+"'");
+await verifyInstitutionParticipation({rpc,fixture,offering,readEvents});
+console.log("PASS signed institutional edition rights, Offering and participant consent");
