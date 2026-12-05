@@ -59,6 +59,9 @@ export async function prepareInstitutionScenario({
   const create=async(title)=>{
     const c=await ok(author,"shared_teaching_course_create_self_api_v1",{p_request_id:randomUUID(),p_title:title});
     const courseId=c.courseId;
+    await ok(author,"shared_teaching_course_material_save_self_api_v1",{
+      p_course_id:courseId,p_request_id:randomUUID(),p_expected_revision:0,p_text:"Fictional botanical observation Course."
+    });
     const unit=await ok(author,"shared_teaching_course_unit_create_self_api_v1",{
       p_course_id:courseId,p_request_id:randomUUID(),p_kind:"lesson",p_title:"Observe a leaf"
     });
