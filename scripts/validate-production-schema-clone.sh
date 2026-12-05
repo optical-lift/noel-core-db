@@ -198,6 +198,7 @@ signed_moonwell_application_probe=false
 signed_private_course_working_loop_probe=false
 signed_sk101_course_management_probe=false
 signed_sk101_admission_probe=false
+signed_titus_institution_foundation=false
 signed_sk101_draft_fence_probe=false
 signed_sk101_standing_management_probe=false
 worker_day_queue_projection_proof=false
@@ -609,6 +610,28 @@ if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_native_private_m
   fi
   python3 -m py_compile "$profile_signed_proof"
   signed_private_mp3_profile_probe=true
+fi
+
+if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_titus_institution_foundation_clone_only_v1[.]sql$ ]]; then
+  foundation="$repo_root/candidate/candidates/shared-titus-institution-delivery-rights-v1"
+  if [ "$lane" != shared ] ||
+     [ "$(git -C "$repo_root/candidate" rev-parse HEAD)" != dbeaca4e9e2e918309f55cb785c9487334f85046 ] ||
+     [ "$(git hash-object "$foundation/ledger_correspondence.sql")" != 3ab07bd80923bccc3705883d1766f7cf6f81bcc1 ] ||
+     [ "$(git hash-object "$foundation/candidate.sql")" != ff7f34ebb9128bac7ccec1a5e6ba8adabcbdb9a2 ] ||
+     [ "$(git hash-object "$foundation/receipt_discovery.sql")" != 330b1bf9b72aac94883bfd5ef8b399c73e8e766e ] ||
+     [ "$(git hash-object "$foundation/offering_binding.sql")" != 102268602de91b1ce21596702fde0a61d079d770 ] ||
+     [ "$(git hash-object "$foundation/offering_lifecycle.sql")" != 870e4425f51f5152ca53d8402ca696ac5a2f318a ] ||
+     [ "$(git hash-object "$foundation/postconditions.sql")" != b5bf3a3c1c7bc19343e938e511228574a54ba6d5 ] ||
+     [ "$(git hash-object "$foundation/validate-titus-institution-signed-local.py")" != a5302be7e1ec73858ac30d3850f8b0713848d9cb ] ||
+     [ "$(git hash-object "$foundation/run_institution_scenario.mjs")" != 8d0b289b2058260b116ee3ec00bb903329df7b69 ] ||
+     [ "$(git hash-object "$foundation/signed_institution_setup.mjs")" != 3c9d2af1aee30a0d428cae5eeb78bc6d389c14ed ] ||
+     [ "$(git hash-object "$foundation/signed_rights_probe.mjs")" != 8aa046c83718bb9aea6d1bfadb9d27a5c8b4cc38 ] ||
+     [ "$(git hash-object "$repo_root/candidate/scripts/validate-atlas-c1-signed-http.py")" != 1b82e698705e473280f1fc55b0e762bce243effb ] ||
+     [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ]; then
+    echo 'Refuse institutional foundation proof without exact isolated inputs.' >&2
+    exit 2
+  fi
+  signed_titus_institution_foundation=true
 fi
 
 # Released baseline: use the production schema snapshot and no candidate DDL.
@@ -1503,7 +1526,7 @@ while [ "$startup_attempt" -le "$startup_max_attempts" ]; do
   fi
 
   set +e
-  if [ "$t5_signed_study" = true ]; then
+  if [ "$t5_signed_study" = true ] || [ "$signed_titus_institution_foundation" = true ]; then
     supabase start -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor >"$startup_log" 2>&1
   elif [ "$signed_sk101_course_management_probe" = true ] || [ "$signed_sk101_admission_probe" = true ] || [ "$signed_sk101_draft_fence_probe" = true ] || [ "$signed_sk101_standing_management_probe" = true ]; then
     # Same disposable PostgreSQL/Auth/REST footprint as the existing signed Course proof.
@@ -2147,6 +2170,22 @@ if [ -n "$candidate_validation" ]; then
 else
   echo "No candidate migration-specific postcondition file is defined for ${version}." \
     >"$artifacts_dir/postconditions.log"
+fi
+
+if [ "$signed_titus_institution_foundation" = true ]; then
+  phase="signed Titus institutional foundation on disposable clone"
+  [[ "$database_url" =~ ^postgresql://postgres:postgres@127[.]0[.]0[.]1:[0-9]+/postgres$ ]]
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -c \
+    "ALTER ROLE authenticator IN DATABASE postgres SET pgrst.db_schemas = 'public,graphql_public,atlas';" \
+    >"$artifacts_dir/titus-foundation-local-exposure.log" 2>&1
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -c \
+    "NOTIFY pgrst, 'reload config'; NOTIFY pgrst, 'reload schema';" \
+    >>"$artifacts_dir/titus-foundation-local-exposure.log" 2>&1
+  node --check "$foundation/run_institution_scenario.mjs"
+  python3 "$foundation/validate-titus-institution-signed-local.py" --db-url "$database_url" \
+    --candidate-dir "$foundation" --output "$artifacts_dir/titus-institution-foundation-receipt.txt" \
+    >"$artifacts_dir/titus-institution-foundation-local.log" 2>&1
+  test "$(cat "$artifacts_dir/titus-institution-foundation-receipt.txt")" = 'PASS signed institutional edition rights and Offering lifecycle'
 fi
 
 if [ "$signed_sk101_standing_management_probe" = true ]; then
