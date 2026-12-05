@@ -615,6 +615,9 @@ fi
 if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_titus_institution_foundation_clone_only_v1[.]sql$ ]]; then
   foundation="$repo_root/candidate/candidates/shared-titus-institution-delivery-rights-v1"
   if [ "$lane" != shared ] ||
+     [ "$(git hash-object "$candidate_migration")" != f60b7be1d1428f29e113948a612a6499e298edf0 ] ||
+     [ "${candidate_validation:-}" != "$foundation/postconditions.sql" ] ||
+     [ -n "${candidate_fixture:-}" ] ||
      [ "$(git -C "$repo_root/candidate" rev-parse HEAD)" != dbeaca4e9e2e918309f55cb785c9487334f85046 ] ||
      [ "$(git hash-object "$foundation/ledger_correspondence.sql")" != 3ab07bd80923bccc3705883d1766f7cf6f81bcc1 ] ||
      [ "$(git hash-object "$foundation/candidate.sql")" != ff7f34ebb9128bac7ccec1a5e6ba8adabcbdb9a2 ] ||
