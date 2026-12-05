@@ -50,6 +50,17 @@ jobs:
                       raise SystemExit(f'duplicate conflicting field: {key}')
                   fields[key] = value
 
+          if title == 'Production schema validation request: Shared held Titus institutional foundation':
+              expected = {'diagnostic_scope':'shared_titus_institution_foundation_clone_only_v1',
+                          'release_lane':'shared','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'dbeaca4e9e2e918309f55cb785c9487334f85046'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held Titus institutional foundation authorization required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-titus-institution-foundation\nrelease_lane=shared\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
           # One immutable, held Shared Course working-loop package. This is
           # a disposable clone request, never a production migration identity.
           if title == 'Production schema validation request: Shared held private Course working loop':
@@ -607,6 +618,15 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
 
+      - name: Checkout pinned held Titus U1 dependencies
+        if: steps.request.outputs.migration_version == 'held-titus-institution-foundation'
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 9847add22ef2174ddfa302453dad86d82a7e8c5a
+          path: titus-u1
+          persist-credentials: false
+          fetch-depth: 1
+
       - name: Resolve exact candidate migration package
         id: migration
         shell: bash
@@ -615,6 +635,47 @@ jobs:
           RELEASE_LANE: ${{ steps.request.outputs.release_lane }}
         run: |
           set -euo pipefail
+          if [[ "$RELEASE_LANE" == "shared" && "$MIGRATION_VERSION" == "held-titus-institution-foundation" ]]; then
+            test "$(git -C candidate rev-parse HEAD)" = dbeaca4e9e2e918309f55cb785c9487334f85046
+            test "$(git -C titus-u1 rev-parse HEAD)" = 9847add22ef2174ddfa302453dad86d82a7e8c5a
+            test "$(git hash-object titus-u1/scripts/prepare-titus-u1-protected-clone-source.py)" = 7273b612d64fc9007297d23a91fe83343df6910e
+            foundation="candidate/candidates/shared-titus-institution-delivery-rights-v1"
+            test "$(git hash-object "$foundation/ledger_correspondence.sql")" = 3ab07bd80923bccc3705883d1766f7cf6f81bcc1
+            test "$(git hash-object "$foundation/candidate.sql")" = ff7f34ebb9128bac7ccec1a5e6ba8adabcbdb9a2
+            test "$(git hash-object "$foundation/receipt_discovery.sql")" = 330b1bf9b72aac94883bfd5ef8b399c73e8e766e
+            test "$(git hash-object "$foundation/offering_binding.sql")" = 102268602de91b1ce21596702fde0a61d079d770
+            test "$(git hash-object "$foundation/offering_lifecycle.sql")" = 870e4425f51f5152ca53d8402ca696ac5a2f318a
+            test "$(git hash-object "$foundation/postconditions.sql")" = b5bf3a3c1c7bc19343e938e511228574a54ba6d5
+            test "$(git hash-object "$foundation/validate-titus-institution-signed-local.py")" = a5302be7e1ec73858ac30d3850f8b0713848d9cb
+            test "$(git hash-object "$foundation/run_institution_scenario.mjs")" = 8d0b289b2058260b116ee3ec00bb903329df7b69
+            test "$(git hash-object "$foundation/signed_institution_setup.mjs")" = 3c9d2af1aee30a0d428cae5eeb78bc6d389c14ed
+            test "$(git hash-object "$foundation/signed_rights_probe.mjs")" = 8aa046c83718bb9aea6d1bfadb9d27a5c8b4cc38
+            test "$(git hash-object candidate/scripts/validate-atlas-c1-signed-http.py)" = 1b82e698705e473280f1fc55b0e762bce243effb
+            scratch="$(mktemp -d "$RUNNER_TEMP/titus-institution-foundation.XXXXXX")"
+            python3 titus-u1/scripts/prepare-titus-u1-protected-clone-source.py \
+              --source-root titus-u1 --expected-sha 9847add22ef2174ddfa302453dad86d82a7e8c5a \
+              --test-scope titus_u1_protected_source_shape_test_only_v1 \
+              --output "$scratch/20261118095959_shared_titus_u1_full_schema_TEST_ONLY.sql" \
+              --manifest "$scratch/u1-manifest.json"
+            version="$(date -u +%Y%m%d%H%M%S)"
+            candidate_migration="$scratch/${version}_shared_titus_institution_foundation_clone_only_v1.sql"
+            {
+              cat "$scratch/20261118095959_shared_titus_u1_full_schema_TEST_ONLY.sql"
+              printf '\n'; cat "$foundation/ledger_correspondence.sql"
+              printf '\n'; cat "$foundation/candidate.sql"
+              printf '\n'; cat "$foundation/receipt_discovery.sql"
+              printf '\n'; cat "$foundation/offering_binding.sql"
+              printf '\n'; cat "$foundation/offering_lifecycle.sql"
+            } > "$candidate_migration"
+            bash scripts/check-migration-release-lane.sh "$version" shared "$candidate_migration"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$version"
+              echo "validation_path=$foundation/postconditions.sql"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
           # Original held SQL, original fixture and tests. Never a live release.
           if [[ "$RELEASE_LANE" == "atlas" && "$MIGRATION_VERSION" == "held-legacy-farm-invitation-retirement" ]]; then
             test "$(git -C candidate rev-parse HEAD)" = 81164b4f75c8f616a01ad1d7cf906b3d6c9d080f
