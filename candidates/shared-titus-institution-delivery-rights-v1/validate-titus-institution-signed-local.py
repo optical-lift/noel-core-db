@@ -118,7 +118,7 @@ def main():
     child=Path(a.candidate_dir).resolve() / "run_institution_scenario.mjs"
     run=subprocess.run(["node",str(child)],input=json.dumps(payload),text=True,capture_output=True,timeout=180)
     check(run.returncode==0,"signed edition-rights/Offering child failed; no institutional receipt")
-    expected="PASS signed institutional edition rights and Offering lifecycle"
+    expected="PASS signed institutional edition rights, Offering and participant consent"
     check(run.stdout.strip()==expected,"missing signed institutional acceptance receipt")
     Path(a.output).write_text(expected+"\n",encoding="utf-8")
 
