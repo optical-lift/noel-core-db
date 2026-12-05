@@ -34,6 +34,15 @@ def main():
     sql=lambda q: auth.sql(a.db_url,q)
     check(sql("SELECT current_setting('server_version_num')::int/10000")=="17","PG17 required")
     check(sql("SELECT (NOT EXISTS(SELECT 1 FROM auth.users) AND NOT EXISTS(SELECT 1 FROM atlas.teaching_courses) AND NOT EXISTS(SELECT 1 FROM atlas.teaching_course_private_study_invitations))")=="t","schema-only empty clone required")
+    # Restore the exact migration-owned definition omitted by a schema-only clone.
+    # Precedent: validation/fixtures/20260913232856_atlas_teaching_academic_kernel_v1.sql.
+    # A definition is not a Teaching activation or an institutional grant.
+    sql("""INSERT INTO atlas.capability_definitions(capability_key,capability_version,status,eligible_subject_kinds)
+      VALUES ('teaching',1,'active',array['ledger']::text[])
+      ON CONFLICT (capability_key,capability_version) DO NOTHING;""")
+    check(sql("""SELECT count(*)=1 FROM atlas.capability_definitions
+      WHERE capability_key='teaching' AND capability_version=1 AND status='active'
+        AND eligible_subject_kinds=array['ledger']::text[]""")=="t","exact released Teaching definition required")
     # Same real schema columns as existing protected canonical Person fixtures.
     # Fake names/credentials are confined to this job. No JWT claim injection.
     roles = ('author','learner','outsider','administrator','manager','teacher','unadmittedRoot')
