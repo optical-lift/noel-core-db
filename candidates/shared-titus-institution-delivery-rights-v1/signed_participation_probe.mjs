@@ -51,6 +51,21 @@ export async function verifyInstitutionParticipation({rpc,fixture,offering,readE
  assert.equal(await readScope(randomUUID(),teacherOffer.p_request,learnerOffer.p_request),null);
  assert.equal(await readScope(offering,randomUUID(),learnerOffer.p_request),null);
  assert.equal(await readScope(offering,teacherOffer.p_request,randomUUID()),null);
+ // Ending authority must not erase the original acceptance evidence.
+ const withdrawal=decide(learnerOffer,"withdraw");
+ await denied(teacher,withdrawal);
+ await ok(learner,withdrawal);
+ await ok(learner,withdrawal);
+ assert.equal(await readScope(offering,teacherOffer.p_request,learnerOffer.p_request),null);
+ await denied(learner,decide(learnerOffer,"accept"));
+ const revocation=decide(teacherOffer,"revoke");
+ await denied(teacher,revocation);
+ await ok(administrator,revocation);
+ await ok(administrator,revocation);
+ await denied(teacher,offer("learner",learner,teacherOffer.p_request));
+ const ended=await readEvents(offering);
+ assert.equal(ended.length,before.length+2);
+ assert.deepEqual(ended.filter(row=>before.some(original=>original.request_id===row.request_id)),before);
  await fixture.assertOriginsUnchanged();
  return {teacherOffer,learnerOffer,learnerAccept};
 }
