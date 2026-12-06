@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {execFileSync} from "node:child_process";
 import {prepareInstitutionScenario,verifyInstitutionOffering} from "./signed_institution_setup.mjs";
+import {verifyInstitutionParticipation} from "./signed_participation_probe.mjs";
 import {verifySignedEditionRights} from "./signed_rights_probe.mjs";
 const {api,key,db,actors,canonicalLedgerId,atlasLedgerId,institutionId}=JSON.parse(readFileSync(0,"utf8"));
 assert.match(api,/^http:\/\/127\.0\.0\.1:[0-9]+$/);
@@ -32,5 +33,21 @@ const fixture=await prepareInstitutionScenario({rpc,...actors,canonicalLedgerId,
   assert.equal(active.status,200,"signed Teaching activation transition");
  }});
 await verifySignedEditionRights({...fixture,rpc});
-await verifyInstitutionOffering({rpc,fixture,readOffering});
-console.log("PASS signed institutional edition rights and Offering lifecycle");
+const {offering}=await verifyInstitutionOffering({rpc,fixture,readOffering});
+const readEvents=id=>witness("select coalesce(jsonb_agg(to_jsonb(e) order by e.recorded_at,e.request_id),'[]') from atlas.teaching_institution_participation_events_v1 e where e.offering_id='"+uuid(id)+"'");
+// This private probe checks only the saved relation. Public command assertions above
+// use independent signed actors; this witness makes no data changes.
+const readScope=(offeringId,teacherOffer,learnerOffer)=>{
+ const sql="select to_jsonb(s) from atlas.require_titus_offering_participation_v1('"+
+  uuid(offeringId)+"','"+uuid(teacherOffer)+"','"+uuid(learnerOffer)+"') s";
+ try {
+  const result=execFileSync("psql",[db,"-X","-At","-v","ON_ERROR_STOP=1","-c","\\set VERBOSITY verbose","-c",sql],
+   {encoding:"utf8",stdio:["ignore","pipe","pipe"]});
+  return JSON.parse(result.trim());
+ } catch(error) {
+  if(/ERROR:\s+42501:/.test(error.stderr??""))return null;
+  throw new Error("unexpected exact participation scope witness failure");
+ }
+};
+await verifyInstitutionParticipation({rpc,fixture,offering,readEvents,readScope});
+console.log("PASS signed institutional edition rights, Offering and participant consent");

@@ -68,8 +68,7 @@ BEGIN
   THEN RAISE EXCEPTION 'Exact current Titus institutional account required' USING ERRCODE='42501'; END IF;
   SELECT a.principal_ledger_authority_id INTO v_authority
   FROM atlas.capability_root_authority_context_self_v1(v_right.ledger_id) a
-  JOIN atlas.person_canonical_entity_bindings b ON b.person_id=a.person_id
-   AND b.canonical_entity_id=v_actor AND b.binding_state='verified';
+  WHERE atlas.titus_atlas_person_corresponds_v1(a.person_id,v_actor);
   IF v_authority IS NULL THEN RAISE EXCEPTION 'Current scoped Ledger administrator required' USING ERRCODE='42501'; END IF;
  END IF;
  IF p_decision='accept' THEN
