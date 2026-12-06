@@ -618,14 +618,14 @@ if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_titus_institutio
      [ "$(git hash-object "$candidate_migration")" != f60b7be1d1428f29e113948a612a6499e298edf0 ] ||
      [ "${candidate_validation:-}" != "$foundation/postconditions.sql" ] ||
      [ -n "${candidate_fixture:-}" ] ||
-     [ "$(git -C "$repo_root/candidate" rev-parse HEAD)" != dbeaca4e9e2e918309f55cb785c9487334f85046 ] ||
+     [ "$(git -C "$repo_root/candidate" rev-parse HEAD)" != a56d928f07a603069cbbd85431e1e463f401e2c1 ] ||
      [ "$(git hash-object "$foundation/ledger_correspondence.sql")" != 3ab07bd80923bccc3705883d1766f7cf6f81bcc1 ] ||
      [ "$(git hash-object "$foundation/candidate.sql")" != ff7f34ebb9128bac7ccec1a5e6ba8adabcbdb9a2 ] ||
      [ "$(git hash-object "$foundation/receipt_discovery.sql")" != 330b1bf9b72aac94883bfd5ef8b399c73e8e766e ] ||
      [ "$(git hash-object "$foundation/offering_binding.sql")" != 102268602de91b1ce21596702fde0a61d079d770 ] ||
      [ "$(git hash-object "$foundation/offering_lifecycle.sql")" != 870e4425f51f5152ca53d8402ca696ac5a2f318a ] ||
      [ "$(git hash-object "$foundation/postconditions.sql")" != b5bf3a3c1c7bc19343e938e511228574a54ba6d5 ] ||
-     [ "$(git hash-object "$foundation/validate-titus-institution-signed-local.py")" != a5302be7e1ec73858ac30d3850f8b0713848d9cb ] ||
+     [ "$(git hash-object "$foundation/validate-titus-institution-signed-local.py")" != 39e057e980cda131831d36144ce5b8abb1990484 ] ||
      [ "$(git hash-object "$foundation/run_institution_scenario.mjs")" != 8d0b289b2058260b116ee3ec00bb903329df7b69 ] ||
      [ "$(git hash-object "$foundation/signed_institution_setup.mjs")" != 3c9d2af1aee30a0d428cae5eeb78bc6d389c14ed ] ||
      [ "$(git hash-object "$foundation/signed_rights_probe.mjs")" != 8aa046c83718bb9aea6d1bfadb9d27a5c8b4cc38 ] ||
