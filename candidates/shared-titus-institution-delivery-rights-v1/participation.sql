@@ -23,18 +23,31 @@ CREATE TRIGGER institutional_participation_event_immutable
 CREATE INDEX ON atlas.teaching_institution_participation_events_v1(offering_id,person_id,role);
 
 CREATE FUNCTION atlas.current_titus_offering_admission_v1(p_offering uuid,p_person uuid)
-RETURNS uuid LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
- SELECT CASE WHEN count(*)=1 THEN min(a.admission_id::text)::uuid END
- FROM atlas.teaching_course_offerings o
- CROSS JOIN LATERAL atlas.resolve_titus_delivery_ledger_v1(o.ledger_id) scope
- JOIN titus.institution_account_admissions_v1 a ON a.person_entity_id=p_person
-  AND a.ledger_id=scope.canonical_ledger_id AND a.institution_entity_id=scope.institution_entity_id
- WHERE o.id=p_offering AND o.institution_delivery_right_id IS NOT NULL
-  AND a.accepted_at<=clock_timestamp()
-  AND NOT EXISTS (
-   SELECT 1 FROM titus.institution_account_admission_withdrawals_v1 w WHERE w.admission_id=a.admission_id
-  );
-$$;
+RETURNS uuid LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE admissions uuid[]; valid uuid;
+BEGIN
+ -- U1 withdrawal locks the same admission row FOR UPDATE before recording its ending.
+ SELECT array_agg(locked.admission_id) INTO admissions FROM (
+  SELECT a.admission_id
+  FROM atlas.teaching_course_offerings o
+  CROSS JOIN LATERAL atlas.resolve_titus_delivery_ledger_v1(o.ledger_id) scope
+  JOIN titus.institution_account_admissions_v1 a ON a.person_entity_id=p_person
+   AND a.ledger_id=scope.canonical_ledger_id AND a.institution_entity_id=scope.institution_entity_id
+  JOIN reality.entities p ON p.id=a.person_entity_id AND p.entity_kind='person'
+   AND p.identity_state='canonical'
+  WHERE o.id=p_offering AND o.institution_delivery_right_id IS NOT NULL
+   AND a.accepted_at<=clock_timestamp()
+  ORDER BY a.admission_id
+  FOR SHARE OF a,p
+ ) locked;
+ -- A separate statement observes a withdrawal that committed while waiting above.
+ SELECT CASE WHEN count(*)=1 THEN min(a.id::text)::uuid END INTO valid
+ FROM unnest(admissions) AS a(id)
+ WHERE NOT EXISTS (
+  SELECT 1 FROM titus.institution_account_admission_withdrawals_v1 w WHERE w.admission_id=a.id
+ );
+ RETURN valid;
+END $$;
 REVOKE ALL ON FUNCTION atlas.current_titus_offering_admission_v1(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 
 CREATE FUNCTION atlas.current_titus_offering_teacher_v1(p_offering uuid,p_offer uuid)
@@ -128,3 +141,43 @@ REVOKE ALL ON FUNCTION public.shared_teaching_institution_participation_self_api
  FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.shared_teaching_institution_participation_self_api_v1(uuid,uuid,text,text,uuid,uuid,uuid,boolean)
  TO authenticated;
+
+-- Caller must additionally prove the signed actor and exact issued Unit/edition.
+-- Used inside the delivery transaction; locks last through the operation.
+CREATE FUNCTION atlas.require_titus_offering_participation_v1(
+ p_offering uuid,p_teacher_offer uuid,p_learner_offer uuid)
+RETURNS TABLE(teacher_person_id uuid,learner_person_id uuid,course_id uuid,course_version_id uuid)
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE o atlas.teaching_course_offerings%ROWTYPE;
+ r atlas.teaching_course_institution_delivery_rights%ROWTYPE;
+ l atlas.teaching_institution_participation_events_v1%ROWTYPE;
+ teacher uuid;
+BEGIN
+ SELECT * INTO o FROM atlas.teaching_course_offerings WHERE id=p_offering FOR SHARE;
+ IF NOT FOUND OR o.state<>'open' OR o.institution_delivery_right_id IS NULL THEN
+  RAISE EXCEPTION 'Exact open institutional Offering required' USING ERRCODE='42501';
+ END IF;
+ r:=atlas.require_current_titus_delivery_right_v1(o.institution_delivery_right_id);
+ IF (r.course_id,r.course_version_id,r.ledger_id) IS DISTINCT FROM (o.course_id,o.course_version_id,o.ledger_id) THEN
+  RAISE EXCEPTION 'Offering and delivery right differ' USING ERRCODE='42501';
+ END IF;
+ teacher:=atlas.current_titus_offering_teacher_v1(o.id,p_teacher_offer);
+ SELECT * INTO l FROM atlas.teaching_institution_participation_events_v1 e
+ WHERE e.request_id=p_learner_offer AND e.offering_id=o.id AND e.action='offer'
+ AND e.role='learner' AND e.teacher_offer_id=p_teacher_offer;
+ IF teacher IS NULL OR l.request_id IS NULL OR l.person_id=teacher
+ OR l.admission_id IS DISTINCT FROM atlas.current_titus_offering_admission_v1(o.id,l.person_id)
+ OR NOT EXISTS (
+  SELECT 1 FROM atlas.teaching_institution_participation_events_v1 e
+  WHERE e.offer_id=l.request_id AND e.action='accept' AND e.actor_id=l.person_id
+ )
+ OR EXISTS (
+  SELECT 1 FROM atlas.teaching_institution_participation_events_v1 e
+  WHERE e.offer_id=l.request_id AND e.action IN ('withdraw','revoke')
+ ) THEN
+  RAISE EXCEPTION 'Current accepted teacher and named learner required' USING ERRCODE='42501';
+ END IF;
+ RETURN QUERY SELECT teacher,l.person_id,o.course_id,o.course_version_id;
+END $$;
+REVOKE ALL ON FUNCTION atlas.require_titus_offering_participation_v1(uuid,uuid,uuid)
+ FROM PUBLIC,anon,authenticated,service_role;
