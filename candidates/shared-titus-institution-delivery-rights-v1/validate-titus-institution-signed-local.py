@@ -111,9 +111,8 @@ def main():
       INSERT INTO atlas.principal_ledger_authorities(principal_id,ledger_id,authority_kind,status,basis)
       VALUES('{person(204)}','{atlas}','root_governing','active','protected_titus_clone_fixture'),
             ('{person(207)}','{atlas}','root_governing','active','protected_titus_clone_fixture');
-      INSERT INTO atlas.person_canonical_entity_bindings(person_id,canonical_entity_id,binding_state,verification_method,
-        proof_artifact_hash,verification_authority,verified_by_principal_id,verified_at,verification_basis)
-      SELECT p,p,'verified','migration_verified',repeat('0',64),'protected_titus_clone_fixture','{person(204)}',now(),'{{"cloneFixture":true}}'
+      INSERT INTO compatibility.legacy_bindings(legacy_schema,legacy_table,legacy_key,disposition,new_schema,new_table,new_id,basis)
+      SELECT 'atlas','people',p::text,'maps_to','reality','entities',p,'{{"cloneFixture":true}}'
       FROM unnest(ARRAY['{person(104)}'::uuid,'{person(107)}'::uuid]) AS x(p);
       INSERT INTO reality.responsibility_relations(carrier_person_entity_id,responsibility_key,title,relation_state,
         jurisdiction_kind,jurisdiction_entity_id,scope,permitted_operations,establishment_kind,establishment_basis)
