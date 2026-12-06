@@ -36,3 +36,17 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION atlas.resolve_titus_delivery_ledger_v1(uuid)
  FROM PUBLIC,anon,authenticated,service_role;
+
+-- Atlas root authority and the signed Reality Person meet through the
+-- released Atlas Person lineage, never a Local Intel entity or UUID equality.
+CREATE FUNCTION atlas.titus_atlas_person_corresponds_v1(p_atlas_person uuid,p_reality_person uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+ SELECT count(*)=1 AND coalesce(bool_and(
+  b.disposition='maps_to' AND b.new_schema='reality' AND b.new_table='entities'
+  AND b.new_id=p_reality_person
+ ),false)
+ FROM compatibility.legacy_bindings b
+ WHERE b.legacy_schema='atlas' AND b.legacy_table='people' AND b.legacy_key=p_atlas_person::text;
+$$;
+REVOKE ALL ON FUNCTION atlas.titus_atlas_person_corresponds_v1(uuid,uuid)
+ FROM PUBLIC,anon,authenticated,service_role;
