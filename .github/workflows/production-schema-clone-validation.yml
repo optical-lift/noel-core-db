@@ -53,7 +53,7 @@ jobs:
           if title == 'Production schema validation request: Shared held Titus institutional foundation':
               expected = {'diagnostic_scope':'shared_titus_institution_foundation_clone_only_v1',
                           'release_lane':'shared','production_target':'zirqkouammpwxlqfbsvf',
-                          'candidate_sha':'dbeaca4e9e2e918309f55cb785c9487334f85046'}
+                          'candidate_sha':'a56d928f07a603069cbbd85431e1e463f401e2c1'}
               if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
                   raise SystemExit('Exact owner-held Titus institutional foundation authorization required')
               with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
@@ -636,7 +636,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$RELEASE_LANE" == "shared" && "$MIGRATION_VERSION" == "held-titus-institution-foundation" ]]; then
-            test "$(git -C candidate rev-parse HEAD)" = dbeaca4e9e2e918309f55cb785c9487334f85046
+            test "$(git -C candidate rev-parse HEAD)" = a56d928f07a603069cbbd85431e1e463f401e2c1
             test "$(git -C titus-u1 rev-parse HEAD)" = 9847add22ef2174ddfa302453dad86d82a7e8c5a
             u1="titus-u1/candidates/shared-teaching-course-clean-cutover-v1"
             test "$(git hash-object "$u1/titus_account_context_candidate.sql")" = 24815259c6cbdeeac8f361ca170fb64c7acfcb07
@@ -648,7 +648,7 @@ jobs:
             test "$(git hash-object "$foundation/offering_binding.sql")" = 102268602de91b1ce21596702fde0a61d079d770
             test "$(git hash-object "$foundation/offering_lifecycle.sql")" = 870e4425f51f5152ca53d8402ca696ac5a2f318a
             test "$(git hash-object "$foundation/postconditions.sql")" = b5bf3a3c1c7bc19343e938e511228574a54ba6d5
-            test "$(git hash-object "$foundation/validate-titus-institution-signed-local.py")" = a5302be7e1ec73858ac30d3850f8b0713848d9cb
+            test "$(git hash-object "$foundation/validate-titus-institution-signed-local.py")" = 39e057e980cda131831d36144ce5b8abb1990484
             test "$(git hash-object "$foundation/run_institution_scenario.mjs")" = 8d0b289b2058260b116ee3ec00bb903329df7b69
             test "$(git hash-object "$foundation/signed_institution_setup.mjs")" = 3c9d2af1aee30a0d428cae5eeb78bc6d389c14ed
             test "$(git hash-object "$foundation/signed_rights_probe.mjs")" = 8aa046c83718bb9aea6d1bfadb9d27a5c8b4cc38
