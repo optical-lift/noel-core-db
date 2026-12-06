@@ -31,15 +31,33 @@ def main():
     a=p.parse_args()
     check(re.fullmatch(r"postgresql://postgres:postgres@127[.]0[.]0[.]1:[0-9]+/postgres",a.db_url), "disposable loopback DB required")
     check(not any(os.getenv(k) for k in ("NOEL_CORE_DATABASE_URL","DATABASE_URL","SUPABASE_DB_URL","SUPABASE_ACCESS_TOKEN","SUPABASE_SERVICE_ROLE_KEY","SUPABASE_SECRET_KEY")), "hosted credentials forbidden")
-    sql=lambda q: auth.sql(a.db_url,q)
+    def sql(statement):
+        try:
+            return auth.sql(a.db_url, statement)
+        except subprocess.CalledProcessError as err:
+            # Only fixture SQL enters this helper. Preserve the first database
+            # diagnostic without dumping commands, URLs or subsequent details.
+            diagnostic = next((line.strip() for line in (err.stderr or "").splitlines()
+                               if line.lstrip().startswith("ERROR:")), "database diagnostic unavailable")
+            raise RuntimeError(diagnostic) from None
     check(sql("SELECT current_setting('server_version_num')::int/10000")=="17","PG17 required")
     check(sql("SELECT (NOT EXISTS(SELECT 1 FROM auth.users) AND NOT EXISTS(SELECT 1 FROM atlas.teaching_courses) AND NOT EXISTS(SELECT 1 FROM atlas.teaching_course_private_study_invitations))")=="t","schema-only empty clone required")
+    # Restore the exact migration-owned definition omitted by a schema-only clone.
+    # Precedent: validation/fixtures/20260913232856_atlas_teaching_academic_kernel_v1.sql.
+    # A definition is not a Teaching activation or an institutional grant.
+    sql("""INSERT INTO atlas.capability_definitions(capability_key,capability_version,status,eligible_subject_kinds)
+      VALUES ('teaching',1,'active',array['ledger']::text[])
+      ON CONFLICT (capability_key,capability_version) DO NOTHING;""")
+    check(sql("""SELECT count(*)=1 FROM atlas.capability_definitions
+      WHERE capability_key='teaching' AND capability_version=1 AND status='active'
+        AND eligible_subject_kinds=array['ledger']::text[]""")=="t","exact released Teaching definition required")
     # Same real schema columns as existing protected canonical Person fixtures.
     # Fake names/credentials are confined to this job. No JWT claim injection.
     roles = ('author','learner','outsider','administrator','manager','teacher','unadmittedRoot')
     for n, role in enumerate(roles,1):
         name='t5-'+role.lower()
         user,entity=person(n),person(n+100)
+        atlas_person=person(n+400)
         email=f"atlas-c1-{name}@example.invalid"
         sql(f"""
           INSERT INTO auth.users(id,aud,role,created_at,updated_at,is_anonymous,instance_id,email,
@@ -53,11 +71,11 @@ def main():
           VALUES('{entity}','{name}','person','Fictional {name}','canonical');
           INSERT INTO reality.auth_person_bindings(auth_user_id,person_entity_id,binding_state,binding_basis)
           VALUES('{user}','{entity}','active','{{"cloneFixture":true}}');
-          INSERT INTO atlas.people(id,display_name,status) VALUES('{entity}','Fictional {name}','active');
+          INSERT INTO atlas.people(id,display_name,status) VALUES('{atlas_person}','Fictional {name}','active');
           INSERT INTO atlas.person_auth_credentials(person_id,credential_kind,auth_user_id,status,provenance)
-          VALUES('{entity}','supabase_auth_user','{user}','active','{{"cloneFixture":true}}');
+          VALUES('{atlas_person}','supabase_auth_user','{user}','active','{{"cloneFixture":true}}');
           INSERT INTO atlas.principals(id,user_id,person_id,stable_key,name,status)
-          VALUES('{person(n+200)}','{user}','{entity}','{name}-principal','Fictional {name}','active');
+          VALUES('{person(n+200)}','{user}','{atlas_person}','{name}-principal','Fictional {name}','active');
         """)
     # Explicit synthetic owner responsibility, not new production standing.
     sql(f"""INSERT INTO reality.responsibility_relations(carrier_person_entity_id,responsibility_key,title,relation_state,
@@ -84,7 +102,8 @@ def main():
       INSERT INTO atlas.ledgers(id,stable_key,name,organization_id,ledger_kind,status)
       VALUES('{atlas}','t5-fictional-atlas-ledger','Fictional Teaching Ledger','{org}','governed_reality','active');
       INSERT INTO ledger.onboarding_cases(id,subject_entity_id,requested_by_person_entity_id,desired_ledger_name,onboarding_state,case_kind,onboarding_basis)
-      VALUES('{person(305)}','{entity}','{person(104)}','Fictional U1 Ledger','ready_to_activate','legacy_adjudicated_migration','{{"cloneFixture":true}}');
+      VALUES('{person(305)}','{entity}','{person(104)}','Fictional U1 Ledger','ready_to_activate','legacy_adjudicated_migration',
+        jsonb_build_object('cloneFixture',true,'legacyLedgerId','{atlas}'::uuid,'migrationAdjudicated',true));
       INSERT INTO ledger.ledgers(id,subject_entity_id,onboarding_case_id,stable_key,name,ledger_state,activated_at)
       VALUES('{canonical}','{entity}','{person(305)}','t5-fictional-u1-ledger','Fictional U1 Ledger','active',now());
       INSERT INTO compatibility.legacy_bindings(legacy_schema,legacy_table,legacy_key,disposition,new_schema,new_table,new_id,basis)
@@ -93,10 +112,9 @@ def main():
       INSERT INTO atlas.principal_ledger_authorities(principal_id,ledger_id,authority_kind,status,basis)
       VALUES('{person(204)}','{atlas}','root_governing','active','protected_titus_clone_fixture'),
             ('{person(207)}','{atlas}','root_governing','active','protected_titus_clone_fixture');
-      INSERT INTO atlas.person_canonical_entity_bindings(person_id,canonical_entity_id,binding_state,verification_method,
-        proof_artifact_hash,verification_authority,verified_by_principal_id,verified_at,verification_basis)
-      SELECT p,p,'verified','migration_verified',repeat('0',64),'protected_titus_clone_fixture','{person(204)}',now(),'{{"cloneFixture":true}}'
-      FROM unnest(ARRAY['{person(104)}'::uuid,'{person(107)}'::uuid]) AS x(p);
+      INSERT INTO compatibility.legacy_bindings(legacy_schema,legacy_table,legacy_key,disposition,new_schema,new_table,new_id,basis)
+      VALUES('atlas','people','{person(404)}','maps_to','reality','entities','{person(104)}','{{"cloneFixture":true}}'),
+            ('atlas','people','{person(407)}','maps_to','reality','entities','{person(107)}','{{"cloneFixture":true}}');
       INSERT INTO reality.responsibility_relations(carrier_person_entity_id,responsibility_key,title,relation_state,
         jurisdiction_kind,jurisdiction_entity_id,scope,permitted_operations,establishment_kind,establishment_basis)
       VALUES('{person(105)}','titus_institution_account_management','Fictional account manager','active',
@@ -104,6 +122,7 @@ def main():
         'clone_validation_fixture','{{"cloneFixture":true}}');
       COMMIT;
     """)
+    assert_person_correspondence(sql)
     # Tokens flow once over private stdin to a loopback-only process. No stdout or file.
     payload=dict(api=api,key=key,db=a.db_url,actors=tokens,canonicalLedgerId=canonical,atlasLedgerId=atlas,institutionId=entity)
     child=Path(a.candidate_dir).resolve() / "run_institution_scenario.mjs"
@@ -112,5 +131,21 @@ def main():
     expected="PASS signed institutional edition rights and Offering lifecycle"
     check(run.stdout.strip()==expected,"missing signed institutional acceptance receipt")
     Path(a.output).write_text(expected+"\n",encoding="utf-8")
+
+def assert_person_correspondence(sql):
+    def matches(atlas_id, reality_id):
+        return f"atlas.titus_atlas_person_corresponds_v1('{person(atlas_id)}','{person(reality_id)}')"
+    check(sql("SELECT "+matches(404,104))=="t","distinct mapped Person IDs required")
+    check(sql("SELECT "+matches(401,101))=="f","missing mapping must deny")
+    check(sql("SELECT "+matches(404,101))=="f","incorrect mapping must deny")
+    # Exercise a contradictory mapping without affecting the signed scenario.
+    check(sql(f"""BEGIN;
+      INSERT INTO compatibility.legacy_bindings
+        (legacy_schema,legacy_table,legacy_key,disposition,new_schema,new_table,new_id,basis)
+      VALUES('atlas','people','{person(404)}','maps_to','reality','entities','{person(101)}',
+             '{{"cloneFixture":true}}');
+      SELECT {matches(404,104)};
+      ROLLBACK;""").splitlines().count("f")==1,"conflicting mapping must deny")
+    check(sql("SELECT "+matches(404,104))=="t","conflict fixture must roll back")
 
 if __name__=="__main__": main()
