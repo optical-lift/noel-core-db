@@ -122,6 +122,7 @@ def main():
         'clone_validation_fixture','{{"cloneFixture":true}}');
       COMMIT;
     """)
+    assert_person_correspondence(sql)
     # Tokens flow once over private stdin to a loopback-only process. No stdout or file.
     payload=dict(api=api,key=key,db=a.db_url,actors=tokens,canonicalLedgerId=canonical,atlasLedgerId=atlas,institutionId=entity)
     child=Path(a.candidate_dir).resolve() / "run_institution_scenario.mjs"
@@ -130,5 +131,21 @@ def main():
     expected="PASS signed institutional edition rights and Offering lifecycle"
     check(run.stdout.strip()==expected,"missing signed institutional acceptance receipt")
     Path(a.output).write_text(expected+"\n",encoding="utf-8")
+
+def assert_person_correspondence(sql):
+    def matches(atlas_id, reality_id):
+        return f"atlas.titus_atlas_person_corresponds_v1('{person(atlas_id)}','{person(reality_id)}')"
+    check(sql("SELECT "+matches(404,104))=="t","distinct mapped Person IDs required")
+    check(sql("SELECT "+matches(401,101))=="f","missing mapping must deny")
+    check(sql("SELECT "+matches(404,101))=="f","incorrect mapping must deny")
+    # Exercise a contradictory mapping without affecting the signed scenario.
+    check(sql(f"""BEGIN;
+      INSERT INTO compatibility.legacy_bindings
+        (legacy_schema,legacy_table,legacy_key,disposition,new_schema,new_table,new_id,basis)
+      VALUES('atlas','people','{person(404)}','maps_to','reality','entities','{person(101)}',
+             '{{"cloneFixture":true}}');
+      SELECT {matches(404,104)};
+      ROLLBACK;""").splitlines().count("f")==1,"conflicting mapping must deny")
+    check(sql("SELECT "+matches(404,104))=="t","conflict fixture must roll back")
 
 if __name__=="__main__": main()
