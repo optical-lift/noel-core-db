@@ -57,6 +57,7 @@ def main():
     for n, role in enumerate(roles,1):
         name='t5-'+role.lower()
         user,entity=person(n),person(n+100)
+        atlas_person=person(n+400)
         email=f"atlas-c1-{name}@example.invalid"
         sql(f"""
           INSERT INTO auth.users(id,aud,role,created_at,updated_at,is_anonymous,instance_id,email,
@@ -70,11 +71,11 @@ def main():
           VALUES('{entity}','{name}','person','Fictional {name}','canonical');
           INSERT INTO reality.auth_person_bindings(auth_user_id,person_entity_id,binding_state,binding_basis)
           VALUES('{user}','{entity}','active','{{"cloneFixture":true}}');
-          INSERT INTO atlas.people(id,display_name,status) VALUES('{entity}','Fictional {name}','active');
+          INSERT INTO atlas.people(id,display_name,status) VALUES('{atlas_person}','Fictional {name}','active');
           INSERT INTO atlas.person_auth_credentials(person_id,credential_kind,auth_user_id,status,provenance)
-          VALUES('{entity}','supabase_auth_user','{user}','active','{{"cloneFixture":true}}');
+          VALUES('{atlas_person}','supabase_auth_user','{user}','active','{{"cloneFixture":true}}');
           INSERT INTO atlas.principals(id,user_id,person_id,stable_key,name,status)
-          VALUES('{person(n+200)}','{user}','{entity}','{name}-principal','Fictional {name}','active');
+          VALUES('{person(n+200)}','{user}','{atlas_person}','{name}-principal','Fictional {name}','active');
         """)
     # Explicit synthetic owner responsibility, not new production standing.
     sql(f"""INSERT INTO reality.responsibility_relations(carrier_person_entity_id,responsibility_key,title,relation_state,
@@ -112,8 +113,8 @@ def main():
       VALUES('{person(204)}','{atlas}','root_governing','active','protected_titus_clone_fixture'),
             ('{person(207)}','{atlas}','root_governing','active','protected_titus_clone_fixture');
       INSERT INTO compatibility.legacy_bindings(legacy_schema,legacy_table,legacy_key,disposition,new_schema,new_table,new_id,basis)
-      SELECT 'atlas','people',p::text,'maps_to','reality','entities',p,'{{"cloneFixture":true}}'
-      FROM unnest(ARRAY['{person(104)}'::uuid,'{person(107)}'::uuid]) AS x(p);
+      VALUES('atlas','people','{person(404)}','maps_to','reality','entities','{person(104)}','{{"cloneFixture":true}}'),
+            ('atlas','people','{person(407)}','maps_to','reality','entities','{person(107)}','{{"cloneFixture":true}}');
       INSERT INTO reality.responsibility_relations(carrier_person_entity_id,responsibility_key,title,relation_state,
         jurisdiction_kind,jurisdiction_entity_id,scope,permitted_operations,establishment_kind,establishment_basis)
       VALUES('{person(105)}','titus_institution_account_management','Fictional account manager','active',
