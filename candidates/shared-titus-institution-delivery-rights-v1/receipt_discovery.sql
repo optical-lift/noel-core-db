@@ -31,9 +31,8 @@ BEGIN
    OR v_account->>'institutionId' IS DISTINCT FROM v_scope.institution_entity_id::text
   THEN RAISE EXCEPTION 'Exact current Titus institutional account required' USING ERRCODE='42501'; END IF;
   PERFORM 1 FROM atlas.capability_root_authority_context_self_v1(p_ledger_id) a
-  JOIN atlas.person_canonical_entity_bindings b ON b.person_id=a.person_id
-   AND b.canonical_entity_id=v_person AND b.binding_state='verified'
-  WHERE a.principal_ledger_authority_id IS NOT NULL;
+  WHERE a.principal_ledger_authority_id IS NOT NULL
+   AND atlas.titus_atlas_person_corresponds_v1(a.person_id,v_person);
   IF NOT FOUND THEN RAISE EXCEPTION 'Exact current Ledger authority required' USING ERRCODE='42501'; END IF;
  END IF;
 
