@@ -31,7 +31,15 @@ def main():
     a=p.parse_args()
     check(re.fullmatch(r"postgresql://postgres:postgres@127[.]0[.]0[.]1:[0-9]+/postgres",a.db_url), "disposable loopback DB required")
     check(not any(os.getenv(k) for k in ("NOEL_CORE_DATABASE_URL","DATABASE_URL","SUPABASE_DB_URL","SUPABASE_ACCESS_TOKEN","SUPABASE_SERVICE_ROLE_KEY","SUPABASE_SECRET_KEY")), "hosted credentials forbidden")
-    sql=lambda q: auth.sql(a.db_url,q)
+    def sql(statement):
+        try:
+            return auth.sql(a.db_url, statement)
+        except subprocess.CalledProcessError as err:
+            # Only fixture SQL enters this helper. Preserve the first database
+            # diagnostic without dumping commands, URLs or subsequent details.
+            diagnostic = next((line.strip() for line in (err.stderr or "").splitlines()
+                               if line.lstrip().startswith("ERROR:")), "database diagnostic unavailable")
+            raise RuntimeError(diagnostic) from None
     check(sql("SELECT current_setting('server_version_num')::int/10000")=="17","PG17 required")
     check(sql("SELECT (NOT EXISTS(SELECT 1 FROM auth.users) AND NOT EXISTS(SELECT 1 FROM atlas.teaching_courses) AND NOT EXISTS(SELECT 1 FROM atlas.teaching_course_private_study_invitations))")=="t","schema-only empty clone required")
     # Restore the exact migration-owned definition omitted by a schema-only clone.
@@ -93,7 +101,8 @@ def main():
       INSERT INTO atlas.ledgers(id,stable_key,name,organization_id,ledger_kind,status)
       VALUES('{atlas}','t5-fictional-atlas-ledger','Fictional Teaching Ledger','{org}','governed_reality','active');
       INSERT INTO ledger.onboarding_cases(id,subject_entity_id,requested_by_person_entity_id,desired_ledger_name,onboarding_state,case_kind,onboarding_basis)
-      VALUES('{person(305)}','{entity}','{person(104)}','Fictional U1 Ledger','ready_to_activate','legacy_adjudicated_migration','{{"cloneFixture":true}}');
+      VALUES('{person(305)}','{entity}','{person(104)}','Fictional U1 Ledger','ready_to_activate','legacy_adjudicated_migration',
+        jsonb_build_object('cloneFixture',true,'legacyLedgerId','{atlas}'::uuid,'migrationAdjudicated',true));
       INSERT INTO ledger.ledgers(id,subject_entity_id,onboarding_case_id,stable_key,name,ledger_state,activated_at)
       VALUES('{canonical}','{entity}','{person(305)}','t5-fictional-u1-ledger','Fictional U1 Ledger','active',now());
       INSERT INTO compatibility.legacy_bindings(legacy_schema,legacy_table,legacy_key,disposition,new_schema,new_table,new_id,basis)
