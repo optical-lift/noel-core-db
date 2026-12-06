@@ -12,9 +12,8 @@ BEGIN
  THEN RAISE EXCEPTION 'Exact current Titus institutional account required' USING ERRCODE='42501'; END IF;
  RETURN QUERY SELECT a.person_id,a.principal_id
  FROM atlas.capability_root_authority_context_self_v1(p_ledger_id) a
- JOIN atlas.person_canonical_entity_bindings b ON b.person_id=a.person_id
-  AND b.canonical_entity_id=v_actor AND b.binding_state='verified'
- WHERE a.principal_ledger_authority_id IS NOT NULL;
+ WHERE a.principal_ledger_authority_id IS NOT NULL
+ AND atlas.titus_atlas_person_corresponds_v1(a.person_id,v_actor);
  IF NOT FOUND THEN RAISE EXCEPTION 'Exact Ledger root authority required' USING ERRCODE='42501'; END IF;
 END $$;
 REVOKE ALL ON FUNCTION atlas.require_titus_delivery_ledger_self_v1(uuid) FROM PUBLIC,anon,authenticated,service_role;
