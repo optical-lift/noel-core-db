@@ -127,7 +127,10 @@ def main():
     payload=dict(api=api,key=key,db=a.db_url,actors=tokens,canonicalLedgerId=canonical,atlasLedgerId=atlas,institutionId=entity)
     child=Path(a.candidate_dir).resolve() / "run_institution_scenario.mjs"
     run=subprocess.run(["node",str(child)],input=json.dumps(payload),text=True,capture_output=True,timeout=180)
-    check(run.returncode==0,"signed edition-rights/Offering child failed; no institutional receipt")
+    if run.returncode != 0:
+        pattern=r"TITUS_DIAGNOSTIC stage=(startup|setup|rights|offering) operation=[a-z0-9_]{1,100} status=[0-9]{1,3} code=(none|[A-Z0-9]{5,8}) site=(none|[A-Za-z0-9_.-]+\.mjs:[0-9]+)"
+        diagnostic=next((line for line in reversed(run.stderr.splitlines()) if re.fullmatch(pattern,line)),None)
+        raise RuntimeError(diagnostic or "signed child failed without a sanitized diagnostic")
     expected="PASS signed institutional edition rights and Offering lifecycle"
     check(run.stdout.strip()==expected,"missing signed institutional acceptance receipt")
     Path(a.output).write_text(expected+"\n",encoding="utf-8")
