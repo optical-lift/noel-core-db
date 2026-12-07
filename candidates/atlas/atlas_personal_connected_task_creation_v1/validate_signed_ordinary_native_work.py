@@ -95,6 +95,10 @@ def main():
  before_native=int(sql("select count(*) from atlas.work_items"))
  native_args=bound(None,unassigned=True)
  native_args["p_sentence"]="Synthetic ordinary document review"
+ # Wrong Ledger and no-seat actors may not manufacture an original.
+ deny(x,contextual,native_args)
+ deny(z,contextual,native_args)
+ check(count("atlas.work_items")==before_native,"Denied author creates no original")
  native=ok(o,contextual,native_args)
  work=str(uuid.UUID(native["workItemId"]))
  check(native.get("reviewState")=="accepted_for_ledger" and
@@ -103,6 +107,15 @@ def main():
        native.get("occurrenceId") is None and native.get("oneCanonicalWorkIdentity") is True,
        "Native governor-authored original exists without assignment, Event or date")
  check(native==ok(o,contextual,native_args),"Unassigned author retry retains original")
+ intake_id=str(uuid.UUID(native["intakeId"]))
+ # Both distinct evidence classes must survive, with the same real author;
+ # an exact original recording is not verified-source provenance or consent.
+ def relevance_count(kind):
+  return sql(f"select count(*) from atlas.company_work_native_ledger_relevance where work_item_id='{work}'::uuid and ledger_id='{ledger}'::uuid and attribution_state='active' and evidence_kind='{kind}' and established_by_person_id='{OWNER}'::uuid")
+ check(relevance_count("participant_attested")=="1","Original participant provenance must survive")
+ # The uncorrected runtime can still diagnose the standing-scope refusal
+ # below. A successful proposal must have its lawful owner evidence.
+ owner_evidence=relevance_count("owner_attested")
  check(sql(f"select source_object_type from atlas.work_items where id='{work}'::uuid")
        =="ledger_work_intake","Native original must not be rewritten as legacy Task")
  check(work_allocations(work)=="0" and work_plans(work)=="0" and
@@ -133,6 +146,9 @@ def main():
         "Relevance denial must preserve actual original and create no scope or responsibility")
   raise AssertionError("BLOCKED_NATIVE_INTAKE_RELEVANCE: accepted native intake not admitted by exact-scope source; no fabricated attestation or permission bypass")
  check(code==200 and isinstance(scope,dict) and scope.get("ok") is True,"Signed exact-scope proposal required")
+ check(owner_evidence=="1" and relevance_count("owner_attested")=="1" and
+       sql(f"select count(*) from atlas.company_work_native_ledger_relevance where work_item_id='{work}'::uuid and ledger_id='{ledger}'::uuid and attribution_state='active' and evidence_kind='owner_attested' and attestation_source_ref='atlas.ledger_work_intakes:{intake_id}'")=="1",
+       "Owner evidence is tied to explicit authored intake, not seeded or invented")
  check(count("atlas.company_work_standing_assignment_scopes")==scopes_before+1,"One proposed scope only")
  sid=str(uuid.UUID(scope["scopeId"]))
  check(scope.get("coverageMode")=="exact_work" and scope.get("coveredWorkItemId")==work and
@@ -145,7 +161,10 @@ def main():
  deny(z,respond_scope,{"p_scope_id":sid,"p_decision":"accept"})
  response=ok(w,respond_scope,{"p_scope_id":sid,"p_decision":"accept"})
  check(response.get("state")=="active" and response.get("assignmentCreated") is False and
-       work_allocations(work)=="0","Signed acceptance alone does not allocate original")
+       response.get("personConsentRecorded") is True and work_allocations(work)=="0",
+       "Signed acceptance alone does not allocate original")
+ check(sql(f"select count(*) from atlas.company_work_standing_assignment_scopes where id='{sid}'::uuid and scope_state='active' and accepted_by_person_id='{PEER}'::uuid and accepted_at is not null")=="1",
+       "Persisted consent belongs to actual recipient")
  deny(o,assign_scope,{**allocation_args,"p_work_item_id":other},("23514",))
  check(work_allocations(other)=="0" and work_plans(other)=="0","Exact scope cannot allocate other native original")
  deny(w,assign_scope,allocation_args)
