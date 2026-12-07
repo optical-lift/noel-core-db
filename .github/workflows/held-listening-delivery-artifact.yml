@@ -81,4 +81,7 @@ jobs:
           # Source identity/authorization gate; no submission or worker grant.
           psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/job_source_authority_candidate.sql
           psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/job_source_authority_proof.sql
+          # Internal workspace assignment and source-bound job submission.
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/job_submission_candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/job_submission_proof.sql
           echo "Synthetic isolated PostgreSQL only; no production clone, real signed Auth, media, publication or release."
