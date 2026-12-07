@@ -51,6 +51,48 @@ export async function verifyInstitutionParticipation({rpc,fixture,offering,readE
  assert.equal(await readScope(randomUUID(),teacherOffer.p_request,learnerOffer.p_request),null);
  assert.equal(await readScope(offering,randomUUID(),learnerOffer.p_request),null);
  assert.equal(await readScope(offering,teacherOffer.p_request,randomUUID()),null);
+ const issue="shared_teaching_institution_unit_issue_self_api_v1";
+ const exact={p_offering:offering,p_teacher_offer:teacherOffer.p_request,p_learner_offer:learnerOffer.p_request,
+  p_unit:fixture.original.unitId,p_request:randomUUID()};
+ const rpcOk=async(actor,name,params)=>{
+  const result=await rpc(actor,name,params);
+  assert.equal(result.status,200,name);
+  return result.data;
+ };
+ const rpcDenied=async(actor,name,params)=>{
+  const result=await rpc(actor,name,params);
+  assert.equal(result.status,403,name);
+ };
+ await rpcDenied(author,issue,exact);
+ await rpcDenied(teacher,issue,{...exact,p_unit:fixture.foreign.unitId});
+ const issued=await rpcOk(teacher,issue,exact);
+ assert.equal(issued.snapshotId,fixture.original.snapshotId);
+ assert.deepEqual(await rpcOk(teacher,issue,exact),issued);
+ const readUnit="shared_teaching_private_study_sealed_unit_read_self_api_v1";
+ const unitArgs={p_invitation_id:issued.invitationId,p_unit_id:fixture.original.unitId};
+ assert.equal((await rpcOk(learner,readUnit,unitArgs)).unit.text,fixture.original.body);
+ await rpcDenied(teacher,readUnit,unitArgs);
+ const answerArgs={p_invitation:issued.invitationId,p_unit:fixture.original.unitId,p_snapshot:issued.snapshotId,
+  p_unit_revision:fixture.original.revisionId,p_activity:fixture.original.activityId};
+ const readAnswer="shared_teaching_private_study_answer_read_self_api_v1";
+ const response="Fictional classroom observation";
+ const saved=await rpcOk(learner,"shared_teaching_private_study_answer_save_self_api_v1",
+  {...answerArgs,p_request:randomUUID(),p_expected_revision:0,p_text:response});
+ assert.equal((await rpcOk(learner,readAnswer,answerArgs)).text,response);
+ await rpcDenied(teacher,readAnswer,answerArgs);
+ const submitted=await rpcOk(learner,"shared_teaching_private_answer_submit_self_api_v1",
+  {p_answer_revision_id:saved.answerRevisionId,p_reviewer_person_id:teacher.personId,p_request_id:randomUUID()});
+ const review="shared_teaching_private_answer_review_event_self_api_v1";
+ const readSubmission="shared_teaching_private_answer_submission_read_self_api_v1";
+ const readReview={p_submission_id:submitted.submissionId,p_mode:"reviewer"};
+ assert.equal((await rpcOk(teacher,readSubmission,readReview)).text,null);
+ await rpcDenied(administrator,readSubmission,readReview);
+ const reviewArgs={p_submission_id:submitted.submissionId,p_request_id:randomUUID(),p_action:"accept_review",p_feedback:null};
+ await rpcOk(teacher,review,reviewArgs);
+ assert.equal((await rpcOk(teacher,readSubmission,readReview)).text,response);
+ const feedback="Distinguish observation from inference.";
+ await rpcOk(teacher,review,{...reviewArgs,p_request_id:randomUUID(),p_action:"feedback",p_feedback:feedback});
+ assert.equal((await rpcOk(learner,readSubmission,{...readReview,p_mode:"learner"})).feedback.text,feedback);
  // Ending authority must not erase the original acceptance evidence.
  const withdrawal=decide(learnerOffer,"withdraw");
  await denied(teacher,withdrawal);
@@ -58,6 +100,8 @@ export async function verifyInstitutionParticipation({rpc,fixture,offering,readE
  await ok(learner,withdrawal);
  assert.equal(await readScope(offering,teacherOffer.p_request,learnerOffer.p_request),null);
  await denied(learner,decide(learnerOffer,"accept"));
+ await rpcDenied(learner,readUnit,unitArgs);
+ await rpcDenied(teacher,readSubmission,readReview);
  const revocation=decide(teacherOffer,"revoke");
  await denied(teacher,revocation);
  await ok(administrator,revocation);
