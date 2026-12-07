@@ -180,6 +180,122 @@ def main():
  deny(None,contextual,bound(event_a),("42501","PGRST301"))
  check(sql("select count(*) from atlas.work_items")==str(base_work+6),"Six exact institutional originals, no failed-write leftovers")
  check(sql("select count(*) from atlas.task_entries")==str(int(task_count)+3),"No Personal copies")
- Path(args.output).write_text("PASS signed reciprocal atomic creation, rollback, race, privacy, self Ledger placement, and bound Ledger/Event original creation.\n")
+ # First beta ordinary Work: newly authored native original, not a seeded
+ # legacy_task, Event or physical Subject. Exact-Work consent is bounded;
+ # this does not prove kind/amount standing-agreement capacity enforcement.
+ my_work="connected_person_my_work_self_api_v1"
+ propose_scope="propose_native_ledger_exact_work_scope_owner_self_api_v1"
+ respond_scope="respond_native_ledger_standing_scope_self_api_v1"
+ assign_scope="assign_native_ledger_company_work_under_scope_owner_self_api_v1"
+ report="report_connected_person_company_work_self_api_v1"
+ my_args={"p_limit":100,"p_after_allocation_id":None}
+ def own_rows(token,work_id):
+  return [row for row in ok(token,my_work,my_args)["items"] if row.get("workItemId")==work_id]
+ def work_allocations(work_id):
+  return sql(f"select count(*) from atlas.work_allocations where work_item_id='{work_id}'::uuid")
+ def work_plans(work_id):
+  return sql(f"select count(*) from atlas.work_execution_plans where work_item_id='{work_id}'::uuid")
+ before_native=int(sql("select count(*) from atlas.work_items"))
+ native_args=bound(None,unassigned=True)
+ native_args["p_sentence"]="Synthetic ordinary document review"
+ native=ok(o,contextual,native_args)
+ work=str(uuid.UUID(native["workItemId"]))
+ check(native.get("reviewState")=="accepted_for_ledger" and
+       native.get("responsiblePersonId") is None and native.get("allocationId") is None and
+       native.get("planId") is None and native.get("executionDate") is None and
+       native.get("occurrenceId") is None and native.get("oneCanonicalWorkIdentity") is True,
+       "Native governor-authored original exists without assignment, Event or date")
+ check(native==ok(o,contextual,native_args),"Unassigned author retry retains original")
+ check(sql(f"select source_object_type from atlas.work_items where id='{work}'::uuid")
+       =="ledger_work_intake","Native original must not be rewritten as legacy Task")
+ check(work_allocations(work)=="0" and work_plans(work)=="0" and
+       not own_rows(w,work) and not own_rows(x,work),"Unassigned original confers no recipient responsibility")
+ check(ledger_item(work)["title"]==native_args["p_sentence"],"Governor reads authored original")
+ other_args=bound(None,unassigned=True)
+ other_args["p_sentence"]="Synthetic unrelated ordinary document"
+ other=str(uuid.UUID(ok(o,contextual,other_args)["workItemId"]))
+ check(work!=other and sql("select count(*) from atlas.work_items")==str(before_native+2),
+       "Two independently authored originals, not copies")
+ terms={"p_organization_id":org,"p_ledger_id":ledger,"p_worker_person_id":PEER,
+        "p_work_item_id":work,"p_terms":"Fictional Person accepts only this original document review.",
+        "p_valid_until":None}
+ scope=ok(o,propose_scope,terms)
+ sid=str(uuid.UUID(scope["scopeId"]))
+ check(scope.get("coverageMode")=="exact_work" and scope.get("coveredWorkItemId")==work and
+       scope.get("workerConsentRecorded") is False,"Proposal records no invented consent")
+ allocation_args={"p_work_item_id":work,"p_scope_id":sid,
+                  "p_reason":"Allocate existing ordinary original under signed exact scope."}
+ deny(o,assign_scope,allocation_args,("23514",))
+ check(work_allocations(work)=="0" and work_plans(work)=="0","Pending consent establishes no responsibility")
+ response=ok(w,respond_scope,{"p_scope_id":sid,"p_decision":"accept"})
+ check(response.get("state")=="active" and response.get("assignmentCreated") is False and
+       work_allocations(work)=="0","Signed acceptance alone does not allocate original")
+ deny(o,assign_scope,{**allocation_args,"p_work_item_id":other},("23514",))
+ check(work_allocations(other)=="0" and work_plans(other)=="0","Exact scope cannot allocate other native original")
+ deny(w,assign_scope,allocation_args)
+ assigned=ok(o,assign_scope,allocation_args)
+ aid=str(uuid.UUID(assigned["allocationId"]))
+ check(assigned.get("workItemId")==work and assigned.get("scopeId")==sid and
+       assigned.get("responsiblePersonId")==PEER and assigned.get("newWorkCreated") is False and
+       assigned.get("workerAcceptancePerTaskRequired") is False and
+       work_allocations(work)=="1" and work_plans(work)=="0",
+       "Allocate same native original without second acceptance or forced date")
+ # Existing command has no action-id: retry may explicitly reject the
+ # already-active allocation but may never create another one.
+ code,again=rpc(o,assign_scope,allocation_args)
+ check(isinstance(again,dict) and
+       ((code==200 and again.get("ok") is True and again.get("allocationId")==aid)
+        or (code==400 and again.get("code")=="23514")) and work_allocations(work)=="1",
+       "Allocation retry must preserve one exact responsibility")
+ rows=own_rows(w,work)
+ check(len(rows)==1 and rows[0].get("allocationId")==aid and
+       rows[0].get("scheduleState")=="unscheduled" and rows[0].get("planId") is None and
+       not own_rows(x,work),"Signed My Work exposes unscheduled original only to authorized Person")
+ plan_args={"p_work_item_id":work,"p_service_date":"2030-11-06",
+            "p_reason":"Fictional responsible Person independently selects a day."}
+ deny(x,"connected_person_place_work_self_api_v1",plan_args)
+ plan=ok(w,"connected_person_place_work_self_api_v1",plan_args)
+ check(plan.get("workItemId")==work and plan.get("executionDate")=="2030-11-06" and
+       bool(plan.get("planId")) and work_allocations(work)=="1","Person selects plan on same original")
+ day_packet=ok(w,"connected_person_company_work_day_self_api_v1",{"p_date":"2030-11-06"})
+ check(sum(row.get("workItemId")==work and row.get("allocationId")==aid and
+           row.get("planId")==plan["planId"] for row in day_packet["items"])==1,
+       "One original and one responsibility in signed Person day")
+ check(sql(f"select result_contract_key from atlas.work_items where id='{work}'::uuid")
+       =="ordinary_company_work_worker_attestation_v1","Native original retains ordinary Result contract")
+ # Fixed read-only synthetic carrier counts, optional held or retired
+ # relations counted only if installed.
+ relations=("atlas.work_items","atlas.task_entries","atlas.tasks",
+            "atlas.task_release_queue_items","atlas.planned_work_occurrences",
+            "atlas.work_execution_plans","atlas.company_work_initial_responsibility_offers",
+            "atlas.governed_prework_candidate_offers_v1")
+ def carrier_counts():
+  return {relation:sql(f"select count(*) from {relation}") for relation in relations
+          if sql(f"select to_regclass('{relation}') is not null") in ("t","true")}
+ before_result=carrier_counts()
+ result_args={"p_work_item_id":work,"p_result_kind":"completed",
+              "p_idempotency_key":"clone-native-ordinary-document-review-complete",
+              "p_payload":{"note":"Fictional ordinary document review performed."}}
+ deny(x,report,result_args)
+ actual=ok(w,report,result_args)
+ check(actual.get("workItemId")==work and actual.get("resultKind")=="completed" and
+       actual.get("workState")=="completed" and bool(actual.get("resultId")),
+       "Authorized worker completes newly authored native original")
+ replay=ok(w,report,result_args)
+ check(replay.get("resultId")==actual["resultId"],"Same Result identity on completion retry")
+ item=ledger_item(work)
+ check(item.get("workState")=="completed" and
+       item.get("latestAcceptedResult",{}).get("resultId")==actual["resultId"] and
+       item.get("latestAcceptedResult",{}).get("decision")=="accepted",
+       "Governor reads same accepted Result on original")
+ check(carrier_counts()==before_result and
+       sql("select count(*) from atlas.work_items")==str(before_native+2) and
+       sql("select count(*) from atlas.task_entries")==str(int(task_count)+3),
+       "Result creates no new counted Work, Task, offer, occurrence or plan carrier")
+ check(work_allocations(other)=="0" and work_plans(other)=="0" and
+       sql(f"select work_state from atlas.work_items where id='{other}'::uuid")=="open",
+       "Unrelated original remains open and unassigned")
+ print("PASS newly authored native ordinary original: exact consent, allocation, plan and same Result")
+ Path(args.output).write_text("PASS signed reciprocal atomic creation, rollback, race, privacy, self Ledger placement, and bound Ledger/Event original creation, and newly authored native ordinary Work exact consent/allocation/Result.\n")
  print("PASS compact composer signed proof")
 if __name__=="__main__": main()
