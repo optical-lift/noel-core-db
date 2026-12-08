@@ -20,7 +20,7 @@ BEGIN
       OR md5(pg_get_functiondef(f.oid)) IS DISTINCT FROM r.definition_hash
       OR f.proowner::regrole::text IS DISTINCT FROM 'postgres'
       OR f.proacl::text IS DISTINCT FROM
-        CASE WHEN r.authenticated_exec THEN '{postgres=X/postgres,authenticated=X/postgres}' ELSE '{postgres=X/postgres}' END
+        (CASE WHEN r.authenticated_exec THEN '{postgres=X/postgres,authenticated=X/postgres}' ELSE '{postgres=X/postgres}' END)
       OR NOT f.prosecdef OR f.proconfig IS DISTINCT FROM ARRAY['search_path=""']::text[]
     THEN RAISE EXCEPTION 'STOP native placement source/owner/ACL drift: %',r.signature; END IF;
   END LOOP;
