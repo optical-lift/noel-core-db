@@ -1,0 +1,40 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {fileURLToPath} from "node:url";
+const dir=new URL(".",import.meta.url);
+const fixture=JSON.parse(readFileSync(new URL("./fixture.json",dir),"utf8"));
+const sql=readFileSync(new URL("./candidate.sql",dir),"utf8");
+test("fictional five-week Offering has 15 scheduled Class sessions",()=>{
+ assert.equal(fixture.fixtureOnly,true);
+ assert.equal(fixture.sessions.length,15);
+ assert.deepEqual(fixture.sessions.map(x=>x.sessionNumber),Array.from({length:15},(_,i)=>i+1));
+ assert.equal(fixture.sessions.filter(x=>x.deliveryKind==="recorded_lecture").length,12);
+ assert.equal(fixture.sessions.filter(x=>x.deliveryKind==="live_qa").length,3);
+ assert.deepEqual(fixture.sessions.filter(x=>x.deliveryKind==="live_qa").map(x=>x.sessionNumber),[6,12,15]);
+ assert.equal(new Set(fixture.sessions.map(x=>x.occurrenceId)).size,15);
+ assert.equal(new Set(fixture.sessions.map(x=>x.unitId)).size,15);
+ for(const s of fixture.sessions){
+  assert.equal(Date.parse(s.endsAt)-Date.parse(s.startsAt),90*60*1000);
+  assert.match(s.startsAt,/T18:00:00-06:00$/);
+ }
+ assert.equal(fixture.sessions[0].startsAt,"2027-01-11T18:00:00-06:00");
+ assert.equal(fixture.sessions[14].startsAt,"2027-02-12T18:00:00-06:00");
+});
+test("schedule reuses signed recurrence, calendar, Offering and sealed-Class contracts",()=>{
+ for(const name of [
+  "atlas.require_ledger_schedule_responsibility_v1",
+  "atlas.require_current_titus_delivery_right_v1",
+  "ledger.occurrence_calendar_bindings",
+  "atlas.teaching_course_version_curriculum_snapshots",
+  "atlas.require_titus_offering_participation_v1",
+  "atlas.teaching_course_private_study_unit_decisions",
+  "shared_teaching_private_study_sealed_unit_read_self_api_v1"
+ ])assert.ok(sql.includes(name),name);
+ assert.ok(sql.includes("classTextReturned',false"));
+ assert.ok(sql.includes("FROM ledger.occurrence_calendar_bindings"));
+ assert.ok(sql.includes("d.decision='allow'"));
+ assert.ok(!sql.includes("CREATE TABLE atlas.people"));
+ assert.ok(!sql.includes("CREATE TABLE atlas.teaching_courses"));
+ assert.ok(!sql.includes("CREATE TABLE local_intel.occurrences"));
+});
