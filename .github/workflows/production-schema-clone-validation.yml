@@ -315,6 +315,18 @@ jobs:
                   handle.write('candidate_sha='+expected['candidate_sha']+'\n')
               raise SystemExit(0)
 
+          # Exact held native ordinary Work relevance bridge; clone only.
+          if title == 'Production schema validation request: Atlas held ordinary native Work':
+              expected = {'diagnostic_scope':'atlas_ordinary_native_work_relevance_clone_only_v1',
+                          'release_lane':'atlas','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'fbd834560eada546f3566fe8f6d4b0bc529189db'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held ordinary native Work validation authorization required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-ordinary-native-work\nrelease_lane=atlas\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
           # Exact held compact composer; no release identity.
           if title == 'Production schema validation request: Atlas held compact composer':
               expected = {'diagnostic_scope':'atlas_compact_composer_creation_clone_only_v1',
@@ -1414,6 +1426,44 @@ jobs:
             {
               echo "path=$candidate_migration"
               echo "actual_version=$version"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Separate immutable clone-only patch. Never replay the released composer.
+          if [[ "$RELEASE_LANE" == "atlas" && "$MIGRATION_VERSION" == "held-ordinary-native-work" ]]; then
+            test "$(git -C candidate rev-parse HEAD)" = fbd834560eada546f3566fe8f6d4b0bc529189db
+            src="candidate/candidates/atlas/atlas_personal_connected_task_creation_v1/ordinary_native_work_relevance_held.sql"
+            fixture="candidate/candidates/atlas/native_intake_responsibility_v1/clone_fixture.sql"
+            post="candidate/candidates/atlas/atlas_personal_connected_task_creation_v1/postconditions.sql"
+            proof="candidate/candidates/atlas/atlas_personal_connected_task_creation_v1/validate_signed_ordinary_native_work.py"
+            test "$(git hash-object "$src")" = 4ab43d09987484a64b3fd88026452972dbc2f5a5
+            test "$(git hash-object "$fixture")" = c5d72cc137dbf5c85ca6bdda1f4cf98d057de501
+            test "$(git hash-object "$post")" = 6d924c434f8720fa061a8d0afa4493f028f64318
+            test "$(git hash-object "$proof")" = 4380164e6bcec3da93b8c77c085004cbda11f0fd
+            test "$(git hash-object scripts/validate-atlas-c1-signed-http.py)" = 1b82e698705e473280f1fc55b0e762bce243effb
+            test "$(git hash-object scripts/validate-atlas-work-prerequisite-signed-http.py)" = eb3bbfb45848a7fca90cc503e153f1451d8d7471
+            test "$(git hash-object candidate/candidates/atlas/atlas_personal_connected_task_creation_v1/validate_signed_composer.py)" = 0190b3f3ef8e2761ee59a0800f4447e0afe9b9ce
+            scratch="$(mktemp -d "$RUNNER_TEMP/held-ordinary-native-work.XXXXXX")"
+            (cd "$scratch"; supabase init --force; supabase migration new atlas_ordinary_native_work_relevance_clone_only_v1)
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_atlas_ordinary_native_work_relevance_clone_only_v1.sql')
+            test "${#scratch_files[@]}" -eq 1
+            candidate_migration="${scratch_files[0]}"
+            version="$(basename "$candidate_migration" | cut -d_ -f1)"
+            [[ "$version" =~ ^[0-9]{14}$ ]]
+            cp "$src" "$candidate_migration"
+            cmp "$src" "$candidate_migration"
+            bash scripts/check-migration-release-lane.sh "$version" atlas "$candidate_migration"
+            held_proof="candidates/atlas/atlas_personal_connected_task_creation_v1/validate_signed_ordinary_native_work.py"
+            mkdir -p "$(dirname "$held_proof")"
+            cp "$proof" "$held_proof"
+            cmp "$proof" "$held_proof"
+            sha256sum "$candidate_migration" "$fixture" "$post" "$held_proof"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$version"
+              echo "fixture_path=$fixture"
+              echo "validation_path=$post"
             } >> "$GITHUB_OUTPUT"
             exit 0
           fi
