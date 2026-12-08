@@ -1,0 +1,233 @@
+-- Fictional source-only input check; rollback every fixture mutation.
+BEGIN;
+ALTER TABLE transcript_core.productions ADD COLUMN IF NOT EXISTS title text;
+ALTER TABLE transcript_core.manuscript_documents ADD COLUMN IF NOT EXISTS title text;
+ALTER TABLE transcript_core.manuscript_revisions ADD COLUMN IF NOT EXISTS source_format text;
+CREATE TABLE IF NOT EXISTS transcript_core.narration_units(
+ id uuid PRIMARY KEY,manuscript_revision_id uuid NOT NULL REFERENCES transcript_core.manuscript_revisions(id),
+ sequence integer NOT NULL,unit_kind text NOT NULL,text text NOT NULL,
+ UNIQUE(manuscript_revision_id,sequence));
+INSERT INTO transcript_core.assets(id,workspace_id,provenance_class,storage_bucket,storage_path,content_hash,mime_type,byte_size)
+ VALUES('32000000-0000-4000-8000-000000000022','32000000-0000-4000-8000-000000000001','manuscript_source','transcript-core-script-sources',
+ '32000000-0000-4000-8000-000000000001/manuscript/'||repeat('9',64)||'.txt',repeat('9',64),'text/plain',5);
+INSERT INTO transcript_core.manuscript_documents(id,workspace_id,title) VALUES('32000000-0000-4000-8000-000000000023','32000000-0000-4000-8000-000000000001','Fictional Book');
+INSERT INTO transcript_core.manuscript_revisions(id,manuscript_document_id,source_asset_id,content_hash,source_format)
+ VALUES('32000000-0000-4000-8000-000000000024','32000000-0000-4000-8000-000000000023','32000000-0000-4000-8000-000000000022','2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824','txt');
+INSERT INTO transcript_core.narration_units(id,manuscript_revision_id,sequence,unit_kind,text)
+ VALUES('32000000-0000-4000-8000-000000000029','32000000-0000-4000-8000-000000000024',1,'paragraph_group','hello');
+INSERT INTO transcript_core.productions(id,workspace_id,title,production_kind) VALUES('32000000-0000-4000-8000-000000000025','32000000-0000-4000-8000-000000000001','Fictional Book','audiobook');
+INSERT INTO transcript_core.production_sources(production_id,manuscript_revision_id) VALUES('32000000-0000-4000-8000-000000000025','32000000-0000-4000-8000-000000000024');
+SELECT set_config('test.listening_uid','00000000-0000-0000-0000-000000001101',true);
+SELECT set_config('test.listening_claims',jsonb_build_object('role','authenticated','is_anonymous',false,
+ 'sub','00000000-0000-0000-0000-000000001101','session_id','00000000-0000-0000-0000-000000002101',
+ 'exp',floor(extract(epoch FROM clock_timestamp()+interval '1 hour'))::bigint)::text,true);
+
+CREATE FUNCTION pg_temp.intent_deny(stmt text,expected text,msg text DEFAULT NULL) RETURNS void LANGUAGE plpgsql AS $deny$
+BEGIN
+ BEGIN
+  EXECUTE stmt;
+  RAISE EXCEPTION 'UNEXPECTED_INTENT_ACCEPTANCE';
+ EXCEPTION WHEN OTHERS THEN
+  IF SQLSTATE<>expected OR (msg IS NOT NULL AND SQLERRM<>msg) THEN RAISE; END IF;
+ END;
+END $deny$;
+
+DO $setup$
+DECLARE d jsonb:='{"schema":"transcript_core_outbound_render_input_v1","workspaceId":"32000000-0000-4000-8000-000000000001","productionId":"32000000-0000-4000-8000-000000000025","documentId":"32000000-0000-4000-8000-000000000023","manuscriptRevisionId":"32000000-0000-4000-8000-000000000024","sourceAssetId":"32000000-0000-4000-8000-000000000022","profileId":"32000000-0000-4000-8000-000000000026","profileRuleVersion":"native_private_mp3_v1","publication_approved":false,"input":{"schema":"local_outbound_render_input_v1","title":"Fictional Book","local":{"sourceId":"32000000-0000-4000-8000-000000000027","sourceRevision":"intake-v1","originalFormat":"txt","originalSha256":"9999999999999999999999999999999999999999999999999999999999999999","originalByteSize":5,"extractedSha256":"2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824","extractedByteSize":5,"intakeReceiptSha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","planSha256":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd","groupingSha256":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","preparationMode":"research-listening-v1","narratorId":"32000000-0000-4000-8000-000000000028","narratorRevision":1,"narratorProfileSha256":"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff","modelSnapshot":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"delivery":{"schema":"transcript_core_private_mp3_delivery_profile_v1","artifactRole":"listening_mp3","mimeType":"audio/mpeg","codec":"libmp3lame","bitrate":"128k","channels":1,"sampleRate":48000,"publication_approved":false},"publication_approved":false}}'::jsonb;
+ w uuid:='32000000-0000-4000-8000-000000000001';
+ f uuid; r jsonb; actor text;
+BEGIN
+ f:=(public.transcript_core_private_mp3_profile_self_api_v1(w,false)->>'profileId')::uuid;
+ d:=jsonb_set(d,'{profileId}',to_jsonb(f::text));
+ r:=transcript_core.persist_outbound_render_intent_v1(w,(d->>'productionId')::uuid,
+ (d->>'manuscriptRevisionId')::uuid,(d->>'sourceAssetId')::uuid,f,d);
+ PERFORM set_config('test.render_intent_id',r->>'jobId',true);
+ PERFORM set_config('test.render_intent_hash',r->>'inputSha256',true);
+ PERFORM set_config('test.render_descriptor',d::text,true);
+ FOREACH actor IN ARRAY ARRAY['anon','authenticated','service_role','transcript_core_private_callback_runtime_v1',
+ 'transcript_core_private_callback_executor_v1','transcript_core_moonwell_job_runtime_v1','transcript_core_outbound_job_writer_v1'] LOOP
+  IF has_table_privilege(actor,'transcript_core.outbound_render_dispatch_admissions_v1','SELECT')
+   OR has_table_privilege(actor,'transcript_core.outbound_render_dispatch_admissions_v1','INSERT')
+   OR has_table_privilege(actor,'transcript_core.outbound_render_dispatch_admissions_v1','UPDATE')
+   OR has_table_privilege(actor,'transcript_core.outbound_render_dispatch_admissions_v1','DELETE')
+   OR (actor<>'transcript_core_outbound_job_writer_v1' AND (
+    has_function_privilege(actor,'transcript_core_worker_v1.claim_render_next_v1(uuid)','EXECUTE')
+    OR has_function_privilege(actor,'transcript_core_worker_v1.heartbeat_render_v1(uuid,uuid,integer,uuid,text)','EXECUTE')))
+   THEN RAISE EXCEPTION 'UNEXPECTED_RENDER_DISPATCH_ACCESS: %',actor; END IF;
+ END LOOP;
+END $setup$;
+-- Test-only grants roll back with all fictional evidence. No issuer exists.
+GRANT EXECUTE ON FUNCTION transcript_core_worker_v1.claim_render_next_v1(uuid),
+ transcript_core_worker_v1.heartbeat_render_v1(uuid,uuid,integer,uuid,text)
+ TO transcript_core_moonwell_job_runtime_v1;
+SET LOCAL SESSION AUTHORIZATION transcript_core_moonwell_job_runtime_v1;
+DO $empty$
+BEGIN
+ IF transcript_core_worker_v1.claim_render_next_v1('32000000-0000-4000-8000-000000000001') IS NOT NULL
+ THEN RAISE EXCEPTION 'UNADMITTED_RENDER_CLAIM'; END IF;
+END $empty$;
+RESET SESSION AUTHORIZATION;
+SET LOCAL ROLE transcript_core_outbound_job_writer_v1;
+SELECT pg_temp.intent_deny(format('SELECT transcript_core.apply_outbound_job_lease_v1(%L,%L,%L,0,NULL)',
+ current_setting('test.render_intent_id'),'claim','31000000-0000-4000-8000-000000000009'),'42501','OUTBOUND_RENDER_DISPATCH_NOT_ADMITTED');
+RESET ROLE;
+SAVEPOINT wrong_admission;
+INSERT INTO transcript_core.outbound_render_dispatch_admissions_v1 VALUES(
+ current_setting('test.render_intent_id')::uuid,repeat('0',64),repeat('f',64),repeat('1',64),
+ clock_timestamp()+interval '1 hour',NULL);
+SET LOCAL SESSION AUTHORIZATION transcript_core_moonwell_job_runtime_v1;
+DO $wrong$
+BEGIN
+ IF transcript_core_worker_v1.claim_render_next_v1('32000000-0000-4000-8000-000000000001') IS NOT NULL
+ THEN RAISE EXCEPTION 'WRONG_INPUT_ADMISSION_ACCEPTED'; END IF;
+END $wrong$;
+RESET SESSION AUTHORIZATION;
+ROLLBACK TO SAVEPOINT wrong_admission;
+SAVEPOINT expired_admission;
+INSERT INTO transcript_core.outbound_render_dispatch_admissions_v1 VALUES(
+ current_setting('test.render_intent_id')::uuid,current_setting('test.render_intent_hash'),repeat('f',64),repeat('1',64),
+ clock_timestamp()+interval '60 seconds',NULL);
+SET LOCAL SESSION AUTHORIZATION transcript_core_moonwell_job_runtime_v1;
+DO $expired$
+BEGIN
+ IF transcript_core_worker_v1.claim_render_next_v1('32000000-0000-4000-8000-000000000001') IS NOT NULL
+ THEN RAISE EXCEPTION 'SHORT_ADMISSION_ACCEPTED'; END IF;
+END $expired$;
+RESET SESSION AUTHORIZATION;
+ROLLBACK TO SAVEPOINT expired_admission;
+-- Fictional positive admission; no real voice or source authorization implied.
+INSERT INTO transcript_core.outbound_render_dispatch_admissions_v1 VALUES(
+ current_setting('test.render_intent_id')::uuid,current_setting('test.render_intent_hash'),repeat('f',64),repeat('1',64),
+ clock_timestamp()+interval '1 hour',NULL);
+SET LOCAL SESSION AUTHORIZATION transcript_core_moonwell_job_runtime_v1;
+DO $claim$
+DECLARE c jsonb; h jsonb; w uuid:='32000000-0000-4000-8000-000000000001';
+BEGIN
+ IF transcript_core_worker_v1.claim_next_v1(w) IS NOT NULL THEN RAISE EXCEPTION 'LEGACY_CLAIM_CROSSOVER'; END IF;
+ c:=transcript_core_worker_v1.claim_render_next_v1(w);
+ IF c IS NULL OR c->>'jobId' IS DISTINCT FROM current_setting('test.render_intent_id')
+ OR c->>'inputSha256' IS DISTINCT FROM current_setting('test.render_intent_hash')
+ OR c->'inputDescriptor' IS DISTINCT FROM current_setting('test.render_descriptor')::jsonb
+ OR c->>'contractVersion' IS DISTINCT FROM 'transcript_core_outbound_render_claim_v1'
+ OR c->'dispatch_approved' IS DISTINCT FROM 'true'::jsonb OR c->'publication_approved' IS DISTINCT FROM 'false'::jsonb
+ OR c->>'status' IS DISTINCT FROM 'processing' OR c->'attempt' IS DISTINCT FROM '1'::jsonb
+ OR c->'retryAt' IS DISTINCT FROM 'null'::jsonb OR c->'reason' IS DISTINCT FROM 'null'::jsonb
+ OR c->>'leaseId' IS NULL OR c->>'leaseExpiresAt' IS NULL OR c ? 'exportId'
+ OR (SELECT count(*) FROM jsonb_object_keys(c))<>17
+ THEN RAISE EXCEPTION 'RENDER_CLAIM_CONTRACT_MISMATCH'; END IF;
+ IF transcript_core_worker_v1.claim_render_next_v1(w) IS NOT NULL THEN RAISE EXCEPTION 'DUPLICATE_RENDER_CLAIM'; END IF;
+ h:=transcript_core_worker_v1.heartbeat_render_v1(w,(c->>'jobId')::uuid,1,(c->>'leaseId')::uuid,c->>'inputSha256');
+ IF h - 'leaseExpiresAt' - 'contractVersion' IS DISTINCT FROM c - 'leaseExpiresAt' - 'contractVersion' - 'inputDescriptor'
+ OR h->>'contractVersion' IS DISTINCT FROM 'transcript_core_outbound_render_lease_v1'
+ THEN RAISE EXCEPTION 'RENDER_HEARTBEAT_CONTRACT_MISMATCH'; END IF;
+ PERFORM set_config('test.render_lease',c->>'leaseId',true);
+END $claim$;
+SELECT pg_temp.intent_deny(format('SELECT transcript_core_worker_v1.heartbeat_v1(%L,%L,1,%L)',
+ '32000000-0000-4000-8000-000000000001',current_setting('test.render_intent_id'),current_setting('test.render_lease')),
+ '42501','OUTBOUND_JOB_UNAVAILABLE');
+SELECT pg_temp.intent_deny(format('SELECT transcript_core_worker_v1.report_failure_v1(%L,%L,1,%L,true)',
+ '32000000-0000-4000-8000-000000000001',current_setting('test.render_intent_id'),current_setting('test.render_lease')),
+ '42501','OUTBOUND_JOB_UNAVAILABLE');
+SELECT pg_temp.intent_deny(format('SELECT transcript_core_worker_v1.heartbeat_render_v1(%L,%L,1,%L,%L)',
+ '32000000-0000-4000-8000-000000000001',current_setting('test.render_intent_id'),current_setting('test.render_lease'),repeat('0',64)),
+ '42501','OUTBOUND_JOB_UNAVAILABLE');
+RESET SESSION AUTHORIZATION;
+
+-- Fictional Storage metadata only, not actual stored media.
+INSERT INTO storage.buckets(id,public) VALUES('transcript-core-script-sources',false),('transcript-core-generated-renders',false)
+ ON CONFLICT(id) DO NOTHING;
+INSERT INTO storage.objects(id,bucket_id,name,version,metadata) VALUES
+ ('32000000-0000-4000-8000-000000000031','transcript-core-script-sources',
+ '32000000-0000-4000-8000-000000000001/manuscript/'||repeat('9',64)||'.txt','original-v1','{"size":5,"mimetype":"text/plain"}'),
+ ('32000000-0000-4000-8000-000000000032','transcript-core-generated-renders',
+ '32000000-0000-4000-8000-000000000001/32000000-0000-4000-8000-000000000025/listening/'||repeat('a',64)||'.wav','master-v1','{"size":100,"mimetype":"audio/wav"}'),
+ ('32000000-0000-4000-8000-000000000033','transcript-core-generated-renders',
+ '32000000-0000-4000-8000-000000000001/32000000-0000-4000-8000-000000000025/listening/'||repeat('b',64)||'.mp3','mp3-v1','{"size":50,"mimetype":"audio/mpeg"}');
+CREATE FUNCTION pg_temp.render_evidence() RETURNS jsonb LANGUAGE sql AS $ev$
+ SELECT jsonb_build_object('original_object_id','32000000-0000-4000-8000-000000000031','original_object_version','original-v1',
+ 'original_sha256',repeat('9',64),'original_byte_size',5,
+ 'extracted_sha256',current_setting('test.render_descriptor')::jsonb#>>'{input,local,extractedSha256}',
+ 'intake_receipt_sha256',repeat('c',64),'master_object_id','32000000-0000-4000-8000-000000000032',
+ 'master_object_version','master-v1','master_sha256',repeat('a',64),'master_byte_size',100,
+ 'mp3_object_id','32000000-0000-4000-8000-000000000033','mp3_object_version','mp3-v1','mp3_sha256',repeat('b',64),
+ 'mp3_byte_size',50,'export_receipt_sha256',repeat('2',64),'export_id',repeat('3',64),'publication_approved',false)
+$ev$;
+CREATE FUNCTION pg_temp.render_proposal() RETURNS jsonb LANGUAGE sql AS $proposal$
+ SELECT jsonb_build_object('contractVersion','transcript_core_outbound_output_proposal_v1',
+ 'jobId',current_setting('test.render_intent_id'),'inputSha256',current_setting('test.render_intent_hash'),
+ 'workspaceId',d->>'workspaceId','productionId',d->>'productionId','manuscriptRevisionId',d->>'manuscriptRevisionId',
+ 'sourceAssetId',d->>'sourceAssetId','profileId',d->>'profileId','exportId',repeat('3',64),
+ 'exportReceiptSha256',repeat('2',64),'masterSha256',repeat('a',64),'artifactSha256',repeat('b',64),
+ 'planSha256',d#>>'{input,local,planSha256}','groupingSha256',d#>>'{input,local,groupingSha256}',
+ 'timelineSha256',repeat('4',64),'artifactByteSize',50,'dispatch_approved',false,'publication_approved',false)
+ FROM (SELECT current_setting('test.render_descriptor')::jsonb d) x
+$proposal$;
+CREATE FUNCTION pg_temp.render_complete(p_lease uuid,p_patch jsonb DEFAULT '{}',p_ev jsonb DEFAULT '{}',p_attempt integer DEFAULT 1)
+ RETURNS jsonb LANGUAGE sql AS $finish$
+ SELECT transcript_core.complete_verified_listening_with_output_internal_v1(
+ (d->>'productionId')::uuid,(d->>'manuscriptRevisionId')::uuid,1,(d->>'profileId')::uuid,
+ 'native_private_mp3_v1',d#>'{input,delivery}',
+ jsonb_build_object('grouping_sha256',d#>>'{input,local,groupingSha256}','audio_sha256',repeat('a',64),'release_approved',false),
+ pg_temp.render_evidence()||p_ev,current_setting('test.render_intent_id')::uuid,p_attempt,p_lease,
+ pg_temp.render_proposal()||p_patch)
+ FROM (SELECT current_setting('test.render_descriptor')::jsonb d) x
+$finish$;
+SELECT pg_temp.intent_deny('SELECT pg_temp.render_complete(gen_random_uuid())','22023','OUTBOUND_LEASE_DENIED');
+SELECT pg_temp.intent_deny('SELECT pg_temp.render_complete(current_setting(''test.render_lease'')::uuid,p_attempt=>2)','22023','OUTBOUND_LEASE_DENIED');
+SELECT pg_temp.intent_deny('SELECT pg_temp.render_complete(current_setting(''test.render_lease'')::uuid,''{"publication_approved":true}'')','22023','EXACT_RENDER_OUTPUT_REQUIRED');
+SELECT pg_temp.intent_deny('SELECT pg_temp.render_complete(current_setting(''test.render_lease'')::uuid,jsonb_build_object(''inputSha256'',repeat(''0'',64)))','42501','OUTBOUND_RENDER_OUTPUT_MISMATCH');
+SELECT pg_temp.intent_deny('SELECT pg_temp.render_complete(current_setting(''test.render_lease'')::uuid,jsonb_build_object(''planSha256'',repeat(''0'',64)))','42501','OUTBOUND_RENDER_OUTPUT_MISMATCH');
+SELECT pg_temp.intent_deny('SELECT pg_temp.render_complete(current_setting(''test.render_lease'')::uuid,jsonb_build_object(''exportId'',repeat(''0'',64)))','42501','OUTBOUND_RENDER_OUTPUT_MISMATCH');
+SELECT pg_temp.intent_deny('SELECT pg_temp.render_complete(current_setting(''test.render_lease'')::uuid,p_ev=>''{"mp3_object_version":"stale"}'')','23514');
+SAVEPOINT revoked;
+UPDATE transcript_core.outbound_render_dispatch_admissions_v1 SET revoked_at=clock_timestamp()
+ WHERE job_id=current_setting('test.render_intent_id')::uuid;
+SELECT pg_temp.intent_deny('SELECT pg_temp.render_complete(current_setting(''test.render_lease'')::uuid)','42501','OUTBOUND_RENDER_DISPATCH_NOT_ADMITTED');
+ROLLBACK TO SAVEPOINT revoked;
+SELECT set_config('test.before_render_assets',(SELECT count(*)::text FROM transcript_core.assets WHERE workspace_id='32000000-0000-4000-8000-000000000001'),true);
+CREATE FUNCTION pg_temp.reject_render_ready() RETURNS trigger LANGUAGE plpgsql AS $fail$
+BEGIN
+ IF NEW.status='ready' AND NEW.outbound_render_input_descriptor IS NOT NULL
+ THEN RAISE EXCEPTION 'FIXTURE_RENDER_READY_REJECTED'; END IF;
+ RETURN NEW;
+END $fail$;
+CREATE TRIGGER zz_fixture_render_ready BEFORE UPDATE ON transcript_core.processing_jobs
+ FOR EACH ROW EXECUTE FUNCTION pg_temp.reject_render_ready();
+SELECT pg_temp.intent_deny('SELECT pg_temp.render_complete(current_setting(''test.render_lease'')::uuid)','P0001','FIXTURE_RENDER_READY_REJECTED');
+DO $rollback$
+BEGIN
+ IF EXISTS(SELECT 1 FROM transcript_core.production_masters WHERE production_id='32000000-0000-4000-8000-000000000025')
+ OR (SELECT count(*) FROM transcript_core.assets WHERE workspace_id='32000000-0000-4000-8000-000000000001')<>current_setting('test.before_render_assets')::bigint
+ OR NOT EXISTS(SELECT 1 FROM transcript_core.processing_jobs WHERE id=current_setting('test.render_intent_id')::uuid
+ AND status='processing' AND outbound_render_output_proposal IS NULL AND outbound_render_output_sha256 IS NULL
+ AND outbound_completion_receipt IS NULL AND outbound_lease_id=current_setting('test.render_lease')::uuid)
+ THEN RAISE EXCEPTION 'RENDER_NATIVE_WRITES_SURVIVED_FAILED_JOB_UPDATE'; END IF;
+END $rollback$;
+DROP TRIGGER zz_fixture_render_ready ON transcript_core.processing_jobs;
+DO $success$
+DECLARE r jsonb; j transcript_core.processing_jobs%ROWTYPE; actor text;
+BEGIN
+ r:=pg_temp.render_complete(current_setting('test.render_lease')::uuid);
+ SELECT * INTO STRICT j FROM transcript_core.processing_jobs WHERE id=current_setting('test.render_intent_id')::uuid;
+ IF j.status<>'ready' OR j.outbound_input_sha256 IS NOT NULL
+ OR j.outbound_render_input_sha256 IS DISTINCT FROM current_setting('test.render_intent_hash')
+ OR j.outbound_render_input_descriptor IS DISTINCT FROM current_setting('test.render_descriptor')::jsonb
+ OR j.outbound_render_output_proposal IS DISTINCT FROM pg_temp.render_proposal()
+ OR j.outbound_render_output_sha256 IS DISTINCT FROM encode(sha256(convert_to(transcript_core.canonical_outbound_input_ascii_v1(pg_temp.render_proposal()),'UTF8')),'hex')
+ OR j.outbound_completion_receipt IS DISTINCT FROM r OR j.outbound_lease_id IS NOT NULL
+ OR j.outbound_completed_lease_sha256 IS DISTINCT FROM encode(sha256(convert_to(current_setting('test.render_lease'),'UTF8')),'hex')
+ OR r->'publication_approved' IS DISTINCT FROM 'false'::jsonb
+ OR (SELECT count(*) FROM transcript_core.production_masters WHERE production_id=j.outbound_production_id)<>1
+ OR (SELECT count(*) FROM transcript_core.delivery_packages dp JOIN transcript_core.production_masters pm
+ ON pm.id=dp.production_master_id WHERE pm.production_id=j.outbound_production_id)<>1
+ THEN RAISE EXCEPTION 'RENDER_ATOMIC_COMPLETION_MISMATCH'; END IF;
+ FOREACH actor IN ARRAY ARRAY['anon','authenticated','service_role','transcript_core_private_callback_runtime_v1',
+ 'transcript_core_private_callback_executor_v1','transcript_core_moonwell_job_runtime_v1','transcript_core_outbound_job_writer_v1'] LOOP
+  IF has_function_privilege(actor,'transcript_core.complete_verified_listening_with_output_internal_v1(uuid,uuid,integer,uuid,text,jsonb,jsonb,jsonb,uuid,integer,uuid,jsonb)','EXECUTE')
+  OR (actor<>'transcript_core_outbound_job_writer_v1' AND has_function_privilege(actor,
+ 'transcript_core.fence_render_output_v1(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,integer,uuid,jsonb,jsonb,jsonb,jsonb)','EXECUTE'))
+ THEN RAISE EXCEPTION 'UNEXPECTED_RENDER_COMPLETION_ACCESS: %',actor; END IF;
+ END LOOP;
+END $success$;
+ROLLBACK;
+SELECT 'OUTBOUND_RENDER_ATOMIC_COMPLETION_PASS: exact input/output, stale/mismatch/revocation denial, rollback after native writes, ready receipt, ACLs' AS result;
