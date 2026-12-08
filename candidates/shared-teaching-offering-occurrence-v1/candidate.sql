@@ -101,7 +101,6 @@ BEGIN
  WHERE (ledger_id=p_ledger_id AND request_id=p_request_id)
     OR (offering_id=p_offering_id AND session_number=p_session_number)
     OR (offering_id=p_offering_id AND occurrence_id=p_occurrence_id)
-    OR (offering_id=p_offering_id AND unit_id=p_unit_id)
  ORDER BY established_at LIMIT 1;
  IF (prior.ledger_id,prior.offering_id,prior.course_id,prior.course_version_id,
      prior.snapshot_id,prior.unit_id,prior.unit_revision_id,prior.occurrence_id,
@@ -166,7 +165,11 @@ BEGIN
  RETURN jsonb_build_object(
   'contractVersion','shared_teaching_scheduled_class_discovery_v1',
   'offeringId',p_offering_id,'sessions',sessions,
-  'classTextReturned',false,'recordingSource','exact issued sealed Class'
+  'classTextReturned',false,
+  'classAuthority','exact issued sealed Class',
+  'mediaDeliveryState','unavailable',
+  'recordingCarrier',NULL,
+  'liveDeliveryCarrier',NULL
  );
 END
 $read$;
