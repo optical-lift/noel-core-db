@@ -59,7 +59,22 @@ BEGIN
     (subject_identity_id,related_identity_id,relationship_kind,
      evidence_basis,evidence_reference)
   VALUES (v_identity,v_other_identity,'biological_mother',
-          'source_document','synthetic://unverified-test-document');
+          'original_record','synthetic://unverified-test-document');
+
+  -- Evidence cannot be attached to an unadmitted identity.
+  v_rejected := false;
+  BEGIN
+    INSERT INTO draft.condition_first_living_evidence_v1
+      (study_id,living_identity_id,observation_id,evidence_kind,source_locator)
+    VALUES (v_live_study,v_other_identity,v_observation,'measurement',
+            'synthetic://wrong-identity');
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_message = MESSAGE_TEXT;
+    v_rejected := v_message LIKE 'Evidence requires an admitted nonhuman subject/study%';
+  END;
+  IF NOT v_rejected THEN
+    RAISE EXCEPTION 'Unadmitted evidence identity denial failed';
+  END IF;
 
   -- Rewriting a permanent identity must fail.
   v_rejected := false;
