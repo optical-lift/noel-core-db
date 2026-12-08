@@ -13,7 +13,11 @@ test("fictional five-week Offering has 15 scheduled Class sessions",()=>{
  assert.equal(fixture.sessions.filter(x=>x.deliveryKind==="live_qa").length,3);
  assert.deepEqual(fixture.sessions.filter(x=>x.deliveryKind==="live_qa").map(x=>x.sessionNumber),[6,12,15]);
  assert.equal(new Set(fixture.sessions.map(x=>x.occurrenceId)).size,15);
- assert.equal(new Set(fixture.sessions.map(x=>x.unitId)).size,15);
+ const lectureUnits=new Set(fixture.sessions.filter(x=>x.deliveryKind==="recorded_lecture").map(x=>x.unitId));
+ assert.equal(lectureUnits.size,12);
+ assert.equal(new Set(fixture.sessions.map(x=>x.unitId)).size,12);
+ for(const qa of fixture.sessions.filter(x=>x.deliveryKind==="live_qa"))
+  assert(lectureUnits.has(qa.unitId),"Q&A revisits an exact previously issued Class");
  for(const s of fixture.sessions){
   assert.equal(Date.parse(s.endsAt)-Date.parse(s.startsAt),90*60*1000);
   assert.match(s.startsAt,/T18:00:00-06:00$/);
@@ -34,6 +38,11 @@ test("schedule reuses signed recurrence, calendar, Offering and sealed-Class con
  assert.ok(sql.includes("classTextReturned',false"));
  assert.ok(sql.includes("FROM ledger.occurrence_calendar_bindings"));
  assert.ok(sql.includes("d.decision='allow'"));
+ assert.ok(sql.includes("i.institution_learner_offer_id=p_learner_offer_id"));
+ assert.ok(!sql.includes("i.institution_learner_offer_id=p_learner_offer "));
+ assert.ok(sql.includes("cb.binding_state='active'"));
+ assert.ok(!sql.includes("UNIQUE (offering_id, unit_id)"),"a sealed Class may be encountered in multiple sessions");
+ assert.ok(sql.includes("UNIQUE (offering_id, occurrence_id)"),"one scheduled occurrence binds at most one Class");
  assert.ok(!sql.includes("CREATE TABLE atlas.people"));
  assert.ok(!sql.includes("CREATE TABLE atlas.teaching_courses"));
  assert.ok(!sql.includes("CREATE TABLE local_intel.occurrences"));
