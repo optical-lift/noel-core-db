@@ -1027,9 +1027,9 @@ native_plan_transition_proof="$repo_root/candidates/atlas/atlas_personal_connect
 if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_atlas_native_plan_transition_(baseline|consolidated)_clone_only_v1[.]sql$ ]]; then
   native_plan_transition_variant="${BASH_REMATCH[1]}"
   if [ "$native_plan_transition_variant" = baseline ]; then
-    expected_native_plan_sql=8a3de698d88500de078a3656d4270834202d9c33
+    expected_native_plan_sql=0d8fc9ed844d5d8caff39a0fca9fb5d5c7228ecd
   else
-    expected_native_plan_sql=909c28747ca71c7f3820b61f34ffe1ace6a489bb
+    expected_native_plan_sql=2554236737e7dba3c6b6167745ce89c338cdcaec
   fi
   if [ "$lane" != atlas ] || [ -z "$candidate_fixture" ] || [ -n "$candidate_validation" ] ||
      [ ! -s "$native_plan_transition_proof" ] ||
