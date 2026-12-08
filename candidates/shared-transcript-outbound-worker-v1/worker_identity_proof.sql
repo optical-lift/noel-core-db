@@ -81,7 +81,7 @@ SELECT pg_temp.worker_deny('SELECT transcript_core_worker_v1.heartbeat_v1(''3100
 RESET SESSION AUTHORIZATION;
 UPDATE transcript_core.workspace_memberships SET role='owner'
  WHERE workspace_id='31000000-0000-4000-8000-000000000001' AND user_id='00000000-0000-0000-0000-000000001101';
-DO $
+DO $$
 DECLARE v uuid;
 BEGIN
  SELECT outbound_authorization_revision INTO v FROM transcript_core.workspace_memberships
@@ -94,7 +94,7 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM transcript_core.workspace_memberships
  WHERE workspace_id='31000000-0000-4000-8000-000000000001' AND user_id='00000000-0000-0000-0000-000000001101'
  AND outbound_authorization_revision=v) THEN RAISE EXCEPTION 'CALLER_REVISION_ACCEPTED'; END IF;
-END $;
+END $$;
 SET LOCAL SESSION AUTHORIZATION transcript_core_moonwell_job_runtime_v1;
 SELECT pg_temp.worker_deny('SELECT transcript_core_worker_v1.heartbeat_v1(''31000000-0000-4000-8000-000000000001'',''31000000-0000-4000-8000-000000000008'',1,current_setting(''test.worker_lease'')::uuid)',
  '42501','OUTBOUND_PRODUCER_NOT_CURRENT');
