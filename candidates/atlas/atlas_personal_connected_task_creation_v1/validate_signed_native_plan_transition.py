@@ -6,7 +6,6 @@ expansion: the recipient must also be a real governor for positive self placemen
 Existing signed helpers and source-owned fixture; no new privileges or claims.
 """
 import argparse
-import datetime
 import importlib.util
 import json
 import os
@@ -51,6 +50,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--db-url", required=True)
     p.add_argument("--output", required=True)
+    p.add_argument("--trace-output", required=True)
     p.add_argument("--variant", choices=("baseline", "consolidated"), required=True)
     args = p.parse_args()
     check(bool(re.fullmatch(r"postgres(ql)?://[^@]+@127[.]0[.]0[.]1:[0-9]+/postgres", args.db_url)),
@@ -97,17 +97,20 @@ def main():
               "Persisted local Auth session required")
         sessions[name] = token
     root, peer, outsider, noseat = (sessions[k] for k in ("owner", "worker", "outsider", "no-seat"))
+    calls = []
     def rpc(token, name, data):
         return c1.rpc(api, key, name, data, token)
     def ok(token, name, data):
         status, out = rpc(token, name, data)
         check(status == 200 and isinstance(out, dict) and out.get("ok") is True,
               f"{name}: expected signed success; HTTP {status}, SQLSTATE {out.get('code') if isinstance(out, dict) else 'unknown'}")
+        calls.append({"rpc": name, "receipt": out})
         return out
     def deny(token, name, data, codes=("42501",)):
         status, out = rpc(token, name, data)
         check(status >= 400 and status != 404 and isinstance(out, dict) and out.get("code") in codes,
               f"{name}: expected exact denial {codes}; HTTP {status}")
+        calls.append({"rpc": name, "denied": out["code"], "status": status})
     def work_count():
         return int(sql(f"select count(*) from atlas.work_items where organization_id='{ORG}'::uuid"))
     def plans(work):
@@ -138,14 +141,18 @@ def main():
     def carrier_snapshot():
         result = {}
         for relation in carriers:
-            if sql(f"select (to_regclass('{relation}') is not null)::text") == "true":
-                result[relation] = sql(f"""select count(*)::text||':'||
-                    md5(coalesce(string_agg(to_jsonb(t)::text,chr(10) order by to_jsonb(t)::text),''))
-                    from {relation} t""")
+            check(sql(f"select (to_regclass('{relation}') is not null)::text") == "true",
+                  "Expected legacy carrier relation is missing: " + relation)
+            result[relation] = sql(f"""select count(*)::text||':'||
+                md5(coalesce(string_agg(to_jsonb(t)::text,chr(10) order by to_jsonb(t)::text),''))
+                from {relation} t""")
         return result
     before = carrier_snapshot()
-    day1, day2, day3 = ((datetime.date.fromisoformat(sql("select current_date")) +
-                         datetime.timedelta(days=i)).isoformat() for i in (2, 3, 4))
+    # Fixed fictional dates and stable action IDs make the two independent
+    # clone traces directly comparable, even across midnight.
+    day1, day2, day3 = "2030-10-30", "2030-10-31", "2030-11-01"
+    def action(label):
+        return str(uuid.uuid5(uuid.NAMESPACE_URL, "atlas-five-entrance-clone-only:" + label))
     reason = "Synthetic exact ordinary Work date compatibility witness."
     def owner_date(work, day, ledger=LEDGER):
         return dict(p_work_item_id=work, p_ledger_id=ledger, p_service_date=day, p_reason=reason)
@@ -153,7 +160,7 @@ def main():
         return dict(p_work_item_id=work, p_service_date=day, p_reason=reason)
     def assign(work, person, day):
         return dict(p_organization_id=ORG, p_ledger_id=LEDGER, p_work_item_id=work,
-                    p_target_person_id=person, p_service_date=day, p_action_id=str(uuid.uuid4()), p_reason=reason)
+                    p_target_person_id=person, p_service_date=day, p_action_id=action(work), p_reason=reason)
 
     # Governor planning and the still-operative recipient governor restriction.
     for token in (peer, outsider, noseat):
@@ -164,16 +171,19 @@ def main():
     first = ok(root, OWNER_DATE, owner_date(SEEDED, day1))
     pid = ident(first["planId"])
     plan_read(SEEDED, pid, SEEDED_ALLOCATION, day1)
+    same = ok(root, OWNER_DATE, owner_date(SEEDED, day1))
+    check(same["planId"] == pid, "Existing governor same-day request changed plan identity")
     moved = ok(root, OWNER_DATE, owner_date(SEEDED, day2))
     check(moved["planId"] == pid, "Governor move replaced original plan")
     plan_read(SEEDED, pid, SEEDED_ALLOCATION, day2)
     cleared = ok(root, OWNER_DATE, owner_date(SEEDED, None))
     check(cleared["planId"] == pid and cleared["state"] == "unplanned", "Governor withdrawal changed original identity")
-    events = check_events(SEEDED, ["planned", "rescheduled", "withdrawn"])
+    events = check_events(SEEDED, ["planned", "planned", "rescheduled", "withdrawn"])
     check(events[0]["metadata"]["source"] == "native_person_owner_plan_v1"
           and events[0]["metadata"]["actorPersonId"] == OWNER
-          and events[1]["from"] == day1 and events[1]["to"] == day2
-          and events[2]["metadata"]["source"] == "native_person_owner_unplan_v1",
+          and events[1]["from"] == day1 and events[1]["to"] == day1
+          and events[2]["from"] == day1 and events[2]["to"] == day2
+          and events[3]["metadata"]["source"] == "native_person_owner_unplan_v1",
           "Governor event provenance or date history changed")
     check(plans(SEEDED) == 1 and allocation_count(SEEDED) == 1, "Withdrawal erased responsibility or copied plan")
 
@@ -225,7 +235,7 @@ def main():
     # a mere seat (including spoofed editable JWT metadata).
     direct_request = dict(p_ledger_id=LEDGER, p_recipient_person_id=PEER,
         p_sentence="Synthetic direct Ledger compatibility original",
-        p_execution_date=day1, p_source_action_id=str(uuid.uuid4()))
+        p_execution_date=day1, p_source_action_id=action("direct"))
     deny(peer, DIRECT, {**direct_request, "p_recipient_person_id": OWNER})
     deny(outsider, DIRECT, direct_request)
     deny(noseat, DIRECT, direct_request)
@@ -251,7 +261,7 @@ def main():
     sid = ident(scope["scopeId"])
     today_request = dict(p_organization_id=ORG, p_ledger_id=LEDGER, p_scope_id=sid,
         p_sentence="Synthetic Today compatibility original", p_execution_date=day1,
-        p_due_date=day2, p_source_action_id=str(uuid.uuid4()), p_atlas_verification=False)
+        p_due_date=day2, p_source_action_id=action("today"), p_atlas_verification=False)
     deny(root, TODAY, today_request, ("23514",))
     check(work_count() == 7, "Pending consent minted Work")
     consent = ok(peer, "respond_native_ledger_standing_scope_self_api_v1", dict(p_scope_id=sid,p_decision="accept"))
@@ -280,8 +290,39 @@ def main():
     sql(f"update atlas.principal_ledger_authorities set status='ended',ended_at=now() where id='{c1.ROOT_AUTHORITY}'::uuid")
     deny(root, OWNER_DATE, owner_date(SEEDED, day1))
     deny(root, SELF_DATE, self_date(SELF_WORK, day1))
-    deny(root, DIRECT, {**direct_request,"p_source_action_id":str(uuid.uuid4())})
+    deny(root, DIRECT, {**direct_request,"p_source_action_id":action("revoked-direct")})
     check(work_count() == 8 and carrier_snapshot() == before, "Revocation denial mutated originals/carriers")
+    # Compare complete semantic receipts, plan and event payloads across two
+    # separately restored clones. Only independently generated identities
+    # are normalized; never strip event reason, metadata, dates or state.
+    labels = {pid: "seeded-plan", aid: "self-allocation", self_pid: "self-plan",
+              ident(other["allocationId"]): "other-allocation", other_pid: "other-plan",
+              dw: "direct-work", dp: "direct-plan", ident(direct["allocationId"]): "direct-allocation",
+              sid: "scope", tw: "today-work", tp: "today-plan", ident(ta): "today-allocation"}
+    def normalize(value):
+        if isinstance(value, dict):
+            return {k: normalize(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [normalize(v) for v in value]
+        return labels.get(value, value) if isinstance(value, str) else value
+    def plan_rows(work):
+        return json.loads(sql(f"""select coalesce(jsonb_agg(jsonb_build_object(
+          'id',id,'workItemId',work_item_id,'allocationId',responsible_allocation_id,
+          'assigneeMembership',assignee_membership_id,'plannedBy',planned_by_membership_id,
+          'state',plan_state,'first',first_planned_service_date,'planned',planned_service_date,
+          'exposure',exposure_service_date,'rollovers',rollover_count,'reason',plan_reason,
+          'metadata',metadata) order by created_at,id),'[]'::jsonb)
+          from atlas.work_execution_plans where work_item_id='{ident(work)}'::uuid"""))
+    trace = normalize({
+        "calls": calls,
+        "originals": [{"work": w, "plans": plan_rows(w), "events": history(w),
+                       "activeResponsibilityCount": allocation_count(w)}
+                      for w in (SEEDED, SELF_WORK, OTHER_WORK, dw, tw)],
+        "workCount": work_count(),
+        "carrierRelations": sorted(before),
+        "carrierRowsUnchangedWithinClone": True})
+    Path(args.trace_output).parent.mkdir(parents=True, exist_ok=True)
+    Path(args.trace_output).write_text(json.dumps(trace, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     # Both independent variants must emit the same explicit semantic receipt.
     # This does not establish universal fit, capacity, ordinary self-placement,
     # household or membership cutover, or complete legacy retirement.
