@@ -1686,6 +1686,1693 @@ phase="production user-schema restore"
 psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$schema_clone" \
   >"$artifacts_dir/restore-schema.log" 2>&1
 
+# Ordinary Work diagnostic only: report narrow catalog state on this disposable
+# clone and direct target ACL statements actually present in the authorized
+# schema dump. Never query the hosted DB or change grants to make a test pass.
+if [ "$signed_ordinary_native_work_probe" = true ]; then
+  phase="ordinary native Work restored adapter ACL diagnosis"
+  [[ "$database_url" == "postgresql://postgres:postgres@127.0.0.1:${local_database_port}/postgres" ]]
+  ordinary_work_acl_catalog() {
+    local stage="$1"
+    psql "$database_url" -X -qAt -v ON_ERROR_STOP=1 >"$artifacts_dir/ordinary-work-acl-$stage.json" 2>"$artifacts_dir/ordinary-work-acl-$stage.log" <<'SQL'
+BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL search_path=pg_catalog;
+WITH targets(signature) AS (VALUES
+ ('atlas.personal_connected_task_choices_self_api_v1()'),
+ ('public.personal_connected_task_choices_self_api_v1()'),
+ ('atlas.create_connected_personal_task_self_api_v1(text,date,uuid,uuid)'),
+ ('public.create_connected_personal_task_self_api_v1(text,date,uuid,uuid)'),
+ ('atlas.create_self_ledger_task_self_api_v1(uuid,text,date,uuid)'),
+ ('public.create_self_ledger_task_self_api_v1(uuid,text,date,uuid)'),
+ ('atlas.create_contextual_ledger_work_self_api_v1(uuid,uuid,uuid,text,uuid,date,boolean,uuid)'),
+ ('public.create_contextual_ledger_work_self_api_v1(uuid,uuid,uuid,text,uuid,date,boolean,uuid)')
+), catalog AS (
+ SELECT t.signature, p.oid, p.proowner, p.pronamespace, p.prosecdef,
+        p.proconfig, p.proacl, md5(p.prosrc) AS body_md5
+ FROM targets t LEFT JOIN pg_proc p ON p.oid=to_regprocedure(t.signature)
+), details AS (
+ SELECT signature, oid IS NOT NULL AS present, pg_get_userbyid(proowner) AS owner,
+        prosecdef AS security_definer, proconfig AS configuration, body_md5,
+        has_function_privilege('anon',oid,'EXECUTE') AS anon_execute,
+        has_function_privilege('authenticated',oid,'EXECUTE') AS authenticated_execute,
+        has_function_privilege('service_role',oid,'EXECUTE') AS service_execute,
+        coalesce((SELECT jsonb_agg(jsonb_build_object(
+          'grantee',CASE WHEN a.grantee=0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END,
+          'grantor',pg_get_userbyid(a.grantor),'privilege',a.privilege_type,
+          'grantable',a.is_grantable) ORDER BY a.grantee=0 DESC,pg_get_userbyid(a.grantee),pg_get_userbyid(a.grantor),a.privilege_type,a.is_grantable)
+          FROM aclexplode(coalesce(proacl,acldefault('f',proowner))) a),'[]'::jsonb) AS acl,
+        coalesce((SELECT jsonb_agg(jsonb_build_object(
+          'scope',CASE WHEN d.defaclnamespace=0 THEN 'global' ELSE n.nspname END,
+          'grantee',CASE WHEN a.grantee=0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END,
+          'privilege',a.privilege_type,'grantable',a.is_grantable)
+          ORDER BY d.defaclnamespace=0 DESC,n.nspname,pg_get_userbyid(a.grantee),a.privilege_type,a.is_grantable)
+          FROM pg_default_acl d LEFT JOIN pg_namespace n ON n.oid=d.defaclnamespace
+          CROSS JOIN LATERAL aclexplode(d.defaclacl) a
+          WHERE d.defaclobjtype='f' AND d.defaclrole=catalog.proowner
+            AND d.defaclnamespace IN (0,catalog.pronamespace)),'[]'::jsonb) AS function_default_acl
+ FROM catalog
+)
+SELECT jsonb_build_object('scope','disposable-clone-only','functions',jsonb_agg(to_jsonb(details) ORDER BY signature)) FROM details;
+ROLLBACK;
+SQL
+  }
+  ordinary_work_acl_catalog restored
+  # Export only explicitly bounded GRANT/REVOKE statements about the eight
+  # functions, never function bodies, the raw dump, role dumps or credentials.
+  python3 - "$schema_dump" "$artifacts_dir/ordinary-work-dump-acl.json" <<'PY'
+import json,re,sys
+from pathlib import Path
+names=("personal_connected_task_choices_self_api_v1","create_connected_personal_task_self_api_v1",
+       "create_self_ledger_task_self_api_v1","create_contextual_ledger_work_self_api_v1")
+pattern=re.compile(r'^\s*(?:--\s*)?(GRANT|REVOKE)\s+(ALL(?: PRIVILEGES)?|EXECUTE)\s+ON FUNCTION\s+("?(?:atlas|public)"?\."?(?:'+ '|'.join(names)+r')"?)\s*(\([a-zA-Z0-9_", .]*\))\s+(TO|FROM)\s+([a-zA-Z0-9_", ]+?)(?:\s+WITH GRANT OPTION|\s+RESTRICT|\s+CASCADE)?;\s*if [ "$signed_sk101_standing_management_probe" = true ] &&
+   [[ "$(basename "$candidate_migration")" = 20261203021156_shared_sk101_standing_management_v1.sql ]]; then
+  phase="numbered SK101 disposable clone ACL parity"
+  sk101_snapshot="$repo_root/scripts/sk101-acl-snapshot.sql"
+  sk101_compare="$repo_root/scripts/compare-sk101-acl.py"
+  sk101_parity="$repo_root/scripts/sk101-disposable-acl-parity.sql"
+  test "$(git hash-object "$sk101_snapshot")" = 357914667832c238d6eb76d79ffd293a2d121ecd
+  test "$(git hash-object "$sk101_compare")" = dc3c831f5c1ae36ef63385cd0fad5f632cfbc187
+  test "$(git hash-object "$sk101_parity")" = b41f053caf09a00a5d73d58bf593a131a817378f
+  [[ "$database_url" == "postgresql://postgres:postgres@127.0.0.1:${local_database_port}/postgres" ]]
+  source_acl="$artifacts_dir/sk101-source-acl-before.json"
+  cmp "$source_acl" "$artifacts_dir/sk101-source-acl-after.json"
+  restored_acl="$artifacts_dir/sk101-restored-acl.json"
+  parity_acl="$artifacts_dir/sk101-parity-acl.json"
+  psql "$database_url" -X -qAt -v ON_ERROR_STOP=1 -f "$sk101_snapshot" >"$restored_acl"
+  python3 "$sk101_compare" "$source_acl" "$restored_acl" >"$artifacts_dir/sk101-source-vs-restore.json"
+  action="$(python3 "$sk101_compare" "$source_acl" "$restored_acl" --gate before 2>"$artifacts_dir/sk101-acl-gate.log")"
+  case "$action" in
+    repair)
+      PGOPTIONS="-c sk101.disposable_clone=true" \
+        psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$sk101_parity" >"$artifacts_dir/sk101-local-acl-repair.log" 2>&1
+      ;;
+    match) ;;
+    *) exit 2 ;;
+  esac
+  psql "$database_url" -X -qAt -v ON_ERROR_STOP=1 -f "$sk101_snapshot" >"$parity_acl"
+  test "$(python3 "$sk101_compare" "$source_acl" "$parity_acl" --gate after 2>>"$artifacts_dir/sk101-acl-gate.log")" = match
+  printf 'PASS exact source function ACL parity (%s)\n' "$action" >>"$artifacts_dir/sk101-acl-gate.log"
+fi
+
+# T5 only: use the job-created local database container's Unix socket.
+# Assertions run in the candidate transaction and it must roll back.
+# Do not enter migration application, persistent validation or release lint.
+if [ "$t5_rollback_shape" = true ]; then
+  phase="T5 disposable rollback-only shape"
+  local_project_id="$(python3 - "$project_dir/supabase/config.toml" <<'PY'
+import re,sys,tomllib
+with open(sys.argv[1],"rb") as f:
+    value=tomllib.load(f)["project_id"]
+assert re.fullmatch(r"validation_20261119100000_[0-9a-f]{8}",value)
+print(value)
+PY
+)"
+  local_container="supabase_db_$local_project_id"
+  test "$(docker inspect --format '{{.State.Running}}' "$local_container")" = true
+  docker port "$local_container" 5432/tcp | grep -Eq ":$local_database_port$"
+  test "$(docker exec "$local_container" psql -X -U postgres -d postgres -Atqc "SELECT current_setting('server_version_num')::int/10000,inet_server_addr() IS NULL,current_user")" = '17|t|postgres'
+  docker exec -i "$local_container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 \
+    <"$candidate_migration" >"$artifacts_dir/t5-rollback-only.log" 2>&1
+  test "$(docker exec "$local_container" psql -X -U postgres -d postgres -Atqc "SELECT to_regclass('atlas.teaching_course_composition_revisions') IS NULL AND to_regclass('atlas.teaching_course_private_answer_submissions') IS NULL AND NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='atlas.teaching_course_versions'::regclass AND attname='publication_request_id' AND NOT attisdropped)")" = t
+  echo 'PASS T5 restored schema compilation and private ACL postconditions; rollback confirmed.'
+  if [ "$t5_signed_study" = true ]; then
+    phase="T5 signed fictional HTTP proof"
+    # Only on this job-owned disposable clone: retain the just-proved source
+    # to exercise independent GoTrue transactions. No production migration.
+    python3 - "$candidate_migration" "$runtime_dir/t5-signed-local-only.sql" <<'PY'
+from pathlib import Path
+import sys
+s=Path(sys.argv[1]).read_text()
+assert s.rstrip().endswith("ROLLBACK;")
+Path(sys.argv[2]).write_text(s.rstrip()[:-len("ROLLBACK;")]+"COMMIT;\n")
+PY
+    docker exec -i "$local_container" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 \
+      <"$runtime_dir/t5-signed-local-only.sql" >"$artifacts_dir/t5-local-install.log" 2>&1
+    psql "$database_url" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema'" >"$artifacts_dir/t5-local-reload.log" 2>&1
+    python3 "$repo_root/scripts/validate-titus-t5-signed-study-http.py" --db-url "$database_url" --output "$artifacts_dir/t5-signed-receipt.txt" >"$artifacts_dir/t5-signed-local.log" 2>&1
+    test "$(cat "$artifacts_dir/t5-signed-receipt.txt")" = 'PASS T5 independent local signed study journey'
+    echo 'PASS T5 independent local signed study journey; disposable clone only.'
+  fi
+  exit 0
+fi
+
+run_lint() {
+  lint_name="$1"
+  lint_output="$artifacts_dir/schema-lint-${lint_name}.raw.log"
+  set +e
+  if [[ "$lane" == "noel" ]]; then
+    # Noel owns draft Reality Pools and core/intelligence evidence infrastructure.
+    # Compare *changes* to the inherited lint baseline, not existing lint debt.
+    supabase db lint --local --schema draft,core,intelligence --level error --fail-on error >"$lint_output" 2>&1
+  elif [[ "$lane" == "titus" ]]; then
+    # Titus's structural release must lint Titus, not accidentally pass on Atlas.
+    # Do not widen this to private Noel research or unrelated application schemas.
+    supabase db lint --local --schema titus --level error --fail-on error >"$lint_output" 2>&1
+  else
+    supabase db lint --local --schema atlas --level error --fail-on error >"$lint_output" 2>&1
+  fi
+  lint_status=$?
+  set -e
+  printf '%s\n' "$lint_status" > "$artifacts_dir/schema-lint-${lint_name}.exit-code.txt"
+}
+
+# W07 direct-original only: re-establish the verified released REST ACL
+# baseline for the exact held correction or its byte-identical generated
+# migration package. Signed tests confirmed the local restore creates 16
+# extra direct grants; the same correction is required in the release clone.
+# No production credentials, arbitrary package, or release-script path.
+w07_generated_parity=false
+if [ "$version" = 20261119230336 ] &&
+   [ "$(basename "$candidate_migration")" = 20261119230336_atlas_native_shared_work_direct_original_v1.sql ]; then
+  w07_generated_parity=true
+fi
+if { [ "$signed_native_original_work_comments_probe" = true ] &&
+     [[ "${REQUEST_SCOPE:-}" == w07_direct_original_* ]]; } ||
+   [ "$w07_generated_parity" = true ]; then
+  phase="W07 disposable direct-original REST ACL parity"
+  if { [ "$w07_generated_parity" = false ] &&
+       [[ "${REQUEST_SCOPE:-}" != w07_direct_original_signed_clone_test_only &&
+          "${REQUEST_SCOPE:-}" != w07_direct_original_privacy_clone_test_only ]]; } ||
+     { [ "$w07_generated_parity" = true ] &&
+       { [ -n "${REQUEST_SCOPE:-}" ] ||
+         [ -z "$candidate_fixture" ] ||
+         [ "$(git hash-object "$candidate_fixture")" != 5689af4e122c358261ea5f43b67c80098b6d5edf ]; }; } ||
+     [ "$lane" != atlas ] ||
+     [ "$(git hash-object "$candidate_migration")" != e590441c4c10a75c15f811227b9f62a15f0be107 ] ||
+     [ "$(git hash-object "$candidate_validation")" != 1a21fffea419280775ae532fa351d2a1e1b94d02 ] ||
+     [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ] ||
+     [[ ! "$database_url" =~ ^postgresql://postgres:postgres@127[.]0[.]0[.]1:[0-9]+/postgres$ ]]; then
+    echo 'REFUSE W07 parity without exact direct-original local package' >&2; exit 2
+  fi
+  PGOPTIONS="-c w07.direct_disposable_clone=true" \
+    psql "$database_url" -X -v ON_ERROR_STOP=1 \
+      -f "$repo_root/scripts/atlas-w07-direct-disposable-rest-acl-parity-held.sql" \
+      >"$artifacts_dir/w07-direct-rest-acl-parity.log" 2>&1
+fi
+
+phase="baseline domain schema lint"
+run_lint baseline
+
+if [ "$obsolete_unfinished_retirement_proof" = true ]; then
+  phase="trusted original C1 Work fixture before bounded old-queue synthetic data"
+  psql "$database_url" -X -v ON_ERROR_STOP=1 \
+    -f "$repo_root/validation/fixtures/20261022182439_atlas_work_item_prerequisites_v1.sql" \
+    >"$artifacts_dir/obsolete-retirement-original-c1-fixture.log" 2>&1
+fi
+
+# P0 orphan owner-completion disposable proof ONLY: the independent signed
+# original C1 Work fixture must establish its fictional owner/Organization first.
+# The bounded 97-row historical queue fixture refers to that exact identity.
+# Do not widen admission, clone production data, or bypass real actor checks.
+if [ "$orphan_queue_retirement_proof" = true ] &&
+   [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_atlas_owner_completion_queue_orphan_branch_clone_only_v1[.]sql$ || "$(basename "$candidate_migration")" == "20261121225626_atlas_owner_completion_queue_dead_branch_retirement_v1.sql" ]]; then
+  phase="trusted original C1 Work fixture before historical owner queue data"
+  trusted_c1="$repo_root/validation/fixtures/20261022182439_atlas_work_item_prerequisites_v1.sql"
+  if [ "$lane" != atlas ] || [ -z "$candidate_fixture" ] || [ -z "$candidate_validation" ] ||
+     [ "$(git hash-object "$trusted_c1")" != 766ab2b69c53796ca6aa892d57a1188fab799bc8 ] ||
+     [ "$(git hash-object "$candidate_fixture")" != 19981823e3d6e7da8a82b5d609fb1558e38c4251 ] ||
+     [ "$(git hash-object "$candidate_migration")" != a5a23c42557bf6913321689fb9853afb57ff2c0e ] ||
+     [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ] ||
+     [[ ! "$database_url" =~ ^postgres(ql)?://[^@]+@127[.]0[.]0[.]1:[0-9]+/postgres$ ]]; then
+    echo "Refuse C1 pre-load without exact original Work fixture, immutable candidate, and local-only database" >&2
+    exit 2
+  fi
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$trusted_c1" \
+    >"$artifacts_dir/owner-queue-original-signed-c1-fixture.log" 2>&1
+fi
+
+
+# Separately locked admission of the NEW Anna orphan fixture, preserving the
+# original older owner-completion branch's exact test admission unchanged.
+if [ "$orphan_queue_retirement_proof" = true ] &&
+   [[ "$(basename "$candidate_migration")" == "20261121235035_atlas_anna_orphaned_serial_effect_retirement_v1.sql" ]]; then
+  phase="trusted original C1 Work fixture before synthetic Anna terminal queue"
+  trusted_c1="$repo_root/validation/fixtures/20261022182439_atlas_work_item_prerequisites_v1.sql"
+  if [ "$lane" != atlas ] || [ -z "$candidate_fixture" ] || [ -z "$candidate_validation" ] ||
+     [ "$(git hash-object "$trusted_c1")" != 766ab2b69c53796ca6aa892d57a1188fab799bc8 ] ||
+     [ "$(git hash-object "$candidate_fixture")" != 5ddc096700e726fd9681df0067f23576b848f124 ] ||
+     [ "$(git hash-object "$candidate_migration")" != 7fb7c4bdefc735484448fa3845e0125a2ffaa4eb ] ||
+     [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ] ||
+     [[ ! "$database_url" =~ ^postgres(ql)?://[^@]+@127[.]0[.]0[.]1:[0-9]+/postgres$ ]]; then
+    echo 'Refuse new Anna orphan C1 preload without immutable source, synthetic fixture and local-only PostgreSQL' >&2
+    exit 2
+  fi
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$trusted_c1" \
+    >"$artifacts_dir/anna-orphan-original-signed-c1-fixture.log" 2>&1
+fi
+
+
+# New exact-version C1 identity pre-load. Original protected C1 fixture is
+# immutable, non-production, and installed before synthetic fixture and
+# before ALL local Atlas row fingerprints; no historical rows copied.
+if [ "$orphan_queue_retirement_proof" = true ] &&
+   [[ "$(basename "$candidate_migration")" == "20261122003235_atlas_legacy_person_specific_task_trigger_retirement_v1.sql" ]]; then
+  phase="trusted original C1 Work fixture before legacy Task trigger retirement"
+  trusted_c1="$repo_root/validation/fixtures/20261022182439_atlas_work_item_prerequisites_v1.sql"
+  if [ "$lane" != atlas ] || [ -z "$candidate_fixture" ] || [ -z "$candidate_validation" ] ||
+     [ "$(git hash-object "$trusted_c1")" != 766ab2b69c53796ca6aa892d57a1188fab799bc8 ] ||
+     [ "$(git hash-object "$candidate_fixture")" != 60ac062da84b34be539ede296dda5434aa58d061 ] ||
+     [ "$(git hash-object "$candidate_migration")" != fade2e58598e4e32e49f9e84f481c54b3611ad9f ] ||
+     [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ] ||
+     [[ ! "$database_url" =~ ^postgres(ql)?://[^@]+@127[.]0[.]0[.]1:[0-9]+/postgres$ ]]; then
+    echo 'Refuse exact Task trigger C1 pre-load without fixed source and local-only PostgreSQL.' >&2
+    exit 2
+  fi
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$trusted_c1" \
+    >"$artifacts_dir/person-task-original-signed-c1-fixture.log" 2>&1
+fi
+
+if [ "$signed_legacy_farm_invite_probe" = true ]; then
+  phase="held farm original fictional identities and member fixture"
+  psql "$database_url" -X -v ON_ERROR_STOP=1 \
+    -f "$repo_root/validation/fixtures/20261022182439_atlas_work_item_prerequisites_v1.sql" \
+    >"$artifacts_dir/legacy-farm-original-c1-fixture.log" 2>&1
+  psql "$database_url" -X -v ON_ERROR_STOP=1 \
+    -f "$repo_root/scripts/atlas-legacy-farm-member-disposable-fixture.sql" \
+    >"$artifacts_dir/legacy-farm-member-fixture.log" 2>&1
+fi
+
+# The original orphan-cancellation fixture expects the trusted original C1
+# fictional Organization to exist BEFORE its own 97 synthetic queue rows.
+# This isolated preload was missing from test run #45060597787, which failed
+# at the fictional fixture preflight before candidate SQL was attempted.
+if [ "$signed_orphan_cancelled_trigger_fn_probe" = true ]; then
+  phase="held orphan-cancelled-trigger original signed C1 Work/Organization fixture"
+  trusted_c1="$repo_root/validation/fixtures/20261022182439_atlas_work_item_prerequisites_v1.sql"
+  if [ "$lane" != atlas ] ||
+     [ "$(git hash-object "$trusted_c1")" != 766ab2b69c53796ca6aa892d57a1188fab799bc8 ] ||
+     [[ ! "$database_url" =~ ^postgres(ql)?://[^@]+@127[.]0[.]0[.]1:[0-9]+/postgres$ ]]; then
+    echo 'REFUSE orphan cancelled-trigger preflight without original trusted C1 and local PG17' >&2
+    exit 2
+  fi
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$trusted_c1" \
+    >"$artifacts_dir/orphan-cancelled-trigger-original-c1-fixture.log" 2>&1
+fi
+
+if [ "$signed_anna_two_service_roots_probe" = true ]; then
+  phase="held anna-two-service-roots original signed C1 fictional Person/Work fixture"
+  psql "$database_url" -X -v ON_ERROR_STOP=1 \
+    -f "$repo_root/validation/fixtures/20261022182439_atlas_work_item_prerequisites_v1.sql" \
+    >"$artifacts_dir/anna-two-service-roots-original-c1-fixture.log" 2>&1
+fi
+
+if [ "$signed_pot_up_retirement_probe" = true ]; then
+  phase="held pot-up original signed C1 fictional Person/Work fixture"
+  psql "$database_url" -X -v ON_ERROR_STOP=1 \
+    -f "$repo_root/validation/fixtures/20261022182439_atlas_work_item_prerequisites_v1.sql" \
+    >"$artifacts_dir/pot-up-original-c1-fixture.log" 2>&1
+fi
+
+if [ "$signed_pressure_wash_retirement_probe" = true ]; then
+  phase="held pressure-wash original signed C1 fictional Person/Work fixture"
+  psql "$database_url" -X -v ON_ERROR_STOP=1 \
+    -f "$repo_root/validation/fixtures/20261022182439_atlas_work_item_prerequisites_v1.sql" \
+    >"$artifacts_dir/pressure-wash-original-c1-fixture.log" 2>&1
+fi
+
+if [ "$worker_day_queue_projection_proof" = true ]; then
+  phase="trusted original C1 Work/Person fixture before synthetic Farm Worker Day"
+  if [[ ! "$database_url" =~ ^postgres(ql)?://[^@]+@127[.]0[.]0[.]1:[0-9]+/postgres$ ]]; then
+    echo 'REFUSE nonlocal Worker Day C1 fixture' >&2; exit 2
+  fi
+  psql "$database_url" -X -v ON_ERROR_STOP=1 \
+    -f "$repo_root/validation/fixtures/20261022182439_atlas_work_item_prerequisites_v1.sql" \
+    >"$artifacts_dir/worker-day-projection-trusted-c1.log" 2>&1
+fi
+
+if [ -n "$candidate_fixture" ]; then
+  phase="candidate validation fixture application"
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$candidate_fixture" \
+    >"$artifacts_dir/candidate-fixture.log" 2>&1
+else
+  echo 'No candidate validation fixture is defined.' >"$artifacts_dir/candidate-fixture.log"
+fi
+
+if [ "$worker_day_queue_projection_proof" = true ]; then
+  phase="held Worker Day original all-Atlas-row baseline"
+  worker_day_projection_snapshot="$runtime_dir/worker-day-projection-all-atlas-fingerprints.json"
+  python3 "$repo_root/scripts/validate-atlas-access03c-pre1-local-row-integrity.py" \
+    --db-url "$database_url" --snapshot "$worker_day_projection_snapshot" --mode capture \
+    >"$artifacts_dir/worker-day-projection-all-atlas-row-baseline.log" 2>&1
+fi
+
+# PRE1 TEST ONLY: inspect ALL local Atlas base table rows, including original
+# Work IDs, physical history, and associated metadata, before function-only DROP.
+# Snapshot is kept in the disposable runtime directory and never uploaded.
+if [ "$pre1_rest_proof" = true ]; then
+  phase="PRE1 local all-Atlas-table identity/content baseline"
+  pre1_row_snapshot="$runtime_dir/pre1-all-atlas-row-fingerprints.json"
+  python3 "$repo_root/scripts/validate-atlas-access03c-pre1-local-row-integrity.py" \
+    --db-url "$database_url" --snapshot "$pre1_row_snapshot" --mode capture \
+    >"$artifacts_dir/pre1-local-row-integrity-baseline.log" 2>&1
+fi
+
+# No production rows are cloned. Capture every local Atlas base relation
+# after the trusted fictional Work fixture and before the exact deletion.
+if [ "$orphan_queue_retirement_proof" = true ]; then
+  phase="orphan backfill local all-Atlas-row baseline"
+  [[ "$database_url" =~ ^postgres(ql)?://[^@]+@127[.]0[.]0[.]1:[0-9]+/postgres$ ]]
+  test "$(psql "$database_url" -X -v ON_ERROR_STOP=1 -Atqc "select current_setting('server_version_num')::int/10000")" = 17
+  test "$(psql "$database_url" -X -v ON_ERROR_STOP=1 -Atqc "select count(*) from atlas.work_items")" -gt 0
+  orphan_row_snapshot="$runtime_dir/orphan-all-atlas-row-fingerprints.json"
+  python3 "$repo_root/scripts/validate-atlas-access03c-pre1-local-row-integrity.py" \
+    --db-url "$database_url" --snapshot "$orphan_row_snapshot" --mode capture \
+    >"$artifacts_dir/orphan-local-row-integrity-baseline.log" 2>&1
+fi
+
+if [ "$obsolete_unfinished_retirement_proof" = true ]; then
+  phase="held obsolete queue full-Atlas pre-retirement row baseline"
+  obsolete_row_snapshot="$runtime_dir/obsolete-queue-all-atlas-row-fingerprints.json"
+  python3 "$repo_root/scripts/validate-atlas-obsolete-queue-retirement-row-change.py" \
+    --db-url "$database_url" --snapshot "$obsolete_row_snapshot" --mode capture \
+    >"$artifacts_dir/obsolete-queue-row-baseline.log" 2>&1
+fi
+
+if [ "$signed_legacy_farm_invite_probe" = true ]; then
+  phase="held farm genuine signed original member reader BEFORE SQL candidate"
+  if [[ ! "$database_url" =~ ^postgres(ql)?://[^@]+@127[.]0[.]0[.]1:[0-9]+/postgres$ ]]; then
+    echo 'REFUSE nonlocal signed farm member proof' >&2; exit 2
+  fi
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -c \
+    "ALTER ROLE authenticator IN DATABASE postgres SET pgrst.db_schemas = 'public,graphql_public,atlas';" \
+    >"$artifacts_dir/legacy-farm-local-exposure.log" 2>&1
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -c \
+    "NOTIFY pgrst, 'reload config'; NOTIFY pgrst, 'reload schema';" \
+    >>"$artifacts_dir/legacy-farm-local-exposure.log" 2>&1
+  python3 "$repo_root/scripts/validate-atlas-legacy-farm-invite-signed-http.py" \
+    --db-url "$database_url" --phase before \
+    --state-file "$runtime_dir/legacy-farm-member-original.json" \
+    --receipt "$artifacts_dir/legacy-farm-member-signed-summary.txt" \
+    >"$artifacts_dir/legacy-farm-member-before.log" 2>&1
+fi
+
+if [ "$signed_orphan_cancelled_trigger_fn_probe" = true ]; then
+  phase="held orphan cancellation trigger function: all Atlas base rows BEFORE SQL"
+  [[ "$database_url" =~ ^postgres(ql)?://[^@]+@127[.]0[.]0[.]1:[0-9]+/postgres$ ]]
+  test "$(psql "$database_url" -X -v ON_ERROR_STOP=1 -Atqc "select current_setting('server_version_num')::int/10000")" = 17
+  test "$(psql "$database_url" -X -v ON_ERROR_STOP=1 -Atqc "select count(*) from atlas.work_items")" -gt 0
+  orphan_cancel_trigger_snapshot="$runtime_dir/held-orphan-cancelled-trigger-fn-all-atlas-row-fingerprints.json"
+  python3 "$repo_root/scripts/validate-atlas-access03c-pre1-local-row-integrity.py" \
+    --db-url "$database_url" --snapshot "$orphan_cancel_trigger_snapshot" --mode capture \
+    >"$artifacts_dir/orphan-cancelled-trigger-all-atlas-row-baseline.log" 2>&1
+fi
+
+if [ "$signed_anna_two_service_roots_probe" = true ]; then
+  phase="held anna-two-service-roots all Atlas base rows BEFORE original SQL"
+  [[ "$database_url" =~ ^postgres(ql)?://[^@]+@127[.]0[.]0[.]1:[0-9]+/postgres$ ]]
+  test "$(psql "$database_url" -X -v ON_ERROR_STOP=1 -Atqc "select current_setting('server_version_num')::int/10000")" = 17
+  test "$(psql "$database_url" -X -v ON_ERROR_STOP=1 -Atqc "select count(*) from atlas.work_items")" -gt 0
+  anna_two_roots_snapshot="$runtime_dir/held-anna-two-service-roots-all-atlas-row-fingerprints.json"
+  python3 "$repo_root/scripts/validate-atlas-access03c-pre1-local-row-integrity.py" \
+    --db-url "$database_url" --snapshot "$anna_two_roots_snapshot" --mode capture \
+    >"$artifacts_dir/anna-two-service-roots-all-atlas-row-baseline.log" 2>&1
+fi
+
+if [ "$signed_pot_up_retirement_probe" = true ]; then
+  phase="held pot-up all Atlas base rows BEFORE original SQL"
+  [[ "$database_url" =~ ^postgres(ql)?://[^@]+@127[.]0[.]0[.]1:[0-9]+/postgres$ ]]
+  test "$(psql "$database_url" -X -v ON_ERROR_STOP=1 -Atqc "select current_setting('server_version_num')::int/10000")" = 17
+  test "$(psql "$database_url" -X -v ON_ERROR_STOP=1 -Atqc "select count(*) from atlas.work_items")" -gt 0
+  pot_up_snapshot="$runtime_dir/held-pot-up-all-atlas-row-fingerprints.json"
+  python3 "$repo_root/scripts/validate-atlas-access03c-pre1-local-row-integrity.py" \
+    --db-url "$database_url" --snapshot "$pot_up_snapshot" --mode capture \
+    >"$artifacts_dir/pot-up-all-atlas-row-baseline.log" 2>&1
+fi
+
+if [ "$signed_pressure_wash_retirement_probe" = true ]; then
+  phase="held pressure-wash all Atlas base rows BEFORE exact original SQL"
+  [[ "$database_url" =~ ^postgres(ql)?://[^@]+@127[.]0[.]0[.]1:[0-9]+/postgres$ ]]
+  test "$(psql "$database_url" -X -v ON_ERROR_STOP=1 -Atqc "select current_setting('server_version_num')::int/10000")" = 17
+  test "$(psql "$database_url" -X -v ON_ERROR_STOP=1 -Atqc "select count(*) from atlas.work_items")" -gt 0
+  pressure_wash_snapshot="$runtime_dir/held-pressure-wash-all-atlas-row-fingerprints.json"
+  python3 "$repo_root/scripts/validate-atlas-access03c-pre1-local-row-integrity.py" \
+    --db-url "$database_url" --snapshot "$pressure_wash_snapshot" --mode capture \
+    >"$artifacts_dir/pressure-wash-all-atlas-row-baseline.log" 2>&1
+fi
+
+# Record only local catalog privileges for the exact numbered rehearsal.
+if [ "$signed_sk101_standing_management_probe" = true ] &&
+   [[ "$(basename "$candidate_migration")" = 20261203021156_shared_sk101_standing_management_v1.sql ]]; then
+  sk101_log_rehearsal_acl() {
+    psql "$database_url" -X -v ON_ERROR_STOP=1 -P pager=off >"$artifacts_dir/sk101-numbered-acl-$1.log" <<'SQL'
+WITH targets(signature) AS (VALUES
+ ('public.shared_private_atlas_carrier_admit_management_service_v1(text,text,uuid)'),
+ ('public.shared_delegated_course_management_write_service_v1(text,uuid,text,uuid,uuid,integer,jsonb)'),
+ ('atlas.require_private_course_management_v1(text,uuid,text,boolean)')
+)
+SELECT t.signature, p.oid IS NOT NULL AS present,
+       p.prosecdef AS security_definer, p.proconfig AS configuration,
+       EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+               WHERE a.grantee=0 AND a.privilege_type='EXECUTE') AS public_execute,
+       has_function_privilege('anon', p.oid, 'EXECUTE') AS anon_execute,
+       has_function_privilege('authenticated', p.oid, 'EXECUTE') AS authenticated_execute,
+       has_function_privilege('service_role', p.oid, 'EXECUTE') AS service_execute,
+       p.proacl AS explicit_acl
+FROM targets t LEFT JOIN pg_proc p ON p.oid=to_regprocedure(t.signature)
+ORDER BY t.signature;
+SQL
+  }
+  sk101_log_rehearsal_acl before
+fi
+
+phase="candidate migration application"
+# Test the NEW exact-version live row guard with the ORIGINAL canonical
+# migration through the EXISTING releaser on this disposable local clone.
+# This is not the protected production release. Remote URLs are never used.
+if [ "$lane" = atlas ] && [ "$version" = 20261120211526 ] &&
+   [ "$(basename "$candidate_migration")" = "20261120211526_atlas_access03c_pre1_tending_v1_pair_retirement_v1.sql" ]; then
+  # Bind the releaser to THIS disposable clone's assigned local port.
+  # The canonical startup selected and configured 38000..60999 above; a
+  # different host, endpoint, or port must fail closed, never fall back.
+  if [[ ! "$local_database_port" =~ ^[0-9]{5}$ ]] ||
+     [ "$local_database_port" -lt 38000 ] ||
+     [ "$local_database_port" -ge 61000 ] ||
+     [ "$database_url" != "postgresql://postgres:postgres@127.0.0.1:${local_database_port}/postgres" ] ||
+     [ "$(git hash-object "$candidate_migration")" != ac8552f35e4de14f1ae337c29cfc1c2971af1c9b ] ||
+     [ -z "$candidate_validation" ] ||
+     [ "$(git hash-object "$candidate_validation")" != aff86ae537a7dfbffefa4320e6d21328c32c78d7 ]; then
+    echo 'Refusing PRE1 guarded release proof without exact local clone and source.' >&2
+    exit 2
+  fi
+  # This clone restores only production USER schemas; Supabase's managed
+  # migration-history table is intentionally not part of that schema dump.
+  # Verify the job-owned database container before provisioning ONLY its
+  # scratch history table. No remote session, production rows, or real history.
+  pre1_project_id="$(python3 - "$project_dir/supabase/config.toml" <<'PY'
+import re, sys, tomllib
+with open(sys.argv[1], "rb") as f:
+    project = tomllib.load(f)["project_id"]
+assert re.fullmatch(r"validation_20261120211526_[0-9a-f]{8}", project)
+print(project)
+PY
+)"
+  pre1_container="supabase_db_$pre1_project_id"
+  test "$(docker inspect --format '{{.State.Running}}' "$pre1_container")" = true
+  docker port "$pre1_container" 5432/tcp | grep -Eq ":$local_database_port$"
+  # Pinned Supabase CLI v2.116.0 native history columns are version text PK,
+  # statements text[] and name text (pkg/migration/history.go). Noel's own
+  # existing releaser additionally records created_by text. An empty local
+  # table with those columns is needed for an authentic release-wrapper test.
+  # The command refuses a pre-existing history table instead of overriding it.
+  phase="PRE1 disposable native migration-history compatibility"
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -q \
+    >"$artifacts_dir/pre1-local-history-bootstrap.log" 2>&1 <<'SQL'
+BEGIN;
+DO $pre1_missing_local_history$
+BEGIN
+  IF to_regclass('supabase_migrations.schema_migrations') IS NOT NULL THEN
+    RAISE EXCEPTION 'PRE1 disposable migration history already exists';
+  END IF;
+END
+$pre1_missing_local_history$;
+CREATE SCHEMA IF NOT EXISTS supabase_migrations;
+CREATE TABLE supabase_migrations.schema_migrations (
+  version text NOT NULL PRIMARY KEY,
+  statements text[],
+  name text,
+  created_by text
+);
+REVOKE ALL ON TABLE supabase_migrations.schema_migrations FROM PUBLIC;
+COMMIT;
+SQL
+  if [ "$(psql "$database_url" -X -v ON_ERROR_STOP=1 -Atqc       "SELECT string_agg(column_name || ':' || udt_name, ',' ORDER BY ordinal_position)
+       FROM information_schema.columns
+       WHERE table_schema='supabase_migrations' AND table_name='schema_migrations'")" \
+      != 'version:text,statements:_text,name:text,created_by:text' ] ||
+     [ "$(psql "$database_url" -X -v ON_ERROR_STOP=1 -Atqc       'SELECT count(*) FROM supabase_migrations.schema_migrations')" != 0 ]; then
+    echo 'Refusing PRE1 proof: disposable history table has unexpected shape or rows.' >&2
+    exit 2
+  fi
+  phase="PRE1 guarded candidate migration application"
+  (
+    cd "$repo_root"
+    NOEL_CORE_DATABASE_URL="$database_url" \
+      GITHUB_RELEASE_SHA=0000000000000000000000000000000000000000 \
+      bash scripts/release-production-migration.sh "$version"
+  ) >"$artifacts_dir/candidate-migration.log" 2>&1
+  grep -q 'PASS PRE1 same-transaction original-row conservation: 730 Atlas base relations' \
+    "$artifacts_dir/candidate-migration.log"
+else
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$candidate_migration" \
+    >"$artifacts_dir/candidate-migration.log" 2>&1
+fi
+
+# ACCESS-02 TEST ONLY: exact My Work wrapper clone-only anonymous ACL
+# parity, never a migration or permission change on a linked database.
+if [ "$signed_access02_my_work_probe" = true ]; then
+  phase="ACCESS-02 disposable anonymous REST ACL parity"
+  PGOPTIONS="-c access02.disposable_clone=true" \
+    psql "$database_url" -X -v ON_ERROR_STOP=1 \
+      -f "$repo_root/scripts/atlas-access02-disposable-anon-parity-held.sql" \
+      >"$artifacts_dir/access02-anon-parity.log" 2>&1
+fi
+
+# ACCESS-01 only: restore the *exact* expected anonymous-denial baseline
+# after a production-shaped user-schema restore, if the two PUBLIC REST wrapper
+# grants differ only by the known clone-specific extra anon grant.
+# The helper refuses any unexpected shape; it changes only the local clone.
+if [ "$signed_access01_event_choices_probe" = true ] || {
+     [ "$lane" = "atlas" ] &&
+     [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_atlas_access01_event_choices_root_boundary_v1[.]sql$ ]];
+   }; then
+  phase="ACCESS-01 disposable anonymous REST ACL parity"
+  PGOPTIONS="-c access01.disposable_clone=true" \
+    psql "$database_url" -X -v ON_ERROR_STOP=1 \
+      -f "$repo_root/scripts/atlas-access01-disposable-anon-parity-held.sql" \
+      >"$artifacts_dir/access01-anon-parity.log" 2>&1
+fi
+
+if declare -F sk101_log_rehearsal_acl >/dev/null; then
+  sk101_log_rehearsal_acl after
+fi
+
+# Retain the original postcondition, including anon/service-role denial.
+# Record the precise local pre/post state even if that postcondition fails.
+if [ "$signed_ordinary_native_work_probe" = true ]; then
+  phase="ordinary native Work post-repair adapter ACL diagnosis"
+  ordinary_work_acl_catalog after_candidate
+  python3 - "$artifacts_dir/ordinary-work-acl-restored.json" "$artifacts_dir/ordinary-work-acl-after_candidate.json" "$artifacts_dir/ordinary-work-acl-comparison.json" <<'PY'
+import json,sys
+from pathlib import Path
+def load(p):
+    data=json.loads(Path(p).read_text())
+    rows=data["functions"]
+    assert data["scope"]=="disposable-clone-only" and len(rows)==8
+    result={r["signature"]:r for r in rows}
+    assert len(result)==8
+    return result
+def violations(r):
+    return [key for key,expected in (("present",True),("anon_execute",False),
+            ("authenticated_execute",True),("service_execute",False),
+            ("security_definer",r["signature"].startswith("atlas.")))
+            if r.get(key) is not expected]
+before,after=load(sys.argv[1]),load(sys.argv[2])
+assert before.keys()==after.keys()
+report=[{"signature":k,"restored_violations":violations(before[k]),
+         "after_candidate_violations":violations(after[k]),"unchanged":before[k]==after[k]}
+        for k in sorted(before)]
+Path(sys.argv[3]).write_text(json.dumps(report,indent=2)+"\n")
+assert all(r["unchanged"] for r in report),"Work relevance repair altered unrelated composer catalog"
+PY
+fi
+
+phase="candidate migration postconditions"
+if [ -n "$candidate_validation" ]; then
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$candidate_validation" \
+    >"$artifacts_dir/postconditions.log" 2>&1
+else
+  echo "No candidate migration-specific postcondition file is defined for ${version}." \
+    >"$artifacts_dir/postconditions.log"
+fi
+
+if [ "$signed_titus_institution_foundation" = true ]; then
+  phase="signed Titus institutional foundation on disposable clone"
+  [[ "$database_url" =~ ^postgresql://postgres:postgres@127[.]0[.]0[.]1:[0-9]+/postgres$ ]]
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -c \
+    "ALTER ROLE authenticator IN DATABASE postgres SET pgrst.db_schemas = 'public,graphql_public,atlas';" \
+    >"$artifacts_dir/titus-foundation-local-exposure.log" 2>&1
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -c \
+    "NOTIFY pgrst, 'reload config'; NOTIFY pgrst, 'reload schema';" \
+    >>"$artifacts_dir/titus-foundation-local-exposure.log" 2>&1
+  node --check "$foundation/run_institution_scenario.mjs"
+  python3 "$foundation/validate-titus-institution-signed-local.py" --db-url "$database_url" \
+    --candidate-dir "$foundation" --output "$artifacts_dir/titus-institution-foundation-receipt.txt" \
+    >"$artifacts_dir/titus-institution-foundation-local.log" 2>&1
+  test "$(cat "$artifacts_dir/titus-institution-foundation-receipt.txt")" = 'PASS signed institutional edition rights and Offering lifecycle'
+fi
+
+if [ "$signed_sk101_standing_management_probe" = true ]; then
+  phase="signed SK101 standing management"
+  sk101_probe_dir="$(mktemp -d)"
+  cp "$repo_root/scripts/validate-atlas-c1-signed-http.py" "$sk101_standing_management_probe" "$sk101_probe_dir/"
+  python3 "$sk101_probe_dir/$(basename "$sk101_standing_management_probe")" --db-url "$database_url" \
+    --output "$artifacts_dir/sk101-standing-management-signed-receipt.txt" \
+    >"$artifacts_dir/sk101-standing-management-signed-local.log" 2>&1
+  if [[ "$(basename "$candidate_migration")" = 20261203021156_shared_sk101_standing_management_v1.sql ]]; then
+    test "$(cat "$artifacts_dir/sk101-standing-management-signed-receipt.txt")" = 'PASS numbered SK101 standing management, ordering history, private ACLs and reviewed subsequent edition'
+  else
+    test "$(cat "$artifacts_dir/sk101-standing-management-signed-receipt.txt")" = 'PASS signed SK101 standing management and reviewed subsequent edition'
+  fi
+fi
+
+if [ "$signed_sk101_draft_fence_probe" = true ]; then
+  phase="signed SK101 released draft fence"
+  sk101_probe_dir="$(mktemp -d)"
+  cp "$repo_root/scripts/validate-atlas-c1-signed-http.py" "$sk101_draft_fence_probe" "$sk101_probe_dir/"
+  python3 "$sk101_probe_dir/validate-released-draft-fence.py" --db-url "$database_url" \
+    --output "$artifacts_dir/sk101-draft-fence-signed-receipt.txt" \
+    >"$artifacts_dir/sk101-draft-fence-signed-local.log" 2>&1
+  test "$(cat "$artifacts_dir/sk101-draft-fence-signed-receipt.txt")" = 'PASS signed baseline: versioned Course denies timed management; sealed curriculum retained'
+  test "$(psql "$database_url" -XAt -v ON_ERROR_STOP=1 -c "
+    SELECT count(*) = 1
+      AND coalesce(bool_and(c.name = 'Fictional other Course' AND u.title = 'Keep this' AND u.display_position = 1), false)
+    FROM atlas.teaching_courses c JOIN atlas.teaching_course_units u ON u.course_id = c.id
+    WHERE c.course_key = 'fixture-unrelated'
+      AND NOT EXISTS (SELECT 1 FROM atlas.teaching_course_unit_revisions r WHERE r.unit_id = u.unit_id)
+      AND NOT EXISTS (SELECT 1 FROM atlas.teaching_course_manuscript_revisions r WHERE r.course_id = c.id);
+  ")" = t
+  printf '%s\n' 'PASS unrelated fictional Course and Unit preserved' >> "$artifacts_dir/sk101-draft-fence-signed-receipt.txt"
+fi
+
+if [ "$signed_sk101_admission_probe" = true ]; then
+  phase="signed SK101 carrier admission transition"
+  sk101_probe_dir="$(mktemp -d)"
+  cp "$repo_root/scripts/validate-atlas-c1-signed-http.py" "$sk101_admission_probe" "$sk101_probe_dir/"
+  python3 "$sk101_probe_dir/validate-management-admission-signed-http.py" --db-url "$database_url" \
+    --output "$artifacts_dir/sk101-admission-signed-receipt.txt" \
+    >"$artifacts_dir/sk101-admission-signed-local.log" 2>&1
+  test -s "$artifacts_dir/sk101-admission-signed-receipt.txt"
+fi
+
+if [ "$signed_sk101_course_management_probe" = true ]; then
+  phase="independent signed SK101 Course-management matrix"
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema'" >"$artifacts_dir/sk101-management-reload.log" 2>&1
+  python3 "$repo_root/scripts/validate-sk101-course-management-signed-http.py" \
+    --db-url "$database_url" --output "$artifacts_dir/sk101-management-signed-receipt.txt" \
+    >"$artifacts_dir/sk101-management-signed-local.log" 2>&1
+  test "$(cat "$artifacts_dir/sk101-management-signed-receipt.txt")" = 'PASS signed SK101 management clone'
+fi
+
+if [ "$signed_orphan_cancelled_trigger_fn_probe" = true ]; then
+  phase="held orphan cancellation trigger function: all Atlas rows AFTER DROP RESTRICT"
+  python3 "$repo_root/scripts/validate-atlas-access03c-pre1-local-row-integrity.py" \
+    --db-url "$database_url" --snapshot "$orphan_cancel_trigger_snapshot" --mode verify \
+    >"$artifacts_dir/orphan-cancelled-trigger-all-atlas-row-after-candidate.log" 2>&1
+  grep -q '^PASS ACCESS03C-PRE1 local all-base-row identity/content conservation:' \
+    "$artifacts_dir/orphan-cancelled-trigger-all-atlas-row-after-candidate.log"
+fi
+
+if [ "$signed_anna_two_service_roots_probe" = true ]; then
+  phase="held anna-two-service-roots all Atlas rows AFTER two function-only DROP RESTRICT"
+  python3 "$repo_root/scripts/validate-atlas-access03c-pre1-local-row-integrity.py" \
+    --db-url "$database_url" --snapshot "$anna_two_roots_snapshot" --mode verify \
+    >"$artifacts_dir/anna-two-service-roots-all-atlas-row-after-candidate.log" 2>&1
+  grep -q '^PASS ACCESS03C-PRE1 local all-base-row identity/content conservation:' \
+    "$artifacts_dir/anna-two-service-roots-all-atlas-row-after-candidate.log"
+fi
+
+if [ "$signed_pot_up_retirement_probe" = true ]; then
+  phase="held pot-up all Atlas rows AFTER three function-only DROP RESTRICT"
+  python3 "$repo_root/scripts/validate-atlas-access03c-pre1-local-row-integrity.py" \
+    --db-url "$database_url" --snapshot "$pot_up_snapshot" --mode verify \
+    >"$artifacts_dir/pot-up-all-atlas-row-after-candidate.log" 2>&1
+  grep -q '^PASS ACCESS03C-PRE1 local all-base-row identity/content conservation:' \
+    "$artifacts_dir/pot-up-all-atlas-row-after-candidate.log"
+fi
+
+if [ "$signed_pressure_wash_retirement_probe" = true ]; then
+  phase="held pressure-wash exact original source all Atlas rows AFTER DROP RESTRICT"
+  python3 "$repo_root/scripts/validate-atlas-access03c-pre1-local-row-integrity.py" \
+    --db-url "$database_url" --snapshot "$pressure_wash_snapshot" --mode verify \
+    >"$artifacts_dir/pressure-wash-all-atlas-row-after-candidate.log" 2>&1
+  grep -q '^PASS ACCESS03C-PRE1 local all-base-row identity/content conservation:' \
+    "$artifacts_dir/pressure-wash-all-atlas-row-after-candidate.log"
+fi
+
+if [ "$signed_legacy_farm_invite_probe" = true ]; then
+  phase="held farm genuine signed member no-loss AFTER SQL candidate"
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -c \
+    "NOTIFY pgrst, 'reload schema';" \
+    >"$artifacts_dir/legacy-farm-reload-post.log" 2>&1
+  python3 "$repo_root/scripts/validate-atlas-legacy-farm-invite-signed-http.py" \
+    --db-url "$database_url" --phase after \
+    --state-file "$runtime_dir/legacy-farm-member-original.json" \
+    --receipt "$artifacts_dir/legacy-farm-member-signed-summary.txt" \
+    >"$artifacts_dir/legacy-farm-member-after.log" 2>&1
+  grep -q '^PASS HELD farm invitation source retirement signed owner/nonowner ' \
+    "$artifacts_dir/legacy-farm-member-signed-summary.txt"
+fi
+
+if [ "$obsolete_unfinished_retirement_proof" = true ]; then
+  phase="held obsolete queue exact four source-capacity tables and all-other-Atlas-row conservation"
+  python3 "$repo_root/scripts/validate-atlas-obsolete-queue-retirement-row-change.py" \
+    --db-url "$database_url" --snapshot "$obsolete_row_snapshot" --mode verify \
+    >"$artifacts_dir/obsolete-queue-row-after-candidate.log" 2>&1
+  grep -q "^PASS historical retirement: exactly four source-owned Atlas relations changed" \
+    "$artifacts_dir/obsolete-queue-row-after-candidate.log"
+fi
+
+if [ "$worker_day_queue_projection_proof" = true ]; then
+  phase="held Worker Day all-Atlas base-row identity/content unchanged"
+  python3 "$repo_root/scripts/validate-atlas-access03c-pre1-local-row-integrity.py" \
+    --db-url "$database_url" --snapshot "$worker_day_projection_snapshot" --mode verify \
+    >"$artifacts_dir/worker-day-projection-all-atlas-row-after-candidate.log" 2>&1
+  grep -q '^PASS ACCESS03C-PRE1 local all-base-row identity/content conservation:' \
+    "$artifacts_dir/worker-day-projection-all-atlas-row-after-candidate.log"
+fi
+
+if [ "$orphan_queue_retirement_proof" = true ]; then
+  phase="orphan backfill local all-Atlas-row unchanged after exact deletion"
+  python3 "$repo_root/scripts/validate-atlas-access03c-pre1-local-row-integrity.py" \
+    --db-url "$database_url" --snapshot "$orphan_row_snapshot" --mode verify \
+    >"$artifacts_dir/orphan-local-row-integrity-after-candidate.log" 2>&1
+  grep -q '^PASS ACCESS03C-PRE1 local all-base-row identity/content conservation:' \
+    "$artifacts_dir/orphan-local-row-integrity-after-candidate.log"
+fi
+
+# PRE1: verify that the exact two-function DROP and its postconditions
+# changed ZERO row identities/values in ANY Atlas base relation.
+if [ "$pre1_rest_proof" = true ]; then
+  phase="PRE1 local all-Atlas-row unchanged after function retirement"
+  python3 "$repo_root/scripts/validate-atlas-access03c-pre1-local-row-integrity.py" \
+    --db-url "$database_url" --snapshot "$pre1_row_snapshot" --mode verify \
+    >"$artifacts_dir/pre1-local-row-integrity-after-candidate.log" 2>&1
+  grep -q '^PASS ACCESS03C-PRE1 local all-base-row identity/content conservation:' \
+    "$artifacts_dir/pre1-local-row-integrity-after-candidate.log"
+fi
+
+if [ "$signed_legacy_queue_owner_probe" = true ]; then
+  phase="genuinely signed local Ledger-owner queue evidence and original Work denial matrix"
+  if [[ ! "$database_url" =~ ^postgres(ql)?://[^@]+@127[.]0[.]0[.]1:[0-9]+/postgres$ ]]; then
+    echo 'Queue owner signed proof refuses nonlocal database' >&2
+    exit 2
+  fi
+  python3 "$queue_signed_proof" --db-url "$database_url" \
+    --output "$artifacts_dir/signed-legacy-queue-owner-summary.txt" \
+    >"$artifacts_dir/signed-legacy-queue-owner.log" 2>&1
+  test -s "$artifacts_dir/signed-legacy-queue-owner-summary.txt"
+  grep -q '^PASS signed original queue owner, wrong Ledger' \
+    "$artifacts_dir/signed-legacy-queue-owner-summary.txt"
+fi
+
+if [ "$signed_access02_my_work_probe" = true ]; then
+  phase="genuinely signed local ACCESS-02 My Work relevance grant-withdraw-restore"
+  python3 "$repo_root/scripts/validate-atlas-access02-my-work-signed-http.py" \
+    --db-url "$database_url" \
+    --output "$artifacts_dir/signed-access02-my-work-summary.txt" \
+    >"$artifacts_dir/signed-access02-my-work.log" 2>&1
+  test -s "$artifacts_dir/signed-access02-my-work-summary.txt"
+  grep -q '^PASS ACCESS-02 signed ' "$artifacts_dir/signed-access02-my-work-summary.txt"
+fi
+
+if [ "$signed_access03_zone_retirement_probe" = true ]; then
+  phase="ACCESS-03A disposable PostgREST schema exposure AFTER schema restoration"
+  # This explicit local-only URL guard also protects the helper if the
+  # shared controller's earlier local-database guard changes in future.
+  if [[ ! "$database_url" =~ ^postgres(ql)?://[^@]+@127[.]0[.]0[.]1:[0-9]+/postgres$ ]]; then
+    echo "ACCESS03 PostgREST schema exposure refuses nonlocal database" >&2
+    exit 2
+  fi
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -c \
+    "ALTER ROLE authenticator IN DATABASE postgres SET pgrst.db_schemas = 'public,graphql_public,atlas';" \
+    >"$artifacts_dir/access03-local-pgrst-exposure.log" 2>&1
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -c \
+    "NOTIFY pgrst, 'reload config'; NOTIFY pgrst, 'reload schema';" \
+    >>"$artifacts_dir/access03-local-pgrst-exposure.log" 2>&1
+  # Database-specific settings override default container environment only
+  # on this disposable local instance; no production settings are touched.
+fi
+
+if [ "$signed_access03_zone_retirement_probe" = true ]; then
+  phase="genuine signed local ACCESS-03A legacy zone and crop direct read retirement"
+  python3 "$repo_root/scripts/validate-atlas-access03-zone-retirement-signed-http.py" \
+    --db-url "$database_url" \
+    --output "$artifacts_dir/signed-access03-zone-retirement-summary.txt" \
+    >"$artifacts_dir/signed-access03-zone-retirement.log" 2>&1
+  test -s "$artifacts_dir/signed-access03-zone-retirement-summary.txt"
+  grep -q '^PASS ACCESS03 signed ' "$artifacts_dir/signed-access03-zone-retirement-summary.txt"
+fi
+
+# PRE1 TEST ONLY: the existing signed ACCESS03A/B test intentionally flips a
+# farm manager role, revokes/restores native authority, and toggles a
+# synthetic retired-object marker. Its final full-row fingerprint differs
+# in THREE named relations. The PRE1 task-link trigger creates a separate
+# object_state row which its own synthetic probe must clean. Prove this is the
+# exact known fixture transition and that ALL OTHER Atlas relations stayed
+# byte-for-byte unchanged. This is not a PRE1 candidate exemption.
+if [ "$pre1_rest_proof" = true ]; then
+  phase="PRE1 verify exact existing ACCESS03 signed fixture transition"
+  python3 "$repo_root/scripts/validate-atlas-access03c-pre1-local-row-integrity.py" \
+    --db-url "$database_url" --snapshot "$pre1_row_snapshot" --mode audit-access03 \
+    >"$artifacts_dir/pre1-local-access03-fixture-transition.log" 2>&1
+  grep -q '^PASS ACCESS03 signed fixture transition confined to three reviewed Atlas relations;' \
+    "$artifacts_dir/pre1-local-access03-fixture-transition.log"
+
+  # A distinct SECOND baseline begins PRE1's own signed REST probe.
+  # The PRE1 RPC must restore every Atlas row exactly relative to this state.
+  phase="PRE1 local full-row baseline after ACCESS03 actor fixture transitions"
+  pre1_post_access03_snapshot="$runtime_dir/pre1-post-access03-fingerprints.json"
+  python3 "$repo_root/scripts/validate-atlas-access03c-pre1-local-row-integrity.py" \
+    --db-url "$database_url" --snapshot "$pre1_post_access03_snapshot" --mode capture \
+    >"$artifacts_dir/pre1-local-after-access03-baseline.log" 2>&1
+  grep -q '^PRE1 LOCAL row-integrity baseline captured:' \
+    "$artifacts_dir/pre1-local-after-access03-baseline.log"
+fi
+
+if [ "$pre1_rest_proof" = true ]; then
+  if [ "$signed_access03_zone_retirement_probe" != true ]; then
+    echo "PRE1 REST proof requires the existing signed ACCESS03 zone/RLS gate." >&2
+    exit 2
+  fi
+  phase="signed local PRE1 v1 REST RPC absence and retained v2 owner-positive"
+  python3 "$repo_root/scripts/validate-atlas-access03c-pre1-tending-rpc-signed-http.py" \
+    --db-url "$database_url" \
+    --output "$artifacts_dir/signed-access03c-pre1-rpc-summary.txt" \
+    >"$artifacts_dir/signed-access03c-pre1-rpc.log" 2>&1
+  test -s "$artifacts_dir/signed-access03c-pre1-rpc-summary.txt"
+  grep -q '^PASS ACCESS03C-PRE1 signed ' "$artifacts_dir/signed-access03c-pre1-rpc-summary.txt"
+fi
+
+# Exact full-row equality after PRE1's own signed RPC and scoped cleanup,
+# against a separate post-ACCESS03 fixture baseline. Earlier expected ACCESS03
+# transitions were independently reviewed and checked in the exact four
+# named relations, rather than being silently ignored.
+# This still does NOT prove Production historical row survival: the clone
+# imported Production SCHEMA and ROLES, not private data rows.
+if [ "$pre1_rest_proof" = true ]; then
+  phase="PRE1 local all-Atlas-row unchanged after PRE1 signed HTTP cleanup"
+  python3 "$repo_root/scripts/validate-atlas-access03c-pre1-local-row-integrity.py" \
+    --db-url "$database_url" --snapshot "$pre1_post_access03_snapshot" --mode verify \
+    >"$artifacts_dir/pre1-local-row-integrity-after-signed.log" 2>&1
+  grep -q '^PASS ACCESS03C-PRE1 local all-base-row identity/content conservation:' \
+    "$artifacts_dir/pre1-local-row-integrity-after-signed.log"
+fi
+
+if [ "$signed_access01_event_choices_probe" = true ]; then
+  phase="genuinely signed local ACCESS-01 Event identity versus wider Ledger disclosure"
+  python3 "$repo_root/scripts/validate-atlas-access01-event-choices-signed-http.py" \
+    --db-url "$database_url" \
+    --output "$artifacts_dir/signed-access01-event-choices-summary.txt" \
+    >"$artifacts_dir/signed-access01-event-choices.log" 2>&1
+  test -s "$artifacts_dir/signed-access01-event-choices-summary.txt"
+  grep -q '^PASS ACCESS-01' "$artifacts_dir/signed-access01-event-choices-summary.txt"
+fi
+
+if [ "$signed_venue_bed_probe" = true ]; then
+  phase="signed local Flower/Venue Bed source, replay, withdrawal and revoked-session matrix"
+  python3 "$repo_root/scripts/validate-atlas-venue-bed-signed-http.py" \
+    --db-url "$database_url" \
+    --output "$artifacts_dir/signed-venue-bed-summary.txt" \
+    >"$artifacts_dir/signed-venue-bed.log" 2>&1
+  test -s "$artifacts_dir/signed-venue-bed-summary.txt"
+  grep -q '^PASS' "$artifacts_dir/signed-venue-bed-summary.txt"
+fi
+
+if [ "$signed_http_probe" = true ]; then
+  phase="signed local HTTP API authorization matrix"
+  python3 "$repo_root/scripts/validate-atlas-c1-signed-http.py" \
+    --db-url "$database_url" \
+    --output "$artifacts_dir/signed-http-summary.txt" \
+    >"$artifacts_dir/signed-http.log" 2>&1
+fi
+if [ "$signed_date_http_probe" = true ]; then
+  phase="signed local Ledger date evidence HTTP authorization matrix"
+  python3 "$repo_root/scripts/validate-atlas-date-evidence-signed-http.py" \
+    --db-url "$database_url" \
+    --output "$artifacts_dir/signed-date-http-summary.txt" \
+    >"$artifacts_dir/signed-date-http.log" 2>&1
+fi
+if [ "$signed_schedule_preflight_probe" = true ]; then
+  phase="signed local source-scoped schedule preflight authorization matrix"
+  python3 "$repo_root/scripts/validate-atlas-schedule-preflight-signed-http.py" \
+    --db-url "$database_url" \
+    --output "$artifacts_dir/signed-schedule-preflight-summary.txt" \
+    >"$artifacts_dir/signed-schedule-preflight.log" 2>&1
+fi
+if [ "$signed_calendar_reader_probe" = true ]; then
+  phase="signed local ONE Calendar source-read authority matrix"
+  python3 "$repo_root/scripts/validate-atlas-one-calendar-signed-http.py" \
+    --db-url "$database_url" \
+    --output "$artifacts_dir/signed-one-calendar-summary.txt" \
+    >"$artifacts_dir/signed-one-calendar.log" 2>&1
+fi
+if [ "$signed_event_writer_probe" = true ]; then
+  phase="signed local canonical Event schedule writer and authority matrix"
+  python3 "$repo_root/scripts/validate-atlas-one-event-schedule-writer-signed-http.py" \
+    --db-url "$database_url" \
+    --output "$artifacts_dir/signed-one-event-writer-summary.txt" \
+    >"$artifacts_dir/signed-one-event-writer.log" 2>&1
+fi
+
+if [ "$signed_work_prerequisite_probe" = true ]; then
+  phase="signed local prerequisite owner/worker authority, history and concurrent cycle proof"
+  python3 "$repo_root/scripts/validate-atlas-work-prerequisite-signed-http.py" \
+    --db-url "$database_url" \
+    --output "$artifacts_dir/signed-work-prerequisite-summary.txt" \
+    >"$artifacts_dir/signed-work-prerequisite.log" 2>&1
+fi
+
+if [ "$signed_person_mail_probe" = true ]; then
+  phase="genuine signed local Person mailbox read, cutoff and revoke matrix"
+  python3 "$repo_root/scripts/validate-atlas-person-mail-signed-http.py" \
+    --db-url "$database_url" \
+    --output "$artifacts_dir/signed-person-mail-summary.txt" \
+    >"$artifacts_dir/signed-person-mail.log" 2>&1
+  test -s "$artifacts_dir/signed-person-mail-summary.txt"
+  grep -q '^PASS' "$artifacts_dir/signed-person-mail-summary.txt"
+fi
+
+if [ "$signed_unified_today_p0_probe" = true ]; then
+  phase="signed local Event privacy and Company date authority matrix"
+  python3 "$repo_root/scripts/validate-atlas-unified-today-p0-signed-http.py" \
+    --db-url "$database_url" \
+    --output "$artifacts_dir/signed-unified-today-p0-summary.txt" \
+    >"$artifacts_dir/signed-unified-today-p0.log" 2>&1
+  test -s "$artifacts_dir/signed-unified-today-p0-summary.txt"
+  grep -q '^PASS' "$artifacts_dir/signed-unified-today-p0-summary.txt"
+fi
+
+if [ "$signed_work_self_assignment_probe" = true ]; then
+  phase="signed native Ledger governor self-assignment and revocation matrix"
+  python3 "$repo_root/scripts/validate-atlas-work-self-assignment-signed-http.py" \
+    --db-url "$database_url" \
+    --output "$artifacts_dir/signed-work-self-assignment-summary.txt" \
+    >"$artifacts_dir/signed-work-self-assignment.log" 2>&1
+  test -s "$artifacts_dir/signed-work-self-assignment-summary.txt"
+  grep -q '^PASS' "$artifacts_dir/signed-work-self-assignment-summary.txt"
+fi
+
+if [ "$signed_native_intake_responsibility_probe" = true ]; then
+  phase="signed exact native Ledger intake responsibility and Result matrix"
+  python3 "$native_intake_proof" --db-url "$database_url" \
+    --output "$artifacts_dir/signed-native-intake-responsibility-summary.txt" \
+    >"$artifacts_dir/signed-native-intake-responsibility.log" 2>&1
+  test -s "$artifacts_dir/signed-native-intake-responsibility-summary.txt"
+  grep -q '^PASS native intake signed self-assignment' "$artifacts_dir/signed-native-intake-responsibility-summary.txt"
+fi
+
+if [ "$signed_native_work_journal_probe" = true ]; then
+  phase="signed governor recording and actual-day Work journal"
+  python3 "$native_work_journal_proof" --db-url "$database_url" \
+    --output "$artifacts_dir/signed-native-work-journal-summary.txt" \
+    >"$artifacts_dir/signed-native-work-journal.log" 2>&1
+  test -s "$artifacts_dir/signed-native-work-journal-summary.txt"
+  grep -q '^PASS signed governor recording' "$artifacts_dir/signed-native-work-journal-summary.txt"
+fi
+
+if [ "$signed_native_original_work_comments_probe" = true ]; then
+  phase="genuine local signed W07 original Work comments and revocation"
+  if [ "${W07_PROOF_SCOPE:-w07_signed_clone_test_only}" = "w07_shared_native_signed_clone_test_only" ]; then
+    phase="genuine local three-Person shared original Work"
+    python3 "$repo_root/candidates/atlas/atlas_native_original_work_comments_v1/native_self_participation/validate_signed_shared_work.py" \
+      --db-url "$database_url" \
+      --output "$artifacts_dir/signed-native-shared-work-summary.txt" \
+      >"$artifacts_dir/signed-native-shared-work.log" 2>&1
+    grep -q '^PASS three signed People' "$artifacts_dir/signed-native-shared-work-summary.txt"
+  elif [ "${W07_PROOF_SCOPE:-w07_signed_clone_test_only}" = "w07_signed_clone_test_only" ]; then
+    python3 "$repo_root/scripts/validate-atlas-native-original-work-comments-signed-http.py" \
+      --db-url "$database_url" \
+      --output "$artifacts_dir/signed-native-original-work-comments-summary.txt" \
+      >"$artifacts_dir/signed-native-original-work-comments.log" 2>&1
+    test -s "$artifacts_dir/signed-native-original-work-comments-summary.txt"
+    grep -q '^PASS W07 signed local GoTrue' "$artifacts_dir/signed-native-original-work-comments-summary.txt"
+  else
+    echo "Unrecognized W07 proof scope; refuse." >&2; exit 2
+  fi
+fi
+
+if [ "$signed_household_original_repair_probe" = true ]; then
+  phase="signed original Household Work repair and native Person projection"
+  python3 "$household_proof" --db-url "$database_url" \
+    --output "$artifacts_dir/signed-household-original-repair-summary.txt" \
+    >"$artifacts_dir/signed-household-original-repair.log" 2>&1
+  test -s "$artifacts_dir/signed-household-original-repair-summary.txt"
+  grep -q '^PASS signed original Household subject-pair seam:' "$artifacts_dir/signed-household-original-repair-summary.txt"
+fi
+
+if [ "$signed_household_lifecycle_probe" = true ]; then
+  phase="signed complete Laundry lifecycle and native Person projection"
+  python3 "$lifecycle_proof" --db-url "$database_url" \
+    --output "$artifacts_dir/signed-household-lifecycle-summary.txt" \
+    >"$artifacts_dir/signed-household-lifecycle.log" 2>&1
+  test -s "$artifacts_dir/signed-household-lifecycle-summary.txt"
+  grep -q '^PASS signed Laundry lifecycle:' "$artifacts_dir/signed-household-lifecycle-summary.txt"
+fi
+
+if [ "$signed_household_renewal_initial_probe" = true ]; then
+  phase="signed initial Laundry renewal and preserved lifecycle"
+  python3 "$renewal_initial_proof" --db-url "$database_url" \
+    --output "$artifacts_dir/signed-household-renewal-initial-summary.txt" \
+    >"$artifacts_dir/signed-household-renewal-initial.log" 2>&1
+  test -s "$artifacts_dir/signed-household-renewal-initial-summary.txt"
+  grep -q '^PASS signed Laundry renewal initial:' "$artifacts_dir/signed-household-renewal-initial-summary.txt"
+fi
+
+if [ "$signed_clean_renewal_initial_probe" = true ]; then
+  phase="signed initial Laundry renewal and preserved lifecycle"
+  python3 "$clean_initial_proof" --db-url "$database_url" \
+    --output "$artifacts_dir/signed-clean-renewal-initial-summary.txt" \
+    >"$artifacts_dir/signed-clean-renewal-initial.log" 2>&1
+  test -s "$artifacts_dir/signed-clean-renewal-initial-summary.txt"
+  grep -q '^PASS signed Laundry renewal initial:' "$artifacts_dir/signed-clean-renewal-initial-summary.txt"
+fi
+
+if [ "$signed_household_renewal_due_probe" = true ]; then
+  phase="signed due Laundry renewal and historical conservation"
+  python3 "$renewal_due_proof" --db-url "$database_url" \
+    --output "$artifacts_dir/signed-household-renewal-due-summary.txt" \
+    >"$artifacts_dir/signed-household-renewal-due.log" 2>&1
+  test -s "$artifacts_dir/signed-household-renewal-due-summary.txt"
+  grep -q '^PASS signed due renewal:' "$artifacts_dir/signed-household-renewal-due-summary.txt"
+fi
+
+if [ "$signed_clean_renewal_due_probe" = true ]; then
+  phase="signed due Laundry renewal and historical conservation"
+  python3 "$clean_due_proof" --db-url "$database_url" \
+    --output "$artifacts_dir/signed-clean-renewal-due-summary.txt" \
+    >"$artifacts_dir/signed-clean-renewal-due.log" 2>&1
+  test -s "$artifacts_dir/signed-clean-renewal-due-summary.txt"
+  grep -q '^PASS signed due renewal:' "$artifacts_dir/signed-clean-renewal-due-summary.txt"
+fi
+
+if [ "$signed_universal_original_work_probe" = true ]; then
+  phase="signed original Bed3/Bed4, worker disclosure denial and Household Laundry Actual"
+  python3 "$repo_root/scripts/validate-atlas-universal-original-work-signed-http.py" \
+    --db-url "$database_url" \
+    --output "$artifacts_dir/signed-universal-original-work-summary.txt" \
+    >"$artifacts_dir/signed-universal-original-work.log" 2>&1
+  test -s "$artifacts_dir/signed-universal-original-work-summary.txt"
+  grep -q '^PASS' "$artifacts_dir/signed-universal-original-work-summary.txt"
+  # Regression: original Event schedule authority must remain independent of
+  # newly admitted Household and per-Bed Work. Reuse its existing signed
+  # local C1 fixture/proof, never synthesize a second Event scheduler.
+  phase="signed original Event source and schedule-writer regression"
+  python3 "$repo_root/scripts/validate-atlas-one-event-schedule-writer-signed-http.py" \
+    --db-url "$database_url" \
+    --output "$artifacts_dir/signed-universal-original-work-event-regression.txt" \
+    >"$artifacts_dir/signed-universal-original-work-event-regression.log" 2>&1
+  test -s "$artifacts_dir/signed-universal-original-work-event-regression.txt"
+  grep -q '^PASS' "$artifacts_dir/signed-universal-original-work-event-regression.txt"
+fi
+
+if [ "$signed_ledger_reciprocal_probe" = true ]; then
+  phase="signed reciprocal Ledger roots, private intake and Person identity"
+  python3 "$repo_root/scripts/validate-atlas-ledger-reciprocal-signed-http.py" \
+    --db-url "$database_url" \
+    --output "$artifacts_dir/signed-ledger-reciprocal-summary.txt" \
+    >"$artifacts_dir/signed-ledger-reciprocal.log" 2>&1
+  test -s "$artifacts_dir/signed-ledger-reciprocal-summary.txt"
+  grep -q '^PASS' "$artifacts_dir/signed-ledger-reciprocal-summary.txt"
+fi
+
+if [ "$signed_ledger_disposition_v2_probe" = true ]; then
+  phase="signed root, worker, outsider Ledger intake disposition v2"
+  python3 "$repo_root/scripts/validate-atlas-ledger-intake-disposition-v2-signed-http.py" \
+    --db-url "$database_url" \
+    --output "$artifacts_dir/signed-ledger-disposition-v2-summary.txt" \
+    >"$artifacts_dir/signed-ledger-disposition-v2.log" 2>&1
+  test -s "$artifacts_dir/signed-ledger-disposition-v2-summary.txt"
+  grep -q '^PASS' "$artifacts_dir/signed-ledger-disposition-v2-summary.txt"
+fi
+
+if [ "$signed_personal_task_progress_probe" = true ]; then
+  phase="signed personal original progress, private paginated history and revocation"
+  python3 "$repo_root/scripts/validate-atlas-personal-task-progress-signed-http.py" \
+    --db-url "$database_url" \
+    --output "$artifacts_dir/signed-personal-task-progress-summary.txt" \
+    >"$artifacts_dir/signed-personal-task-progress.log" 2>&1
+  test -s "$artifacts_dir/signed-personal-task-progress-summary.txt"
+  grep -q '^PASS' "$artifacts_dir/signed-personal-task-progress-summary.txt"
+fi
+
+if [ "$signed_titus_object_title_probe" = true ]; then
+  phase="signed local original title changes and sealed edition custody"
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema'" >"$artifacts_dir/title-local-reload.log" 2>&1
+  python3 "$repo_root/scripts/validate-titus-object-title-signed-http.py" \
+    --db-url "$database_url" --output "$artifacts_dir/title-signed-receipt.txt" \
+    >"$artifacts_dir/title-signed-local.log" 2>&1
+  test "$(cat "$artifacts_dir/title-signed-receipt.txt")" = 'PASS independent local signed title proof'
+fi
+
+if [ "$signed_private_course_working_loop_probe" = true ]; then
+  phase="independent signed private Course working loop and revocation"
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema'" >"$artifacts_dir/private-course-reload.log" 2>&1
+  python3 "$repo_root/scripts/validate-private-course-working-loop-signed-http.py" \
+    --db-url "$database_url" --output "$artifacts_dir/private-course-signed-receipt.txt" \
+    >"$artifacts_dir/private-course-signed-local.log" 2>&1
+  test "$(cat "$artifacts_dir/private-course-signed-receipt.txt")" = 'PASS independent signed standing Course read and revocation proof'
+fi
+
+if [ "$signed_ordinary_native_work_probe" = true ]; then
+  phase="signed ordinary native Work original, lawful consent, allocation, plan and Result"
+  [[ "$database_url" =~ ^postgresql://postgres:postgres@127[.]0[.]0[.]1:[0-9]+/postgres$ ]]
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema'" \
+    >"$artifacts_dir/ordinary-native-work-reload.log" 2>&1
+  python3 "$ordinary_native_work_proof" --db-url "$database_url" \
+    --output "$artifacts_dir/signed-ordinary-native-work-receipt.txt" \
+    >"$artifacts_dir/signed-ordinary-native-work-local.log" 2>&1
+  test "$(cat "$artifacts_dir/signed-ordinary-native-work-receipt.txt")" = 'PASS newly authored native ordinary original exact consent, allocation, personal placement, same Result and counted carrier invariance'
+fi
+
+if [ "$signed_personal_connected_assignment_probe" = true ]; then
+  phase="signed atomic Personal and Ledger self creation on exact originals"
+  python3 "$personal_connected_assignment_proof" \
+    --db-url "$database_url" \
+    --output "$artifacts_dir/signed-compact-composer-creation-summary.txt" \
+    >"$artifacts_dir/signed-compact-composer-creation.log" 2>&1
+  test -s "$artifacts_dir/signed-compact-composer-creation-summary.txt"
+  grep -q '^PASS' "$artifacts_dir/signed-compact-composer-creation-summary.txt"
+fi
+
+if [ "$signed_personal_optional_date_probe" = true ]; then
+  phase="signed optional date on exact Personal originals"
+  python3 "$personal_optional_date_proof" \
+    --db-url "$database_url" \
+    --output "$artifacts_dir/signed-personal-optional-date-summary.txt" \
+    >"$artifacts_dir/signed-personal-optional-date.log" 2>&1
+  test -s "$artifacts_dir/signed-personal-optional-date-summary.txt"
+  grep -q '^PASS' "$artifacts_dir/signed-personal-optional-date-summary.txt"
+fi
+
+if [ "$signed_task_initial_details_probe" = true ]; then
+  phase="signed initial details on exact Personal originals"
+  python3 "$task_initial_details_proof" \
+    --db-url "$database_url" \
+    --output "$artifacts_dir/signed-task-initial-details-summary.txt" \
+    >"$artifacts_dir/signed-task-initial-details.log" 2>&1
+  test -s "$artifacts_dir/signed-task-initial-details-summary.txt"
+  grep -q '^PASS' "$artifacts_dir/signed-task-initial-details-summary.txt"
+fi
+
+if [ "$signed_personal_task_amendment_probe" = true ]; then
+  phase="signed personal task text/date amendment on disposable original"
+  python3 "$repo_root/scripts/validate-atlas-personal-task-amendment-signed-http.py" \
+    --db-url "$database_url" \
+    --output "$artifacts_dir/signed-personal-task-amendment-summary.txt" \
+    >"$artifacts_dir/signed-personal-task-amendment.log" 2>&1
+  test -s "$artifacts_dir/signed-personal-task-amendment-summary.txt"
+  grep -q '^PASS' "$artifacts_dir/signed-personal-task-amendment-summary.txt"
+fi
+
+if [ "$signed_native_work_release_probe" = true ]; then
+  phase="signed native original Work edit, date, own Results and revocation"
+  python3 "$repo_root/scripts/validate-atlas-native-work-release-signed-http.py" \
+    --db-url "$database_url" \
+    --output "$artifacts_dir/signed-native-work-release-summary.txt" \
+    >"$artifacts_dir/signed-native-work-release.log" 2>&1
+  test -s "$artifacts_dir/signed-native-work-release-summary.txt"
+  grep -q '^PASS' "$artifacts_dir/signed-native-work-release-summary.txt"
+fi
+
+if [ "$signed_care_single_done_probe" = true ]; then
+  phase="signed care physical Actual, source permission and universal Done"
+  python3 "$repo_root/scripts/validate-atlas-care-single-done-signed-http.py" \
+    --db-url "$database_url" \
+    --output "$artifacts_dir/signed-care-single-done-summary.txt" \
+    >"$artifacts_dir/signed-care-single-done.log" 2>&1
+  test -s "$artifacts_dir/signed-care-single-done-summary.txt"
+  grep -q '^PASS' "$artifacts_dir/signed-care-single-done-summary.txt"
+fi
+
+if [ "$signed_connected_work_prerequisite_probe" = true ]; then
+  phase="signed local person-native exact Work prerequisite projection"
+  python3 "$repo_root/scripts/validate-atlas-connected-work-prerequisite-signed-http.py" \
+    --db-url "$database_url" \
+    --output "$artifacts_dir/signed-connected-work-prerequisite-summary.txt" \
+    >"$artifacts_dir/signed-connected-work-prerequisite.log" 2>&1
+fi
+
+if [ "$signed_existing_person_auth_claim_probe" = true ]; then
+  phase="signed local canonical Person new-Auth claim, wrong recipient, retired credential and session revocation"
+  python3 "$repo_root/scripts/validate-shared-existing-person-auth-claim-signed-http.py" \
+    --db-url "$database_url" \
+    --output "$artifacts_dir/signed-person-auth-claim-summary.txt" \
+    >"$artifacts_dir/signed-person-auth-claim.log" 2>&1
+fi
+
+if [ "$signed_person_weight_probe" = true ]; then
+  phase="signed local Person weight recognition, first approval, future history and revocation"
+  python3 "$repo_root/scripts/validate-atlas-person-weight-signed-http.py" \
+    --db-url "$database_url" \
+    --output "$artifacts_dir/signed-person-weight-summary.txt" \
+    >"$artifacts_dir/signed-person-weight.log" 2>&1
+fi
+
+if [ "$signed_person_collections_probe" = true ]; then
+  phase="synthetic signed Person Collection fixture on disposable clone"
+  psql "$database_url" -X -v ON_ERROR_STOP=1 \
+    -f "$repo_root/validation/fixtures/20261023201945_atlas_person_deterministic_weight_v1.sql" \
+    >"$artifacts_dir/signed-person-collections-fixture.log" 2>&1
+  phase="genuine signed private Person Collection filing and privacy proof"
+  python3 "$repo_root/scripts/validate-atlas-person-collections-signed-http.py" \
+    --db-url "$database_url" \
+    --output "$artifacts_dir/signed-person-collections-summary.txt" \
+    >"$artifacts_dir/signed-person-collections.log" 2>&1
+fi
+
+if [ "$signed_person_period_probe" = true ]; then
+  phase="signed local source-qualified Person period history, exact cursor and privacy"
+  python3 "$repo_root/scripts/validate-atlas-person-period-signed-http.py" \
+    --db-url "$database_url" \
+    --output "$artifacts_dir/signed-person-period-summary.txt" \
+    >"$artifacts_dir/signed-person-period.log" 2>&1
+fi
+
+if [ "$signed_foundry_workspace_probe" = true ]; then
+  phase="genuine signed local Foundry workspace isolation, session revocation and pending-only subject scope"
+  python3 "$repo_root/scripts/validate-shared-foundry-workspace-signed-http.py" \
+    --db-url "$database_url" \
+    --output "$artifacts_dir/signed-foundry-workspace-summary.txt" \
+    >"$artifacts_dir/signed-foundry-workspace.log" 2>&1
+fi
+
+if [ "$signed_foundry_historical_probe" = true ]; then
+  phase="genuine signed local historical Foundry owner/nonowner/revocation matrix"
+  python3 "$repo_root/scripts/validate-shared-foundry-historical-continuity-signed-http.py" \
+    --db-url "$database_url" \
+    --output "$artifacts_dir/signed-foundry-historical-summary.txt" \
+    >"$artifacts_dir/signed-foundry-historical.log" 2>&1
+fi
+
+if [ "$signed_atlas_proper_inventory_probe" = true ]; then
+  phase="signed local Atlas Proper metadata-only inventory and revocation"
+  python3 "$repo_root/scripts/validate-atlas-proper-discovery-signed-http.py" \
+    --db-url "$database_url" \
+    --output "$artifacts_dir/signed-atlas-proper-inventory-summary.txt" \
+    >"$artifacts_dir/signed-atlas-proper-inventory.log" 2>&1
+fi
+
+if [ "$signed_atlas_proper_needs_probe" = true ]; then
+  phase="signed Atlas Proper developer journal, actual writes, idempotence and revocation"
+  python3 "$repo_root/scripts/validate-atlas-proper-developer-needs-signed-http.py" \
+    --db-url "$database_url" \
+    --output "$artifacts_dir/signed-atlas-proper-needs-summary.txt" \
+    >"$artifacts_dir/signed-atlas-proper-needs.log" 2>&1
+fi
+
+if [ "$signed_native_standing_work_probe" = true ]; then
+  phase="genuine signed native Ledger standing-Work Person authorization, acceptance and revocation"
+  python3 "$repo_root/scripts/validate-shared-native-standing-work-signed-http.py" \
+    --db-url "$database_url" \
+    --output "$artifacts_dir/signed-native-standing-work-summary.txt" \
+    >"$artifacts_dir/signed-native-standing-work.log" 2>&1
+fi
+
+if [ "$signed_universal_program_probe" = true ]; then
+  phase="real signed local universal Program v2 author and revocation authorization"
+  python3 "$repo_root/scripts/validate-atlas-universal-program-v2-signed-http.py" \
+    --db-url "$database_url" \
+    --output "$artifacts_dir/signed-universal-program-v2-summary.txt" \
+    >"$artifacts_dir/signed-universal-program-v2.log" 2>&1
+fi
+
+if [ "$signed_program_author_notes_probe" = true ]; then
+  phase="genuine signed Program author note owner, outsider and revocation matrix"
+  python3 "$repo_root/scripts/validate-atlas-program-author-notes-signed-http.py" \
+    --db-url "$database_url" \
+    --output "$artifacts_dir/signed-program-author-notes-summary.txt" \
+    >"$artifacts_dir/signed-program-author-notes.log" 2>&1
+fi
+
+if [ "$signed_program_source_identity_probe" = true ]; then
+  phase="signed local Program source identity/duplicate/fork/revocation matrix"
+  python3 "$repo_root/scripts/validate-atlas-program-source-identity-signed-http.py" \
+    --db-url "$database_url" \
+    --output "$artifacts_dir/signed-source-identity-summary.txt" \
+    >"$artifacts_dir/signed-source-identity.log" 2>&1
+fi
+
+if [ "$signed_program_author_probe" = true ]; then
+  phase="real signed local Program author, outsider, unbound, and revocation authorization"
+  python3 "$repo_root/scripts/validate-atlas-program-author-signed-http.py" \
+    --db-url "$database_url" \
+    --output "$artifacts_dir/signed-program-author-summary.txt" \
+    >"$artifacts_dir/signed-program-author.log" 2>&1
+fi
+
+
+if [ "$signed_private_callback_executor_probe" = true ] || [ "$signed_private_callback_runtime_probe" = true ]; then
+  # Supabase-managed storage.objects policies are intentionally absent from the
+  # production USER-schema-only dump. These eight existing released policies
+  # must be restored from their ORIGINAL immutable Noel SQL SOURCE, into this
+  # disposable local PostgreSQL clone ONLY, before invoking the unchanged
+  # canonical signed Storage/GoTrue fixture. Do not forge permissions or
+  # weaken the signed precondition. Refuse any altered source/shape.
+  phase="restore exact released native Storage policy parity in disposable clone only"
+  listening_generated_source="$repo_root/candidates/shared-listening-delivery-artifact-v1/generated_listening_storage_candidate.sql"
+  listening_original_source="$repo_root/candidates/shared-listening-delivery-artifact-v1/manuscript_original_registration_candidate.sql"
+  if [ "$(git hash-object "$listening_generated_source")" != 106268970a69c33c5a8d30d737e5d98af807ccfa ] ||
+     [ "$(git hash-object "$listening_original_source")" != de89478c094719912a9ac145af28e01186584c32 ]; then
+    echo 'REFUSE noncanonical native Storage policy source on callback clone.' >&2
+    exit 2
+  fi
+  python3 - "$listening_generated_source" "$listening_original_source" \
+    "$artifacts_dir/private-callback-existing-storage-policy-parity.sql" <<'PY_CALLBACK_EXISTING_STORAGE_POLICIES'
+import pathlib
+import re
+import sys
+
+generated, original, output = map(pathlib.Path, sys.argv[1:])
+names = (
+  "transcript_core_listening_render_insert_v1",
+  "transcript_core_listening_render_read_guard_v1",
+  "transcript_core_listening_render_update_guard_v1",
+  "transcript_core_listening_render_delete_guard_v1",
+  "transcript_core_manuscript_original_insert_guard_v1",
+  "transcript_core_manuscript_original_read_guard_v1",
+  "transcript_core_manuscript_original_update_guard_v1",
+  "transcript_core_manuscript_original_delete_guard_v1",
+)
+statements = []
+found = []
+for source in (generated, original):
+    content = source.read_text()
+    matches = list(re.finditer(
+        r"^CREATE POLICY ([a-z][a-z0-9_]*) ON storage[.]objects\s+([\s\S]*?);",
+        content, re.MULTILINE))
+    if len(matches) != 4 or content.count("CREATE POLICY ") != 4:
+        raise SystemExit("REFUSE changed original native Storage policy statement count")
+    for match in matches:
+        found.append(match.group(1))
+        statements.append(match.group(0))
+if tuple(found) != names or len(set(found)) != 8:
+    raise SystemExit("REFUSE altered original native Storage policy identity/order")
+
+escaped_names = ",".join("'" + name + "'" for name in names)
+# The source copy has NO DROP, no broad grant and no synthetic substitute.
+# Production's original eight policies are checked below by exact pg_policies
+# structural fingerprint, not merely by counting their names.
+sql = (
+    "BEGIN;\n"
+    "DO $policy_preflight$\nBEGIN\n"
+    " IF (SELECT count(*) FROM pg_policies WHERE schemaname='storage' "
+    "AND tablename='objects' AND (policyname LIKE "
+    "'transcript_core_listening_render_%_v1' OR policyname LIKE "
+    "'transcript_core_manuscript_original_%_v1')) <> 0 THEN\n"
+    "  RAISE EXCEPTION 'Existing clone Storage policies require reconciliation';\n"
+    " END IF;\n"
+    " IF (SELECT relrowsecurity FROM pg_class WHERE oid='storage.objects'::regclass) "
+    "IS DISTINCT FROM true THEN\n"
+    "  RAISE EXCEPTION 'Storage objects RLS must already be enabled';\n"
+    " END IF;\n"
+    "END $policy_preflight$;\n"
+    + "\n".join(statements) + "\n"
+    "DO $policy_postcondition$\nDECLARE actual text;\nBEGIN\n"
+    " IF (SELECT count(*) FROM pg_policies WHERE schemaname='storage' "
+    "AND tablename='objects' AND policyname IN (" + escaped_names +
+    ")) <> 8 THEN\n"
+    "  RAISE EXCEPTION 'Exact released native Storage policies missing';\n"
+    " END IF;\n"
+    " SELECT md5(string_agg(jsonb_build_object("
+    "'name',policyname,'cmd',cmd,'roles',roles,'permissive',permissive,"
+    "'qual',qual,'with_check',with_check)::text, E'\\n' ORDER BY policyname)) "
+    "INTO actual FROM pg_policies WHERE schemaname='storage' "
+    "AND tablename='objects' AND policyname IN (" + escaped_names + ");\n"
+    " IF actual IS DISTINCT FROM 'd3ba560a91e6c042fc1c8601d6df08c1' THEN\n"
+    "  RAISE EXCEPTION 'Clone Storage policy structure differs from read-only "
+    "production eight-policy fingerprint';\n"
+    " END IF;\n"
+    "END $policy_postcondition$;\n"
+    "COMMIT;\n"
+)
+output.write_text(sql)
+PY_CALLBACK_EXISTING_STORAGE_POLICIES
+  psql "$database_url" -X -v ON_ERROR_STOP=1 \
+    -f "$artifacts_dir/private-callback-existing-storage-policy-parity.sql" \
+    >"$artifacts_dir/private-callback-storage-policy-parity.log" 2>&1
+  if [ "$signed_private_callback_runtime_probe" = true ]; then
+    # No postgres-to-executor SET fixture: authenticate as the actual runtime
+    # role using the helper's in-memory, loopback-only disposable credential.
+    phase="genuine signed runtime login and native Storage proof"
+    psql "$database_url" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema'" >"$artifacts_dir/private-callback-local-reload.log" 2>&1
+    if [ "$signed_moonwell_application_probe" = true ]; then
+      (cd "$project_dir"; "$app_python" "$app_runtime/moonwell-application-proof/verify_private_callback_application_signed.py" \
+        --db-url "$database_url" --output "$artifacts_dir/signed-moonwell-application-summary.txt") \
+        >"$artifacts_dir/signed-moonwell-application.log" 2>&1
+      test "$(cat "$artifacts_dir/signed-moonwell-application-summary.txt")" = 'PASS exact held application driver and signed native Storage metadata, first-master/profile selection, private callbacks/replay/denial and disposable credential cleanup; loopback only, no production TLS or host activation.'
+    else
+    (cd "$project_dir"; python3 "$runtime_signed_proof" --db-url "$database_url" \
+      --output "$artifacts_dir/signed-private-callback-runtime-summary.txt") \
+      >"$artifacts_dir/signed-private-callback-runtime.log" 2>&1
+    test "$(cat "$artifacts_dir/signed-private-callback-runtime-summary.txt")" = 'PASS genuine disposable runtime login, fixed SET LOCAL callbacks, signed native GoTrue/Storage, transaction reset and denial; no publication or hosted credentials.'
+    fi
+    # Repeat exact passwordless ACL proof after temporary credential cleanup.
+    psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$candidate_validation" \
+      >"$artifacts_dir/runtime-post-cleanup-postconditions.log" 2>&1
+  else
+  # PostgreSQL 17 CREATEROLE automatically returns ADMIN but SET FALSE to
+  # the non-superuser creator. The protected localhost clone's trusted psql
+  # fixture cannot SET LOCAL ROLE without SET TRUE membership. Simulate only
+  # the future delegated host's SET boundary on this disposable clone;
+  # do NOT modify candidate SQL, real membership, login or credentials.
+  phase="local-only role SET membership for signed private callback simulation"
+  if [[ ! "$database_url" =~ ^postgresql://postgres:postgres@127[.]0[.]0[.]1:[0-9]+/postgres$ ]]; then
+    echo 'REFUSE private callback role fixture outside disposable loopback clone' >&2
+    exit 2
+  fi
+  psql "$database_url" -X -v ON_ERROR_STOP=1 \
+    >"$artifacts_dir/private-callback-local-role-set.log" 2>&1 <<'SQL_LOCAL_PRIVATE_CALLBACK_SET'
+BEGIN;
+DO $local_caller_preflight$
+BEGIN
+ IF session_user IS DISTINCT FROM 'postgres' OR current_user IS DISTINCT FROM 'postgres'
+   OR NOT EXISTS (
+     SELECT 1 FROM pg_roles
+     WHERE rolname='transcript_core_private_callback_executor_v1'
+       AND NOT rolcanlogin AND NOT rolsuper AND NOT rolbypassrls
+       AND NOT rolcreaterole AND NOT rolcreatedb
+   )
+ THEN RAISE EXCEPTION 'Refuse non-local or overpowered private callback role fixture'; END IF;
+END $local_caller_preflight$;
+GRANT transcript_core_private_callback_executor_v1 TO postgres
+  WITH SET TRUE, INHERIT FALSE;
+DO $local_caller_postcondition$
+BEGIN
+ IF NOT pg_has_role('postgres','transcript_core_private_callback_executor_v1','SET')
+    OR NOT EXISTS (
+      SELECT 1 FROM pg_auth_members m
+      JOIN pg_roles r ON r.oid=m.roleid
+      JOIN pg_roles u ON u.oid=m.member
+      WHERE r.rolname='transcript_core_private_callback_executor_v1'
+        AND u.rolname='postgres' AND m.set_option AND NOT m.inherit_option
+    )
+ THEN RAISE EXCEPTION 'Exact non-inherited localhost role SET membership missing'; END IF;
+END $local_caller_postcondition$;
+COMMIT;
+SQL_LOCAL_PRIVATE_CALLBACK_SET
+  phase="signed local private NOLOGIN callback executor and native Storage proof"
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema'" >"$artifacts_dir/private-callback-local-reload.log" 2>&1
+  (cd "$project_dir"; python3 "$private_callback_signed_proof" --db-url "$database_url" \
+    --output "$artifacts_dir/signed-private-callback-executor-summary.txt") \
+    >"$artifacts_dir/signed-private-callback-executor.log" 2>&1
+  test "$(cat "$artifacts_dir/signed-private-callback-executor-summary.txt")" = 'PASS signed local private callback executor: genuine GoTrue and Storage, private NOLOGIN wrapper, exact original/completion replay, viewer/outsider/anonymous/service and revoked-session denial; unpublished, clone only.'
+  fi
+fi
+
+if [ "$signed_generated_listening_storage_probe" = true ]; then
+  phase="signed local generated listening Storage upload and readback"
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema'" >"$artifacts_dir/listening-local-reload.log" 2>&1
+  (cd "$project_dir"; python3 "$listening_proof" --db-url "$database_url" \
+    --output "$artifacts_dir/signed-generated-listening-storage-summary.txt") \
+    >"$artifacts_dir/signed-generated-listening-storage.log" 2>&1
+  test "$(cat "$artifacts_dir/signed-generated-listening-storage-summary.txt")" = 'PASS signed local Storage and manuscript-original proof; bounded private native completion, replay and revocation denials; no publication.'
+fi
+
+if [ "$signed_private_mp3_profile_probe" = true ]; then
+  phase="signed local private MP3 profile GoTrue identities and source authorization"
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema'" >"$artifacts_dir/private-mp3-profile-local-reload.log" 2>&1
+  (cd "$project_dir"; python3 "$profile_signed_proof" --db-url "$database_url" \
+    --output "$artifacts_dir/signed-private-mp3-profile-summary.txt") \
+    >"$artifacts_dir/signed-private-mp3-profile.log" 2>&1
+  test "$(cat "$artifacts_dir/signed-private-mp3-profile-summary.txt")" = 'PASS signed local native private MP3 profile: exact owner/editor, viewer/outsider/anonymous/service denial, idempotence, source conflict, revoked role/session; no media or publication.'
+fi
+
+phase="candidate domain schema lint"
+cd "$project_dir"
+run_lint candidate
+
+phase="candidate lint delta comparison"
+python3 "$repo_root/scripts/compare-schema-lint.py" \
+  "$artifacts_dir/schema-lint-baseline.raw.log" \
+  "$artifacts_dir/schema-lint-candidate.raw.log" \
+  --artifacts-dir "$artifacts_dir"
+
+phase="local database advisors"
+help="$(supabase db advisors --help 2>&1 || true)"
+printf '%s\n' "$help" > "$artifacts_dir/advisors.log"
+if printf '%s\n' "$help" | grep -q -- '--local'; then
+  supabase db advisors --local >> "$artifacts_dir/advisors.log" 2>&1
+else
+  echo 'Pinned Supabase CLI does not expose local db advisors.' >> "$artifacts_dir/advisors.log"
+fi
+
+if [ "$pre1_rest_proof" = true ]; then
+  # Print no row bodies, IDs, notes, metadata or row digests into artifact.
+  printf '\nPRE1 TEST ONLY: all Atlas base tables unchanged before/after held SQL; exactly three known ACCESS03 fixture relations changed during its signed actor probe; all Atlas base tables unchanged before/after PRE1 signed REST cleanup. No Production data cloned.\n' \
+    >> "$artifacts_dir/summary.md"
+fi
+
+
+if [ "$signed_moonwell_application_probe" = true ]; then
+  printf '\nSIGNED Moonwell application: exact held source, real psycopg, genuine local GoTrue/Storage metadata and byte parity, canonical first-master/profile, private callbacks/replay/denial, cleanup. TEST ONLY; no production TLS, host activation or publication.\n' >> "$artifacts_dir/summary.md"
+elif [ "$signed_private_callback_runtime_probe" = true ]; then
+  printf '\nSIGNED private callback runtime: genuine dedicated password-authenticated loopback LOGIN, exact SET LOCAL two-wrapper transactions, native GoTrue/Storage, direct/unrelated-role denial, transaction reset, temporary password revoked and passwordless ACL postconditions rechecked. TEST ONLY; no production login, media, host or publication.\n' >> "$artifacts_dir/summary.md"
+fi
+if [ "$signed_private_callback_executor_probe" = true ]; then
+  printf '\\nSIGNED private callback executor: exact NOLOGIN two-function wrapper, genuine local GoTrue identities, original and render Storage byte readback, source/role/replay/revocation denials, no published media or live execution. TEST-ONLY.\\n' >> "$artifacts_dir/summary.md"
+fi
+if [ "$signed_private_mp3_profile_probe" = true ]; then
+  printf '\nSIGNED private MP3 profile: independent real GoTrue owner/editor/viewer/outsider; exact native source version, idempotence, cross-workspace denial, revoked membership/session and private table ACL all pass only on disposable clone. No media, publication or production release.\n' >> "$artifacts_dir/summary.md"
+fi
+if [ "$signed_generated_listening_storage_probe" = true ]; then
+  printf '\nSIGNED generated listening: genuine local GoTrue owner/editor/viewer/outsider, Storage upload and byte readback, exact object version, denial of replacement and revoked access. No canonical admission or release.\n' >> "$artifacts_dir/summary.md"
+fi
+if [ "$worker_day_queue_projection_proof" = true ]; then
+  test -s "$artifacts_dir/signed-work-prerequisite-summary.txt"
+  test -s "$artifacts_dir/worker-day-projection-all-atlas-row-after-candidate.log"
+  printf '\nHELD Worker Day projection: one exact existing function source replacement; synthetically verified future automatic queue exclusion and nonqueue preservation; all Atlas original base-table identities/content unchanged; genuine signed GoTrue owner/worker/outsider/no-seat, replay/concurrency/revocation prerequisite regression PASS. No due-bed writer cutover, live release, historical deletion or outside client closure.\n' >> "$artifacts_dir/summary.md"
+fi
+
+if [ "$orphan_queue_retirement_proof" = true ]; then
+  test -s "$artifacts_dir/signed-work-prerequisite-summary.txt"
+  printf '\nOrphan backfill TEST ONLY: exact function DROP RESTRICT, all local Atlas base-table rows unchanged immediately around deletion and postconditions; existing signed Work prerequisite regression passed afterwards. Synthetic Work fixture only; no historical Production row data or external caller closure.\n' >> "$artifacts_dir/summary.md"
+fi
+if [ "$signed_orphan_cancelled_trigger_fn_probe" = true ]; then
+  test -s "$artifacts_dir/signed-work-prerequisite-summary.txt"
+  test -s "$artifacts_dir/orphan-cancelled-trigger-all-atlas-row-after-candidate.log"
+  printf '\nHELD orphan cancelled-occurrence trigger-function TEST ONLY: one exact original DROP FUNCTION RESTRICT in disposable local PG17, all Atlas base-table identities and content conserved, genuine signed GoTrue owner/worker/outsider/no-seat and replay/concurrency/revocation prerequisite proof passed. Does not prove external caller absence and does not authorize production SQL, release or historical row deletion.\n' >> "$artifacts_dir/summary.md"
+fi
+
+if [ "$signed_anna_two_service_roots_probe" = true ]; then
+  test -s "$artifacts_dir/signed-work-prerequisite-summary.txt"
+  test -s "$artifacts_dir/anna-two-service-roots-all-atlas-row-after-candidate.log"
+  printf '\nHELD anna-two-service-roots branch TEST ONLY: exact 2 original DROP FUNCTION RESTRICT, all local Atlas base-relation identities and content unchanged, original genuinely signed GoTrue root/worker/outsider/no-seat prerequisite/revocation/concurrency proof passed. Independent private callers retired only by separate owner decision; no production SQL, release or history deletion.\n' >> "$artifacts_dir/summary.md"
+fi
+
+if [ "$signed_pot_up_retirement_probe" = true ]; then
+  test -s "$artifacts_dir/signed-work-prerequisite-summary.txt"
+  test -s "$artifacts_dir/pot-up-all-atlas-row-after-candidate.log"
+  printf '\nHELD pot-up branch TEST ONLY: exact 3 original DROP FUNCTION RESTRICT, all local Atlas base-relation identities and content unchanged, original genuinely signed GoTrue root/worker/outsider/no-seat prerequisite/revocation/concurrency proof passed. Independent private callers retired only by separate owner decision; no production SQL, release or history deletion.\n' >> "$artifacts_dir/summary.md"
+fi
+if [ "$signed_pressure_wash_retirement_probe" = true ]; then
+  test -s "$artifacts_dir/signed-work-prerequisite-summary.txt"
+  test -s "$artifacts_dir/pressure-wash-all-atlas-row-after-candidate.log"
+  printf '\nHELD pressure-wash branch TEST ONLY: exact three original DROP FUNCTION RESTRICT, all local Atlas base relation row identities and content unchanged, genuine local GoTrue root/worker/outsider/no-seat prerequisite/revocation/concurrency proof passed. Does NOT prove absence of external privileged service callers. No live SQL or production release.\n' >> "$artifacts_dir/summary.md"
+fi
+
+phase="complete"
+if [ "$signed_household_original_repair_probe" = true ]; then
+  printf '\nSIGNED Household repair test only: genuine independent local sessions, same original Need/Work/allocation, native Person read, physical Actual, member and session revocation. No production write or release.\n' >> "$artifacts_dir/summary.md"
+fi
+printf '\nMigration postconditions and local database advisors also completed successfully.\n' \
+  >> "$artifacts_dir/summary.md"
+if [ "$signed_http_probe" = true ]; then
+  printf '\nDisposable signed GoTrue + PostgREST HTTP authorization matrix also passed.\n' \
+    >> "$artifacts_dir/summary.md"
+fi
+if [ "$signed_access01_event_choices_probe" = true ]; then
+  printf '\nSIGNED ACCESS-01: exact Event identity without extra Work/roster; genuine separate local root, participant, outsider, other-root, withheld and revoked cases passed.\n' >> "$artifacts_dir/summary.md"
+fi
+if [ "$signed_person_mail_probe" = true ]; then
+  printf '\nSIGNED Person shared mail: true separate signed governor, recipient, outsider, cutoff, fallback, legacy-route and revocation tests.\n' >> "$artifacts_dir/summary.md"
+fi
+if [ "$signed_ledger_reciprocal_probe" = true ]; then
+  printf '\nSIGNED reciprocal native Ledger Work: independent GoTrue owner/worker/outsider, root scoping, non-disclosure, unassigned original, revocation, no shadow People/Principals passed.\n' >> "$artifacts_dir/summary.md"
+fi
+if [ "$signed_legacy_queue_owner_probe" = true ]; then
+  printf '\nSIGNED queue-owner reconciliation: independent local GoTrue owner/worker/outsider, wrong Ledger, stale original, replay, no Task fabrication or automatic Work and governing root cutoff passed.\n' >> "$artifacts_dir/summary.md"
+fi
+if [ "$signed_ledger_disposition_v2_probe" = true ]; then
+  printf '\nSIGNED Ledger disposition v2: independent GoTrue worker/governor/outsider, follow-up recovery, edited/rejected same original, idempotent retry, root cutoff and true 42501 denials.\n' >> "$artifacts_dir/summary.md"
+fi
+if [ "$signed_personal_task_progress_probe" = true ]; then
+  printf '\nSIGNED personal original progress: independent local GoTrue actors, cursor pagination, idempotency, transfer/completion/revocation denial and cleanup.\n' >> "$artifacts_dir/summary.md"
+fi
+if [ "$signed_ordinary_native_work_probe" = true ]; then
+  printf '\nSIGNED ordinary native Work: newly authored original, exact consent, concurrent allocation, personal placement, same Result and counted carrier invariance on disposable clone only.\n' >> "$artifacts_dir/summary.md"
+fi
+if [ "$signed_personal_connected_assignment_probe" = true ]; then
+  printf '\nSIGNED reciprocal Personal assignment: independent local GoTrue original send/share, day/backlog, authorship, one completion, privacy and revoke/reconnect.\n' >> "$artifacts_dir/summary.md"
+fi
+if [ "$signed_personal_task_amendment_probe" = true ]; then
+  printf '\nSIGNED personal original task: local GoTrue separation, revision edits, conflicts, replays, revocation, private text cleanup.\n' >> "$artifacts_dir/summary.md"
+fi
+if [ "$signed_native_work_release_probe" = true ]; then
+  printf '\nSIGNED native Work editing/date/status: local independent GoTrue actors, original identity, stale edit, Result privacy, current plan and revoked seat all passed.\n' >> "$artifacts_dir/summary.md"
+fi
+if [ "$signed_native_intake_responsibility_probe" = true ]; then
+  printf '\nSIGNED native Ledger intake: fixed source, same original, self assignment, unscheduled transfer, replay, signed own Result and revocation on disposable clone only.\n' >> "$artifacts_dir/summary.md"
+fi
+if [ "$signed_native_work_journal_probe" = true ]; then
+  printf '\nSIGNED native Work journal: governor recording, participant review, actual/recorded civil day, self vs other and revoked authority on disposable clone only.\n' >> "$artifacts_dir/summary.md"
+fi
+if [ "$signed_native_original_work_comments_probe" = true ]; then
+  if [ "${W07_PROOF_SCOPE:-w07_signed_clone_test_only}" = "w07_shared_native_signed_clone_test_only" ]; then
+    printf '\nSIGNED native shared Work: three independent People, two assigned, governor not carrying, notes, terminal and one rescheduled plan; no Production writes.\n' >> "$artifacts_dir/summary.md"
+  else
+    printf '\nSIGNED W07 original Work comments: four distinct local GoTrue sessions, scoped source read/write, denial, replay, paging and revocation. No Production writes.\n' >> "$artifacts_dir/summary.md"
+  fi
+fi
+if [ "$signed_work_self_assignment_probe" = true ]; then
+  printf '\\nSIGNED original Work: own-Person and other Person responsibility, exact idempotent replay, no forced plan/new Work, cross-Ledger denials and root/seat/session revocation passed on local clone.\\n' >> "$artifacts_dir/summary.md"
+fi
+if [ "$signed_unified_today_p0_probe" = true ]; then
+  printf '\nSIGNED unified Today P0: private Event title/detail/count isolation, exact governor grant/withhold, unrelated Work history denial, and signed worker Company date denial passed.\n' >> "$artifacts_dir/summary.md"
+fi
+if [ "$signed_calendar_reader_probe" = true ]; then
+  printf '\nSIGNED ONE Calendar read: governor, member, outsider, anonymous and revoked-permission checks passed locally.\n' \
+    >> "$artifacts_dir/summary.md"
+fi
+if [ "$signed_event_writer_probe" = true ]; then
+  printf '\nSIGNED One Event writer: root can correct one canonical Event; ordinary and outsider denied; stale sources, replay and revoked sessions passed.\n' \
+    >> "$artifacts_dir/summary.md"
+fi
+
+if [ "$signed_work_prerequisite_probe" = true ]; then
+  printf '\nSIGNED Work prerequisites: real GoTrue root, worker, outsider, no-seat denials; immutable history and concurrent cycle protection verified on disposable clone.\n' \
+    >> "$artifacts_dir/summary.md"
+fi
+
+if [ "$signed_connected_work_prerequisite_probe" = true ]; then
+  printf '\nSIGNED connected-Person prerequisite read: authentic direct Ledger Work assignment, original source, cross-Work denial and revoked sessions verified locally.\n' \
+    >> "$artifacts_dir/summary.md"
+fi
+if [ "$signed_foundry_workspace_probe" = true ]; then
+  printf '\nSIGNED Foundry workspace: real local GoTrue sessions, owner/outsider/unbound denial, idempotence, unreviewed subject custody, and revoked JWT session checks passed.\n' >> "$artifacts_dir/summary.md"
+fi
+
+if [ "$signed_foundry_historical_probe" = true ]; then
+  printf '\nSIGNED historical Foundry: independent real GoTrue owner/nonowner/unbound/anonymous, exact source history, source-only Implementation case registration and session revocation all passed in local clone.\n' >> "$artifacts_dir/summary.md"
+fi
+if [ "$signed_program_source_identity_probe" = true ]; then
+  printf '\nSIGNED author source identity: genuine local A/B/unbound sessions, duplicate/fork custody, private source lookup and active grant revocation passed.\n' >> "$artifacts_dir/summary.md"
+fi
+if [ "$signed_universal_program_probe" = true ]; then
+  printf '\nSIGNED universal Program v2: genuine GoTrue sessions, budget/goal/window source intent, immutable versions, foreign/unbound/anonymous denials and revocation passed.\n' >> "$artifacts_dir/summary.md"
+fi
+if [ "$signed_program_author_notes_probe" = true ]; then
+  printf '\nSIGNED author Program margin notes: independent genuine GoTrue sessions, private source anchors, append-only note history, denied cross-owner/anonymous/unbound access and revoked entitlement verified in disposable clone.\n' >> "$artifacts_dir/summary.md"
+fi
+if [ "$signed_atlas_proper_inventory_probe" = true ]; then
+  printf '\nSIGNED Atlas Proper discovery: real local operator, ordinary Principal, outsider, anonymous and revoked GoTrue sessions; no original source material or canonical mutation.\n' >> "$artifacts_dir/summary.md"
+fi
+if [ "$signed_atlas_proper_needs_probe" = true ]; then
+  printf '\nSIGNED Atlas Proper needs: independent practitioner creates and updates dated work; anonymous, ordinary and revoked sessions denied; no original source mutation.\n' >> "$artifacts_dir/summary.md"
+fi
+if [ "$signed_program_author_probe" = true ]; then
+  printf '\nSIGNED Program author: genuine separate GoTrue sessions, approved immutable versions, foreign/unbound/anonymous denial, replay defense, and entitlement revocation verified in disposable clone.\n' >> "$artifacts_dir/summary.md"
+fi
+if [ "$signed_native_standing_work_probe" = true ]; then
+  printf '\nSIGNED native standing Work: real independent owner/worker/outsider GoTrue sessions, zero memberships, recipient acceptance, exact responsibility, denied impersonation and revocation passed.\n' >> "$artifacts_dir/summary.md"
+fi
+if [ "$signed_person_collections_probe" = true ]; then
+  printf '\nSIGNED Person Collections: independent GoTrue sessions, original filing/readback, privacy, move and retry verified only in isolated clone.\n' \
+    >> "$artifacts_dir/summary.md"
+fi
+if [ "$signed_person_period_probe" = true ]; then
+  printf '\nSIGNED Person period history: real local GoTrue sessions, original source standing, exact cursor and cross-Person denial passed.\n' \
+    >> "$artifacts_dir/summary.md"
+fi
+if [ "$signed_person_weight_probe" = true ]; then
+  printf '\nSIGNED Person weight history: separate genuine local GoTrue sessions, first pattern approval, repeat approval, cross-person denial, subsequent source and revocation verified.\n' \
+    >> "$artifacts_dir/summary.md"
+fi
+if [ "$signed_existing_person_auth_claim_probe" = true ]; then
+  printf '\nSIGNED existing Person new Auth binding: actual local GoTrue recipient, native Ledger steward, wrong-email, repeated claim and revoked-session checks passed.\n' \
+    >> "$artifacts_dir/summary.md"
+fi
+,re.I)
+found=[]
+for line in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines():
+    m=pattern.fullmatch(line)
+    if m:
+        found.append({"operation":m[1],"privilege":m[2],"function":m[3],"arguments":m[4],
+                      "direction":m[5],"roles":m[6],"commented":line.lstrip().startswith("--")})
+Path(sys.argv[2]).write_text(json.dumps({"scope":"already-authorized schema dump text; absence of a statement is not live ACL evidence",
+                                       "statements":found},indent=2)+"\n")
+PY
+fi
+
 if [ "$signed_sk101_standing_management_probe" = true ] &&
    [[ "$(basename "$candidate_migration")" = 20261203021156_shared_sk101_standing_management_v1.sql ]]; then
   phase="numbered SK101 disposable clone ACL parity"
