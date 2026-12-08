@@ -150,6 +150,14 @@ for fragment in ["atlas_ordinary_native_work_unscheduled_result_clone_only_v1","
     if fragment not in harness:
         errors.append('Missing held unscheduled Result local gate: '+fragment)
 
+# Exact independent native plan transition clone variants, no new snapshot exception.
+for fragment in ["0ce3e4248010a100162a1f8c689f049aab911b79","8a3de698d88500de078a3656d4270834202d9c33","909c28747ca71c7f3820b61f34ffe1ace6a489bb","b20dbb75ab4453fd1f5d374c07d66bdbba880956","78a163e06573a85fbdaf7c4e62dfbd0dfe4ccd5d","atlas_native_plan_transition_baseline_clone_only_v1","atlas_native_plan_transition_consolidated_clone_only_v1","held-native-plan-transition-baseline","held-native-plan-transition-consolidated","Exact owner-held native plan transition baseline authorization required","Exact owner-held native plan transition consolidated authorization required"]:
+    if fragment not in workflow:
+        errors.append('Missing exact native plan transition workflow gate: '+fragment)
+for fragment in ["8a3de698d88500de078a3656d4270834202d9c33","909c28747ca71c7f3820b61f34ffe1ace6a489bb","b20dbb75ab4453fd1f5d374c07d66bdbba880956","78a163e06573a85fbdaf7c4e62dfbd0dfe4ccd5d","atlas_native_plan_transition_(baseline|consolidated)_clone_only_v1","--variant \"$native_plan_transition_variant\"","--trace-output \"$artifacts_dir/native-plan-transition-trace.json\"","PASS native five-entrance mechanical compatibility: signed actor, exact allocation, place/move/withdraw, dated and undated assignment, creation/retry, consent, deadline, root revocation, plan history and legacy row invariance","Compare exact normalized trace to the other independently authorized variant"]:
+    if fragment not in harness:
+        errors.append('Missing exact native plan transition local gate: '+fragment)
+
 # Exact held generated listening scope: no new protected workflow or hosted writer.
 for fragment in (
     '66422d71e46daa14a2693043d6059c6ea35ca04d', '1c7b398136b399983b1acdb2712b70958761d768', '106268970a69c33c5a8d30d737e5d98af807ccfa', 'de89478c094719912a9ac145af28e01186584c32', 'e7d3f38887ea1419940bf371f1dbb8aea7b16455',
