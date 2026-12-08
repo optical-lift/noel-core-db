@@ -319,7 +319,7 @@ jobs:
           if title == 'Production schema validation request: Atlas held native plan transition baseline':
               expected = {'diagnostic_scope':'atlas_native_plan_transition_baseline_clone_only_v1',
                           'release_lane':'atlas','production_target':'zirqkouammpwxlqfbsvf',
-                          'candidate_sha':'0ce3e4248010a100162a1f8c689f049aab911b79'}
+                          'candidate_sha':'77b2ecb2e4635fe5ebb8f02d198bcf1a2794956e'}
               if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
                   raise SystemExit('Exact owner-held native plan transition baseline authorization required')
               with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
@@ -331,7 +331,7 @@ jobs:
           if title == 'Production schema validation request: Atlas held native plan transition consolidated':
               expected = {'diagnostic_scope':'atlas_native_plan_transition_consolidated_clone_only_v1',
                           'release_lane':'atlas','production_target':'zirqkouammpwxlqfbsvf',
-                          'candidate_sha':'0ce3e4248010a100162a1f8c689f049aab911b79'}
+                          'candidate_sha':'77b2ecb2e4635fe5ebb8f02d198bcf1a2794956e'}
               if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
                   raise SystemExit('Exact owner-held native plan transition consolidated authorization required')
               with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
@@ -1489,14 +1489,14 @@ jobs:
 
           # Exact native plan transition, separately authorized baseline and changed clone.
           if [[ "$RELEASE_LANE" == "atlas" && ( "$MIGRATION_VERSION" == "held-native-plan-transition-baseline" || "$MIGRATION_VERSION" == "held-native-plan-transition-consolidated" ) ]]; then
-            test "$(git -C candidate rev-parse HEAD)" = 0ce3e4248010a100162a1f8c689f049aab911b79
+            test "$(git -C candidate rev-parse HEAD)" = 77b2ecb2e4635fe5ebb8f02d198bcf1a2794956e
             native_dir="candidate/candidates/atlas/atlas_personal_connected_task_creation_v1"
             base_sql="$native_dir/native_plan_transition_baseline_held.sql"
             changed_sql="$native_dir/native_plan_transition_consolidation_held.sql"
             proof="$native_dir/validate_signed_native_plan_transition.py"
             fixture="validation/fixtures/20261030194205_atlas_native_work_edit_date_unified_release_20261030.sql"
-            test "$(git hash-object "$base_sql")" = 8a3de698d88500de078a3656d4270834202d9c33
-            test "$(git hash-object "$changed_sql")" = 909c28747ca71c7f3820b61f34ffe1ace6a489bb
+            test "$(git hash-object "$base_sql")" = 0d8fc9ed844d5d8caff39a0fca9fb5d5c7228ecd
+            test "$(git hash-object "$changed_sql")" = 2554236737e7dba3c6b6167745ce89c338cdcaec
             test "$(git hash-object "$proof")" = b20dbb75ab4453fd1f5d374c07d66bdbba880956
             test "$(git hash-object "$fixture")" = 78a163e06573a85fbdaf7c4e62dfbd0dfe4ccd5d
             test "$(git hash-object scripts/validate-atlas-c1-signed-http.py)" = 1b82e698705e473280f1fc55b0e762bce243effb
