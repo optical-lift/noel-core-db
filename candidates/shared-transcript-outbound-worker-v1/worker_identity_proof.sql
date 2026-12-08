@@ -17,16 +17,20 @@ INSERT INTO transcript_core.outbound_worker_assignments_v1(workspace_id,worker_i
  VALUES('31000000-0000-4000-8000-000000000001','31000000-0000-4000-8000-000000000009',true);
 SELECT set_config('test.worker_revision',assignment_revision::text,true)
  FROM transcript_core.outbound_worker_assignments_v1;
+SELECT set_config('test.producer_revision',outbound_authorization_revision::text,true)
+ FROM transcript_core.workspace_memberships
+ WHERE workspace_id='31000000-0000-4000-8000-000000000001'
+ AND user_id='00000000-0000-0000-0000-000000001101';
 SET LOCAL ROLE transcript_core_outbound_job_writer_v1;
 INSERT INTO transcript_core.processing_jobs(id,workspace_id,job_type,source_asset_id,
  outbound_worker_id,outbound_assignment_revision,outbound_production_id,outbound_revision_id,outbound_profile_id,
- outbound_producer_id,outbound_session_id,outbound_input_sha256)
+ outbound_producer_id,outbound_producer_membership_revision,outbound_session_id,outbound_input_sha256)
 VALUES ('31000000-0000-4000-8000-000000000008','31000000-0000-4000-8000-000000000001',
  'admit_private_audiobook','31000000-0000-4000-8000-000000000002',
  '31000000-0000-4000-8000-000000000009',current_setting('test.worker_revision')::uuid,
  '31000000-0000-4000-8000-000000000005','31000000-0000-4000-8000-000000000004',
  '31000000-0000-4000-8000-000000000006','00000000-0000-0000-0000-000000001101',
- '00000000-0000-0000-0000-000000002101',repeat('b',64));
+ current_setting('test.producer_revision')::uuid,'00000000-0000-0000-0000-000000002101',repeat('b',64));
 RESET ROLE;
 -- A superuser SET ROLE alone does not establish the expected session principal.
 SET LOCAL ROLE transcript_core_moonwell_job_runtime_v1;
@@ -77,6 +81,32 @@ SELECT pg_temp.worker_deny('SELECT transcript_core_worker_v1.heartbeat_v1(''3100
 RESET SESSION AUTHORIZATION;
 UPDATE transcript_core.workspace_memberships SET role='owner'
  WHERE workspace_id='31000000-0000-4000-8000-000000000001' AND user_id='00000000-0000-0000-0000-000000001101';
+DO $
+DECLARE v uuid;
+BEGIN
+ SELECT outbound_authorization_revision INTO v FROM transcript_core.workspace_memberships
+ WHERE workspace_id='31000000-0000-4000-8000-000000000001' AND user_id='00000000-0000-0000-0000-000000001101';
+ IF v IS NOT DISTINCT FROM current_setting('test.producer_revision')::uuid THEN
+  RAISE EXCEPTION 'PRODUCER_REVISION_RESURRECTED';
+ END IF;
+ UPDATE transcript_core.workspace_memberships SET outbound_authorization_revision=current_setting('test.producer_revision')::uuid
+ WHERE workspace_id='31000000-0000-4000-8000-000000000001' AND user_id='00000000-0000-0000-0000-000000001101';
+ IF NOT EXISTS(SELECT 1 FROM transcript_core.workspace_memberships
+ WHERE workspace_id='31000000-0000-4000-8000-000000000001' AND user_id='00000000-0000-0000-0000-000000001101'
+ AND outbound_authorization_revision=v) THEN RAISE EXCEPTION 'CALLER_REVISION_ACCEPTED'; END IF;
+END $;
+SET LOCAL SESSION AUTHORIZATION transcript_core_moonwell_job_runtime_v1;
+SELECT pg_temp.worker_deny('SELECT transcript_core_worker_v1.heartbeat_v1(''31000000-0000-4000-8000-000000000001'',''31000000-0000-4000-8000-000000000008'',1,current_setting(''test.worker_lease'')::uuid)',
+ '42501','OUTBOUND_PRODUCER_NOT_CURRENT');
+RESET SESSION AUTHORIZATION;
+DELETE FROM transcript_core.workspace_memberships
+ WHERE workspace_id='31000000-0000-4000-8000-000000000001' AND user_id='00000000-0000-0000-0000-000000001101';
+INSERT INTO transcript_core.workspace_memberships(workspace_id,user_id,role,outbound_authorization_revision)
+ VALUES('31000000-0000-4000-8000-000000000001','00000000-0000-0000-0000-000000001101','owner',current_setting('test.producer_revision')::uuid);
+SET LOCAL SESSION AUTHORIZATION transcript_core_moonwell_job_runtime_v1;
+SELECT pg_temp.worker_deny('SELECT transcript_core_worker_v1.heartbeat_v1(''31000000-0000-4000-8000-000000000001'',''31000000-0000-4000-8000-000000000008'',1,current_setting(''test.worker_lease'')::uuid)',
+ '42501','OUTBOUND_PRODUCER_NOT_CURRENT');
+RESET SESSION AUTHORIZATION;
 UPDATE transcript_core.outbound_worker_assignments_v1 SET enabled=false;
 SET LOCAL SESSION AUTHORIZATION transcript_core_moonwell_job_runtime_v1;
 SELECT pg_temp.worker_deny('SELECT transcript_core_worker_v1.claim_next_v1(''31000000-0000-4000-8000-000000000001'')',
@@ -105,4 +135,4 @@ BEGIN
  END LOOP;
 END $$;
 ROLLBACK;
-SELECT 'OUTBOUND_WORKER_PRINCIPAL_PASS: session identity, claim, heartbeat, producer revocation, assignment revision, ACLs; NOLOGIN' AS result;
+SELECT 'OUTBOUND_WORKER_PRINCIPAL_PASS: session identity, claim, heartbeat, producer downgrade/restore and delete/reinsert denial, revision tampering denial, assignment revision, ACLs; NOLOGIN' AS result;

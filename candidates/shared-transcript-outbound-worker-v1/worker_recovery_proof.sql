@@ -11,23 +11,29 @@ INSERT INTO transcript_core.productions(id,workspace_id) VALUES
  ('31000000-0000-4000-8000-000000000020','31000000-0000-4000-8000-000000000001');
 SELECT set_config('test.recovery_revision',assignment_revision::text,true)
  FROM transcript_core.outbound_worker_assignments_v1;
+SELECT set_config('test.owner_revision',outbound_authorization_revision::text,true)
+ FROM transcript_core.workspace_memberships WHERE workspace_id='31000000-0000-4000-8000-000000000001'
+ AND user_id='00000000-0000-0000-0000-000000001101';
+SELECT set_config('test.viewer_revision',outbound_authorization_revision::text,true)
+ FROM transcript_core.workspace_memberships WHERE workspace_id='31000000-0000-4000-8000-000000000001'
+ AND user_id='00000000-0000-0000-0000-000000001102';
 SET LOCAL ROLE transcript_core_outbound_job_writer_v1;
 INSERT INTO transcript_core.processing_jobs(id,workspace_id,job_type,source_asset_id,
  outbound_worker_id,outbound_assignment_revision,outbound_production_id,outbound_revision_id,outbound_profile_id,
- outbound_producer_id,outbound_session_id,outbound_input_sha256)
+ outbound_producer_id,outbound_producer_membership_revision,outbound_session_id,outbound_input_sha256)
 VALUES
  ('31000000-0000-4000-8000-000000000008','31000000-0000-4000-8000-000000000001',
  'admit_private_audiobook','31000000-0000-4000-8000-000000000002',
  '31000000-0000-4000-8000-000000000009',current_setting('test.recovery_revision')::uuid,
  '31000000-0000-4000-8000-000000000005','31000000-0000-4000-8000-000000000004',
  '31000000-0000-4000-8000-000000000006','00000000-0000-0000-0000-000000001102',
- '00000000-0000-0000-0000-000000002102',repeat('a',64)),
+ current_setting('test.viewer_revision')::uuid,'00000000-0000-0000-0000-000000002102',repeat('a',64)),
  ('31000000-0000-4000-8000-000000000021','31000000-0000-4000-8000-000000000001',
  'admit_private_audiobook','31000000-0000-4000-8000-000000000002',
  '31000000-0000-4000-8000-000000000009',current_setting('test.recovery_revision')::uuid,
  '31000000-0000-4000-8000-000000000020','31000000-0000-4000-8000-000000000004',
  '31000000-0000-4000-8000-000000000006','00000000-0000-0000-0000-000000001101',
- '00000000-0000-0000-0000-000000002101',repeat('b',64));
+ current_setting('test.owner_revision')::uuid,'00000000-0000-0000-0000-000000002101',repeat('b',64));
 RESET ROLE;
 SET LOCAL SESSION AUTHORIZATION transcript_core_moonwell_job_runtime_v1;
 DO $$

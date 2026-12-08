@@ -28,13 +28,13 @@ SELECT set_config('test.outbound_assignment_revision',assignment_revision::text,
 SET ROLE transcript_core_outbound_job_writer_v1;
 INSERT INTO transcript_core.processing_jobs(id,workspace_id,job_type,source_asset_id,
  outbound_worker_id,outbound_assignment_revision,outbound_production_id,outbound_revision_id,outbound_profile_id,
- outbound_producer_id,outbound_session_id,outbound_input_sha256)
+ outbound_producer_id,outbound_producer_membership_revision,outbound_session_id,outbound_input_sha256)
 VALUES ('31000000-0000-4000-8000-000000000008','31000000-0000-4000-8000-000000000001',
  'admit_private_audiobook','31000000-0000-4000-8000-000000000002',
  '31000000-0000-4000-8000-000000000009',current_setting('test.outbound_assignment_revision')::uuid,
  '31000000-0000-4000-8000-000000000005',
  '31000000-0000-4000-8000-000000000004','31000000-0000-4000-8000-000000000006',
- '31000000-0000-4000-8000-000000000010','31000000-0000-4000-8000-000000000011',repeat('b',64));
+ '31000000-0000-4000-8000-000000000010',gen_random_uuid(),'31000000-0000-4000-8000-000000000011',repeat('b',64));
 DO $$ BEGIN
  IF (SELECT count(*) FROM transcript_core.processing_jobs)<>1 THEN RAISE EXCEPTION 'WRITER_READS_LEGACY'; END IF;
 END $$;

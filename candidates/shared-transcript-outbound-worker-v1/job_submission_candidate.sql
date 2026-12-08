@@ -9,12 +9,12 @@ BEGIN;
 -- never admit any client or runtime role to this bridge or its owner role.
 CREATE FUNCTION transcript_core.insert_outbound_audiobook_job_v1(
  p_workspace uuid,p_production uuid,p_revision uuid,p_asset uuid,p_profile uuid,
- p_worker uuid,p_assignment_revision uuid,p_producer uuid,p_session uuid,p_export_id text
+ p_worker uuid,p_assignment_revision uuid,p_producer uuid,p_membership_revision uuid,p_session uuid,p_export_id text
 ) RETURNS uuid LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $insert$
 DECLARE j transcript_core.processing_jobs%ROWTYPE;
 BEGIN
  IF p_workspace IS NULL OR p_production IS NULL OR p_revision IS NULL OR p_asset IS NULL
- OR p_profile IS NULL OR p_worker IS NULL OR p_assignment_revision IS NULL OR p_producer IS NULL OR p_session IS NULL
+ OR p_profile IS NULL OR p_worker IS NULL OR p_assignment_revision IS NULL OR p_producer IS NULL OR p_membership_revision IS NULL OR p_session IS NULL
  OR p_export_id IS NULL OR p_export_id !~ '^[0-9a-f]{64}$' THEN
   RAISE EXCEPTION USING ERRCODE='22023',MESSAGE='EXACT_OUTBOUND_INTENT_REQUIRED';
  END IF;
@@ -24,24 +24,24 @@ BEGIN
  WHERE job_type='admit_private_audiobook' AND outbound_production_id=p_production FOR UPDATE;
  IF FOUND THEN
   IF (j.workspace_id,j.source_asset_id,j.outbound_revision_id,j.outbound_profile_id,
-      j.outbound_worker_id,j.outbound_assignment_revision,j.outbound_producer_id,j.outbound_session_id,j.outbound_input_sha256)
-    IS DISTINCT FROM (p_workspace,p_asset,p_revision,p_profile,p_worker,p_assignment_revision,p_producer,p_session,p_export_id)
+      j.outbound_worker_id,j.outbound_assignment_revision,j.outbound_producer_id,j.outbound_producer_membership_revision,j.outbound_session_id,j.outbound_input_sha256)
+    IS DISTINCT FROM (p_workspace,p_asset,p_revision,p_profile,p_worker,p_assignment_revision,p_producer,p_membership_revision,p_session,p_export_id)
   THEN RAISE EXCEPTION USING ERRCODE='23505',MESSAGE='OUTBOUND_INTENT_CONFLICT'; END IF;
   RETURN j.id;
  END IF;
  INSERT INTO transcript_core.processing_jobs(id,workspace_id,job_type,source_asset_id,
   outbound_production_id,outbound_revision_id,outbound_profile_id,outbound_worker_id,
-  outbound_assignment_revision,outbound_producer_id,outbound_session_id,outbound_input_sha256)
+  outbound_assignment_revision,outbound_producer_id,outbound_producer_membership_revision,outbound_session_id,outbound_input_sha256)
  VALUES(gen_random_uuid(),p_workspace,'admit_private_audiobook',p_asset,
-  p_production,p_revision,p_profile,p_worker,p_assignment_revision,p_producer,p_session,p_export_id)
+  p_production,p_revision,p_profile,p_worker,p_assignment_revision,p_producer,p_membership_revision,p_session,p_export_id)
  RETURNING id INTO j.id;
  RETURN j.id;
 END $insert$;
-ALTER FUNCTION transcript_core.insert_outbound_audiobook_job_v1(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,text)
+ALTER FUNCTION transcript_core.insert_outbound_audiobook_job_v1(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,text)
  OWNER TO transcript_core_outbound_job_writer_v1;
-REVOKE ALL ON FUNCTION transcript_core.insert_outbound_audiobook_job_v1(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,text)
+REVOKE ALL ON FUNCTION transcript_core.insert_outbound_audiobook_job_v1(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,text)
  FROM PUBLIC,anon,authenticated,service_role,transcript_core_private_callback_runtime_v1,transcript_core_private_callback_executor_v1;
-GRANT EXECUTE ON FUNCTION transcript_core.insert_outbound_audiobook_job_v1(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,text)
+GRANT EXECUTE ON FUNCTION transcript_core.insert_outbound_audiobook_job_v1(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,text)
  TO postgres;
 
 -- This private source operation is still owner-only, not a Data API RPC.
@@ -56,6 +56,7 @@ DECLARE
  v_assignment_revision uuid;
  v_job uuid;
  v_producer uuid;
+ v_membership_revision uuid;
  v_session uuid;
 BEGIN
  IF p_export_id IS NULL OR p_export_id !~ '^[0-9a-f]{64}$' THEN
@@ -65,6 +66,11 @@ BEGIN
   p_workspace,p_production,p_revision,p_asset,p_profile);
  v_producer:=(src->>'producerId')::uuid;
  v_session:=(src->>'producerSessionId')::uuid;
+ SELECT m.outbound_authorization_revision INTO v_membership_revision
+ FROM transcript_core.workspace_memberships m
+ WHERE m.workspace_id=p_workspace AND m.user_id=v_producer AND m.role IN ('owner','editor')
+ FOR SHARE;
+ IF NOT FOUND THEN RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='OUTBOUND_PRODUCER_NOT_CURRENT'; END IF;
  SELECT a.worker_id,a.assignment_revision INTO v_worker,v_assignment_revision FROM transcript_core.outbound_worker_assignments_v1 a
  WHERE a.workspace_id=p_workspace AND a.enabled IS TRUE FOR SHARE;
  IF NOT FOUND THEN
@@ -77,7 +83,7 @@ BEGIN
   RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='OUTBOUND_PRODUCER_EXPIRED';
  END IF;
  v_job:=transcript_core.insert_outbound_audiobook_job_v1(p_workspace,p_production,
-  p_revision,p_asset,p_profile,v_worker,v_assignment_revision,v_producer,v_session,p_export_id);
+  p_revision,p_asset,p_profile,v_worker,v_assignment_revision,v_producer,v_membership_revision,v_session,p_export_id);
  -- A blocked writer call must not consume the authorization deadline.
  IF (auth.jwt()->>'exp')::bigint<=extract(epoch FROM clock_timestamp())
  OR NOT EXISTS(SELECT 1 FROM auth.sessions s WHERE s.id=v_session AND s.user_id=v_producer

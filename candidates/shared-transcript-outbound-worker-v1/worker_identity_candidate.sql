@@ -43,13 +43,14 @@ GRANT EXECUTE ON FUNCTION transcript_core.require_moonwell_worker_context_v1(uui
 
 -- Current persisted producer eligibility, not JWT issuance or signed delegation.
 -- A separate genuine signed producer session is required for native completion.
-CREATE FUNCTION transcript_core.require_outbound_producer_current_v1(p_workspace uuid,p_user uuid,p_session uuid)
+CREATE FUNCTION transcript_core.require_outbound_producer_current_v1(p_workspace uuid,p_user uuid,p_session uuid,p_membership_revision uuid)
 RETURNS void LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $producer$
 BEGIN
  PERFORM 1 FROM auth.users u JOIN auth.sessions s ON s.user_id=u.id
  JOIN transcript_core.workspace_memberships m ON m.user_id=u.id
  WHERE u.id=p_user AND s.id=p_session AND m.workspace_id=p_workspace
- AND m.role IN ('owner','editor') AND u.is_anonymous IS FALSE
+ AND m.role IN ('owner','editor') AND m.outbound_authorization_revision=p_membership_revision
+ AND u.is_anonymous IS FALSE
  AND u.deleted_at IS NULL AND u.email_confirmed_at IS NOT NULL
  AND (u.banned_until IS NULL OR u.banned_until<=clock_timestamp())
  AND (s.not_after IS NULL OR s.not_after>clock_timestamp()) FOR SHARE OF u,s,m;
@@ -57,10 +58,10 @@ BEGIN
   RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='OUTBOUND_PRODUCER_NOT_CURRENT';
  END IF;
 END $producer$;
-REVOKE ALL ON FUNCTION transcript_core.require_outbound_producer_current_v1(uuid,uuid,uuid)
+REVOKE ALL ON FUNCTION transcript_core.require_outbound_producer_current_v1(uuid,uuid,uuid,uuid)
  FROM PUBLIC,anon,authenticated,service_role,transcript_core_private_callback_runtime_v1,
  transcript_core_private_callback_executor_v1,transcript_core_moonwell_job_runtime_v1;
-GRANT EXECUTE ON FUNCTION transcript_core.require_outbound_producer_current_v1(uuid,uuid,uuid)
+GRANT EXECUTE ON FUNCTION transcript_core.require_outbound_producer_current_v1(uuid,uuid,uuid,uuid)
  TO transcript_core_outbound_job_writer_v1;
 
 CREATE FUNCTION transcript_core_worker_v1.claim_next_v1(p_workspace uuid)
@@ -87,7 +88,7 @@ BEGIN
    (q.status='processing' AND q.outbound_lease_expires_at<=clock_timestamp()))
    FOR UPDATE SKIP LOCKED;
    IF NOT FOUND THEN CONTINUE; END IF;
-   PERFORM transcript_core.require_outbound_producer_current_v1(j.workspace_id,j.outbound_producer_id,j.outbound_session_id);
+   PERFORM transcript_core.require_outbound_producer_current_v1(j.workspace_id,j.outbound_producer_id,j.outbound_session_id,j.outbound_producer_membership_revision);
    receipt:=transcript_core.apply_outbound_job_lease_v1(j.id,'claim',ctx.worker_id,j.attempt,NULL);
    RETURN receipt||jsonb_build_object('workspaceId',j.workspace_id,'productionId',j.outbound_production_id,
    'manuscriptRevisionId',j.outbound_revision_id,'sourceAssetId',j.source_asset_id,
@@ -113,7 +114,7 @@ BEGIN
  AND job_type='admit_private_audiobook' AND outbound_worker_id=ctx.worker_id
  AND outbound_assignment_revision=ctx.assignment_revision FOR UPDATE;
  IF NOT FOUND THEN RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='OUTBOUND_JOB_UNAVAILABLE'; END IF;
- PERFORM transcript_core.require_outbound_producer_current_v1(j.workspace_id,j.outbound_producer_id,j.outbound_session_id);
+ PERFORM transcript_core.require_outbound_producer_current_v1(j.workspace_id,j.outbound_producer_id,j.outbound_session_id,j.outbound_producer_membership_revision);
  RETURN transcript_core.apply_outbound_job_lease_v1(j.id,'heartbeat',ctx.worker_id,p_attempt,p_lease);
 END $heartbeat$;
 ALTER FUNCTION transcript_core_worker_v1.heartbeat_v1(uuid,uuid,integer,uuid) OWNER TO transcript_core_outbound_job_writer_v1;

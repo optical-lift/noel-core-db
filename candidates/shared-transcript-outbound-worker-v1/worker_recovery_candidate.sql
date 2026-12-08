@@ -11,7 +11,7 @@ BEGIN
  WHERE id=p_job AND workspace_id=p_workspace AND job_type='admit_private_audiobook'
  AND outbound_worker_id=ctx.worker_id AND outbound_assignment_revision=ctx.assignment_revision FOR UPDATE;
  IF NOT FOUND THEN RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='OUTBOUND_JOB_UNAVAILABLE'; END IF;
- PERFORM transcript_core.require_outbound_producer_current_v1(j.workspace_id,j.outbound_producer_id,j.outbound_session_id);
+ PERFORM transcript_core.require_outbound_producer_current_v1(j.workspace_id,j.outbound_producer_id,j.outbound_session_id,j.outbound_producer_membership_revision);
  RETURN transcript_core.apply_outbound_job_lease_v1(j.id,
   CASE WHEN p_retryable THEN 'fail_retry' ELSE 'fail_terminal' END,
   ctx.worker_id,p_attempt,p_lease);

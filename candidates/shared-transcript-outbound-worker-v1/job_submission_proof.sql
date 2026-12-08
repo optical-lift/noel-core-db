@@ -63,6 +63,7 @@ BEGIN
  WHERE id=j AND status='queued' AND attempt=0 AND outbound_worker_id=worker
  AND outbound_assignment_revision=epoch
  AND outbound_producer_id=owner_id AND outbound_session_id=owner_session
+ AND outbound_producer_membership_revision=(SELECT outbound_authorization_revision FROM transcript_core.workspace_memberships WHERE workspace_id=w AND user_id=owner_id)
  AND outbound_input_sha256=repeat('b',64) AND outbound_lease_id IS NULL)
  THEN RAISE EXCEPTION 'SUBMISSION_RECEIPT_MISMATCH'; END IF;
  PERFORM pg_temp.submission_deny(w,p,rev,a,f,repeat('c',64),'23505'); -- changed export
@@ -92,7 +93,7 @@ BEGIN
   OR has_function_privilege(actor,'transcript_core.submit_outbound_audiobook_job_v1(uuid,uuid,uuid,uuid,uuid,text)','EXECUTE')
   THEN RAISE EXCEPTION 'UNEXPECTED_SUBMISSION_ACCESS: %',actor; END IF;
   IF actor<>'transcript_core_outbound_job_writer_v1'
-  AND has_function_privilege(actor,'transcript_core.insert_outbound_audiobook_job_v1(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,text)','EXECUTE')
+  AND has_function_privilege(actor,'transcript_core.insert_outbound_audiobook_job_v1(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,text)','EXECUTE')
   THEN RAISE EXCEPTION 'UNEXPECTED_WRITER_BRIDGE_ACCESS: %',actor; END IF;
  END LOOP;
 END $$;

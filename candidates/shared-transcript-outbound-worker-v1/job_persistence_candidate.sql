@@ -66,6 +66,30 @@ REVOKE ALL ON FUNCTION transcript_core.require_outbound_assignment_revision_v1(u
 GRANT EXECUTE ON FUNCTION transcript_core.require_outbound_assignment_revision_v1(uuid,uuid,uuid)
  TO transcript_core_outbound_job_writer_v1;
 
+-- Canonical membership revision: never accept a caller-supplied revision.
+-- No new membership registry or Auth schema mutation.
+ALTER TABLE transcript_core.workspace_memberships
+ ADD COLUMN outbound_authorization_revision uuid NOT NULL DEFAULT gen_random_uuid();
+CREATE FUNCTION transcript_core.rotate_outbound_producer_membership_v1()
+RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog AS $membership$
+BEGIN
+ IF TG_OP='INSERT' THEN
+  NEW.outbound_authorization_revision:=gen_random_uuid();
+ ELSIF (NEW.workspace_id,NEW.user_id,NEW.role) IS DISTINCT FROM
+       (OLD.workspace_id,OLD.user_id,OLD.role) THEN
+  NEW.outbound_authorization_revision:=gen_random_uuid();
+ ELSE
+  NEW.outbound_authorization_revision:=OLD.outbound_authorization_revision;
+ END IF;
+ RETURN NEW;
+END $membership$;
+REVOKE ALL ON FUNCTION transcript_core.rotate_outbound_producer_membership_v1()
+ FROM PUBLIC,anon,authenticated,service_role,transcript_core_private_callback_runtime_v1,
+ transcript_core_private_callback_executor_v1,transcript_core_outbound_job_writer_v1;
+CREATE TRIGGER outbound_producer_membership_revision_v1
+ BEFORE INSERT OR UPDATE ON transcript_core.workspace_memberships
+ FOR EACH ROW EXECUTE FUNCTION transcript_core.rotate_outbound_producer_membership_v1();
+
 ALTER TABLE transcript_core.processing_jobs
  DROP CONSTRAINT processing_jobs_job_type_check,
  ADD CONSTRAINT processing_jobs_job_type_check CHECK (job_type IN
@@ -77,6 +101,7 @@ ALTER TABLE transcript_core.processing_jobs
  ADD COLUMN outbound_revision_id uuid REFERENCES transcript_core.manuscript_revisions(id) ON DELETE RESTRICT,
  ADD COLUMN outbound_profile_id uuid REFERENCES transcript_core.delivery_profiles(id) ON DELETE RESTRICT,
  ADD COLUMN outbound_producer_id uuid,
+ ADD COLUMN outbound_producer_membership_revision uuid,
  ADD COLUMN outbound_session_id uuid,
  ADD COLUMN outbound_input_sha256 text,
  ADD COLUMN outbound_lease_id uuid,
@@ -89,6 +114,7 @@ ALTER TABLE transcript_core.processing_jobs
     AND outbound_assignment_revision IS NOT NULL
     AND outbound_production_id IS NOT NULL AND outbound_revision_id IS NOT NULL
     AND outbound_profile_id IS NOT NULL AND outbound_producer_id IS NOT NULL
+    AND outbound_producer_membership_revision IS NOT NULL
     AND outbound_session_id IS NOT NULL AND outbound_input_sha256 IS NOT NULL
     AND outbound_input_sha256 ~ '^[0-9a-f]{64}$'
     AND queue_name IS NULL AND queue_message_id IS NULL
@@ -117,7 +143,7 @@ ALTER TABLE transcript_core.processing_jobs
   ELSE
     outbound_worker_id IS NULL AND outbound_assignment_revision IS NULL AND outbound_production_id IS NULL
     AND outbound_revision_id IS NULL AND outbound_profile_id IS NULL
-    AND outbound_producer_id IS NULL AND outbound_session_id IS NULL
+    AND outbound_producer_id IS NULL AND outbound_producer_membership_revision IS NULL AND outbound_session_id IS NULL
     AND outbound_input_sha256 IS NULL AND outbound_lease_id IS NULL
     AND outbound_lease_expires_at IS NULL AND outbound_retry_at IS NULL
     AND outbound_cancelled_at IS NULL
@@ -152,12 +178,12 @@ BEGIN
    IF TG_OP='UPDATE' AND
       (NEW.id,NEW.workspace_id,NEW.source_asset_id,NEW.created_at,
        NEW.outbound_worker_id,NEW.outbound_assignment_revision,NEW.outbound_production_id,NEW.outbound_revision_id,
-       NEW.outbound_profile_id,NEW.outbound_producer_id,NEW.outbound_session_id,
+       NEW.outbound_profile_id,NEW.outbound_producer_id,NEW.outbound_producer_membership_revision,NEW.outbound_session_id,
        NEW.outbound_input_sha256)
        IS DISTINCT FROM
       (OLD.id,OLD.workspace_id,OLD.source_asset_id,OLD.created_at,
        OLD.outbound_worker_id,OLD.outbound_assignment_revision,OLD.outbound_production_id,OLD.outbound_revision_id,
-       OLD.outbound_profile_id,OLD.outbound_producer_id,OLD.outbound_session_id,
+       OLD.outbound_profile_id,OLD.outbound_producer_id,OLD.outbound_producer_membership_revision,OLD.outbound_session_id,
        OLD.outbound_input_sha256) THEN
      RAISE EXCEPTION USING ERRCODE='42501', MESSAGE='OUTBOUND_JOB_INTENT_IMMUTABLE';
    END IF;
@@ -177,7 +203,7 @@ GRANT USAGE ON SCHEMA transcript_core TO transcript_core_outbound_job_writer_v1;
 GRANT SELECT ON transcript_core.processing_jobs TO transcript_core_outbound_job_writer_v1;
 GRANT INSERT (id,workspace_id,job_type,source_asset_id,outbound_worker_id,outbound_assignment_revision,
  outbound_production_id,outbound_revision_id,outbound_profile_id,outbound_producer_id,
- outbound_session_id,outbound_input_sha256)
+ outbound_producer_membership_revision,outbound_session_id,outbound_input_sha256)
  ON transcript_core.processing_jobs TO transcript_core_outbound_job_writer_v1;
 GRANT UPDATE (status,attempt,claimed_at,heartbeat_at,error_code,started_at,finished_at,
  outbound_lease_id,outbound_lease_expires_at,outbound_retry_at,outbound_cancelled_at)
