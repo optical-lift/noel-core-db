@@ -68,19 +68,35 @@ RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_cata
 DECLARE ctx record; j transcript_core.processing_jobs%ROWTYPE; receipt jsonb;
 BEGIN
  SELECT * INTO STRICT ctx FROM transcript_core.require_moonwell_worker_context_v1(p_workspace);
- SELECT * INTO j FROM transcript_core.processing_jobs
+ -- Do not let a stale producer obstruct later eligible work. The
+ -- inner subtransaction releases the candidate row lock on the exact
+ -- producer denial. Other errors propagate; no job is silently rewritten.
+ FOR j IN SELECT * FROM transcript_core.processing_jobs
  WHERE workspace_id=p_workspace AND job_type='admit_private_audiobook'
  AND outbound_worker_id=ctx.worker_id AND outbound_assignment_revision=ctx.assignment_revision
  AND attempt<3 AND (status='queued' OR
  (status='failed_retryable' AND outbound_retry_at<=clock_timestamp()) OR
  (status='processing' AND outbound_lease_expires_at<=clock_timestamp()))
- ORDER BY created_at,id LIMIT 1 FOR UPDATE SKIP LOCKED;
- IF NOT FOUND THEN RETURN NULL; END IF;
- PERFORM transcript_core.require_outbound_producer_current_v1(j.workspace_id,j.outbound_producer_id,j.outbound_session_id);
- receipt:=transcript_core.apply_outbound_job_lease_v1(j.id,'claim',ctx.worker_id,j.attempt,NULL);
- RETURN receipt||jsonb_build_object('workspaceId',j.workspace_id,'productionId',j.outbound_production_id,
- 'manuscriptRevisionId',j.outbound_revision_id,'sourceAssetId',j.source_asset_id,
- 'profileId',j.outbound_profile_id,'exportId',j.outbound_input_sha256,'publication_approved',false);
+ ORDER BY created_at,id LOOP
+  BEGIN
+   SELECT * INTO j FROM transcript_core.processing_jobs q
+   WHERE q.id=j.id AND q.workspace_id=p_workspace AND q.job_type='admit_private_audiobook'
+   AND q.outbound_worker_id=ctx.worker_id AND q.outbound_assignment_revision=ctx.assignment_revision
+   AND q.attempt<3 AND (q.status='queued' OR
+   (q.status='failed_retryable' AND q.outbound_retry_at<=clock_timestamp()) OR
+   (q.status='processing' AND q.outbound_lease_expires_at<=clock_timestamp()))
+   FOR UPDATE SKIP LOCKED;
+   IF NOT FOUND THEN CONTINUE; END IF;
+   PERFORM transcript_core.require_outbound_producer_current_v1(j.workspace_id,j.outbound_producer_id,j.outbound_session_id);
+   receipt:=transcript_core.apply_outbound_job_lease_v1(j.id,'claim',ctx.worker_id,j.attempt,NULL);
+   RETURN receipt||jsonb_build_object('workspaceId',j.workspace_id,'productionId',j.outbound_production_id,
+   'manuscriptRevisionId',j.outbound_revision_id,'sourceAssetId',j.source_asset_id,
+   'profileId',j.outbound_profile_id,'exportId',j.outbound_input_sha256,'publication_approved',false);
+  EXCEPTION WHEN insufficient_privilege THEN
+   IF SQLERRM<>'OUTBOUND_PRODUCER_NOT_CURRENT' THEN RAISE; END IF;
+  END;
+ END LOOP;
+ RETURN NULL;
 END $claim$;
 ALTER FUNCTION transcript_core_worker_v1.claim_next_v1(uuid) OWNER TO transcript_core_outbound_job_writer_v1;
 REVOKE ALL ON FUNCTION transcript_core_worker_v1.claim_next_v1(uuid)
