@@ -31,6 +31,8 @@ def main():
  p=argparse.ArgumentParser()
  p.add_argument("--db-url",required=True)
  p.add_argument("--output",required=True)
+ p.add_argument("--journey", choices=("scheduled","unscheduled"), default="scheduled",
+                help="Independent completion witness; scheduled remains the historical default.")
  args=p.parse_args()
  check(bool(re.fullmatch(r"postgres(ql)?://[^@]+@127[.]0[.]0[.]1:[0-9]+/postgres",args.db_url)),"Local database only")
  sql=lambda q:c1.sql(args.db_url,q)
@@ -203,13 +205,21 @@ def main():
             "p_reason":"Fictional responsible Person independently selects a day."}
  deny(x,"connected_person_place_work_self_api_v1",plan_args)
  deny(z,"connected_person_place_work_self_api_v1",plan_args)
- plan=ok(w,"connected_person_place_work_self_api_v1",plan_args)
- check(plan.get("workItemId")==work and plan.get("executionDate")=="2030-11-06" and
-       bool(plan.get("planId")) and work_allocations(work)=="1","Person selects plan on same original")
- day_packet=ok(w,"connected_person_company_work_day_self_api_v1",{"p_date":"2030-11-06"})
- check(sum(row.get("workItemId")==work and row.get("allocationId")==aid and
-           row.get("planId")==plan["planId"] for row in day_packet["items"])==1,
-       "One original and one responsibility in signed Person day")
+ if args.journey=="scheduled":
+  plan=ok(w,"connected_person_place_work_self_api_v1",plan_args)
+  check(plan.get("workItemId")==work and plan.get("executionDate")=="2030-11-06" and
+        bool(plan.get("planId")) and work_allocations(work)=="1","Person selects plan on same original")
+  day_packet=ok(w,"connected_person_company_work_day_self_api_v1",{"p_date":"2030-11-06"})
+  check(sum(row.get("workItemId")==work and row.get("allocationId")==aid and
+            row.get("planId")==plan["planId"] for row in day_packet["items"])==1,
+        "One original and one responsibility in signed Person day")
+ else:
+  # Completion does not require placement. Do not fabricate a plan or bypass
+  # authorization: only the distinct signed Result command is exercised here.
+  check(work_plans(work)=="0" and work_allocations(work)=="1",
+        "Unscheduled witness retains exact accepted responsibility and no plan")
+  check(sql(f"select count(*) from atlas.work_execution_plan_events where work_item_id='{work}'::uuid")=="0",
+        "Unscheduled witness has no plan history before Result")
  check(sql(f"select result_contract_key from atlas.work_items where id='{work}'::uuid")
        =="ordinary_company_work_worker_attestation_v1","Native original retains ordinary Result contract")
  # Fixed read-only synthetic carrier counts, optional held or retired
@@ -250,7 +260,14 @@ def main():
  check(work_allocations(other)=="0" and work_plans(other)=="0" and
        sql(f"select work_state from atlas.work_items where id='{other}'::uuid")=="open",
        "Unrelated original remains open and unassigned")
- print("PASS newly authored native ordinary original: exact consent, allocation, plan and same Result")
+ if args.journey=="unscheduled":
+  check(work_plans(work)=="0" and
+        sql(f"select count(*) from atlas.work_execution_plan_events where work_item_id='{work}'::uuid")=="0",
+        "Unscheduled Result and retry create neither plan nor plan history")
+  receipt="PASS independent unscheduled ordinary original exact consent, allocation, same Result and counted carrier invariance; no placement attempted or proven"
+ else:
+  receipt="PASS newly authored native ordinary original exact consent, allocation, personal placement, same Result and counted carrier invariance"
+ print(receipt)
  Path(args.output).parent.mkdir(parents=True,exist_ok=True)
- Path(args.output).write_text("PASS newly authored native ordinary original exact consent, allocation, personal placement, same Result and counted carrier invariance\n")
+ Path(args.output).write_text(receipt+"\n")
 if __name__=="__main__": main()
