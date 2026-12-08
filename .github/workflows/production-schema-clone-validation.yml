@@ -315,6 +315,30 @@ jobs:
                   handle.write('candidate_sha='+expected['candidate_sha']+'\n')
               raise SystemExit(0)
 
+          # Exact independent native plan transition baseline; no release.
+          if title == 'Production schema validation request: Atlas held native plan transition baseline':
+              expected = {'diagnostic_scope':'atlas_native_plan_transition_baseline_clone_only_v1',
+                          'release_lane':'atlas','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'0ce3e4248010a100162a1f8c689f049aab911b79'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held native plan transition baseline authorization required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-native-plan-transition-baseline\nrelease_lane=atlas\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
+          # Exact independent native plan transition consolidated; no release.
+          if title == 'Production schema validation request: Atlas held native plan transition consolidated':
+              expected = {'diagnostic_scope':'atlas_native_plan_transition_consolidated_clone_only_v1',
+                          'release_lane':'atlas','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'0ce3e4248010a100162a1f8c689f049aab911b79'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held native plan transition consolidated authorization required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-native-plan-transition-consolidated\nrelease_lane=atlas\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
           # Exact held native ordinary Work relevance bridge; clone only.
           if title == 'Production schema validation request: Atlas held ordinary native Work':
               expected = {'diagnostic_scope':'atlas_ordinary_native_work_relevance_clone_only_v1',
@@ -1459,6 +1483,52 @@ jobs:
             {
               echo "path=$candidate_migration"
               echo "actual_version=$version"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Exact native plan transition, separately authorized baseline and changed clone.
+          if [[ "$RELEASE_LANE" == "atlas" && ( "$MIGRATION_VERSION" == "held-native-plan-transition-baseline" || "$MIGRATION_VERSION" == "held-native-plan-transition-consolidated" ) ]]; then
+            test "$(git -C candidate rev-parse HEAD)" = 0ce3e4248010a100162a1f8c689f049aab911b79
+            native_dir="candidate/candidates/atlas/atlas_personal_connected_task_creation_v1"
+            base_sql="$native_dir/native_plan_transition_baseline_held.sql"
+            changed_sql="$native_dir/native_plan_transition_consolidation_held.sql"
+            proof="$native_dir/validate_signed_native_plan_transition.py"
+            fixture="validation/fixtures/20261030194205_atlas_native_work_edit_date_unified_release_20261030.sql"
+            test "$(git hash-object "$base_sql")" = 8a3de698d88500de078a3656d4270834202d9c33
+            test "$(git hash-object "$changed_sql")" = 909c28747ca71c7f3820b61f34ffe1ace6a489bb
+            test "$(git hash-object "$proof")" = b20dbb75ab4453fd1f5d374c07d66bdbba880956
+            test "$(git hash-object "$fixture")" = 78a163e06573a85fbdaf7c4e62dfbd0dfe4ccd5d
+            test "$(git hash-object scripts/validate-atlas-c1-signed-http.py)" = 1b82e698705e473280f1fc55b0e762bce243effb
+            test "$(git hash-object scripts/validate-atlas-work-prerequisite-signed-http.py)" = eb3bbfb45848a7fca90cc503e153f1451d8d7471
+            if [[ "$MIGRATION_VERSION" == "held-native-plan-transition-baseline" ]]; then
+              mode=baseline
+              src="$base_sql"
+            else
+              mode=consolidated
+              src="$changed_sql"
+            fi
+            scratch="$(mktemp -d "$RUNNER_TEMP/held-native-plan-transition-$mode.XXXXXX")"
+            (cd "$scratch"; supabase init --force; supabase migration new "atlas_native_plan_transition_${mode}_clone_only_v1")
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name "*_atlas_native_plan_transition_${mode}_clone_only_v1.sql")
+            test "${#scratch_files[@]}" -eq 1
+            candidate_migration="${scratch_files[0]}"
+            version="$(basename "$candidate_migration" | cut -d_ -f1)"
+            [[ "$version" =~ ^[0-9]{14}$ ]]
+            cp "$src" "$candidate_migration"
+            cmp "$src" "$candidate_migration"
+            bash scripts/check-migration-release-lane.sh "$version" atlas "$candidate_migration"
+            held_proof="candidates/atlas/atlas_personal_connected_task_creation_v1/validate_signed_native_plan_transition.py"
+            mkdir -p "$(dirname "$held_proof")"
+            cp "$proof" "$held_proof"
+            cmp "$proof" "$held_proof"
+            python3 -m py_compile "$held_proof"
+            sha256sum "$candidate_migration" "$fixture" "$held_proof"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$version"
+              echo "fixture_path=$fixture"
+              echo "validation_path="
             } >> "$GITHUB_OUTPUT"
             exit 0
           fi
