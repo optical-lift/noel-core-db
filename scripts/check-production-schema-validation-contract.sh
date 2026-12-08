@@ -111,9 +111,19 @@ ordinary_snapshot_step = "      - name: Snapshot production user schemas read-on
 old_snapshot = "      - name: Snapshot production user schemas read-only\n        shell: bash\n        env:\n          NOEL_CORE_DATABASE_URL: ${{ secrets.NOEL_CORE_DATABASE_URL }}\n          SK101_VERSION: ${{ steps.request.outputs.migration_version }}\n          SK101_CANDIDATE: ${{ steps.request.outputs.candidate_sha }}\n        run: |\n          set -euo pipefail\n          if [[ -z \"${NOEL_CORE_DATABASE_URL:-}\" ]]; then\n            echo '::error::The protected production environment is missing NOEL_CORE_DATABASE_URL.'\n            exit 1\n          fi\n          if [[ \"$SK101_VERSION\" == 20261203021156 ]]; then\n            [[ \"$SK101_CANDIDATE\" == 6274e249fddcb518da9a6bf70e3d393ebf5e30ee ]]\n            [[ \"$(git hash-object scripts/sk101-acl-snapshot.sql)\" == 357914667832c238d6eb76d79ffd293a2d121ecd ]]\n            acl_artifacts=\"$RUNNER_TEMP/production-schema-validation-artifacts\"\n            mkdir -p \"$acl_artifacts\"\n            sk101_source_acl() {\n              PGOPTIONS=\"-c default_transaction_read_only=on\" \\\n                psql \"$NOEL_CORE_DATABASE_URL\" -X -qAt -v ON_ERROR_STOP=1 \\\n                -f scripts/sk101-acl-snapshot.sql >\"$acl_artifacts/sk101-source-acl-$1.json\" 2>\"$acl_artifacts/sk101-source-acl-$1.log\"\n            }\n            sk101_source_acl before\n          fi\n          supabase db dump \\\n            --db-url \"$NOEL_CORE_DATABASE_URL\" \\\n            --role-only \\\n            --file \"$RUNNER_TEMP/production-custom-roles.sql\"\n          supabase db dump \\\n            --db-url \"$NOEL_CORE_DATABASE_URL\" \\\n            --file \"$RUNNER_TEMP/production-user-schema.sql\"\n          test -s \"$RUNNER_TEMP/production-custom-roles.sql\"\n          test -s \"$RUNNER_TEMP/production-user-schema.sql\"\n          sha256sum \"$RUNNER_TEMP/production-custom-roles.sql\"\n          sha256sum \"$RUNNER_TEMP/production-user-schema.sql\"\n          if [[ \"$SK101_VERSION\" == 20261203021156 ]]; then\n            sk101_source_acl after\n            cmp \"$acl_artifacts/sk101-source-acl-before.json\" \"$acl_artifacts/sk101-source-acl-after.json\"\n          fi\n\n"
 if sk101_snapshot_step != old_snapshot:
     errors.append('Prior exact protected SK101 snapshot contract changed.')
-if workflow.count(ordinary_snapshot_step) != 1:
-    errors.append('Exact combined protected SK101/ordinary Work read-only catalog snapshot step missing or changed.')
-workflow_without_sk101_snapshot = workflow.replace(ordinary_snapshot_step, '', 1)
+# Extend the byte-exact snapshot contract for exactly one separately pinned
+# unscheduled Result witness. The old literal remains the independent preimage.
+# Do not derive the exception from workflow contents or allow a wildcard SHA.
+ordinary_before = "          if [[ \"$SK101_VERSION\" == held-ordinary-native-work ]]; then\n            [[ \"$SK101_CANDIDATE\" == fbd834560eada546f3566fe8f6d4b0bc529189db ]]\n"
+unscheduled_before = "          if [[ \"$SK101_VERSION\" == held-ordinary-native-work || \"$SK101_VERSION\" == held-ordinary-native-work-unscheduled ]]; then\n            if [[ \"$SK101_VERSION\" == held-ordinary-native-work ]]; then\n              [[ \"$SK101_CANDIDATE\" == fbd834560eada546f3566fe8f6d4b0bc529189db ]]\n            else\n              [[ \"$SK101_CANDIDATE\" == 3aac85030bc8f830c4935910aabfd44aebaab2b3 ]]\n            fi\n"
+ordinary_after = "          if [[ \"$SK101_VERSION\" == held-ordinary-native-work ]]; then\n            ordinary_source_acl after\n"
+unscheduled_after = "          if [[ \"$SK101_VERSION\" == held-ordinary-native-work || \"$SK101_VERSION\" == held-ordinary-native-work-unscheduled ]]; then\n            ordinary_source_acl after\n"
+if ordinary_snapshot_step.count(ordinary_before) != 1 or ordinary_snapshot_step.count(ordinary_after) != 1:
+    errors.append('Prior ordinary Work protected snapshot contract changed.')
+exact_snapshot_step = ordinary_snapshot_step.replace(ordinary_before, unscheduled_before, 1).replace(ordinary_after, unscheduled_after, 1)
+if workflow.count(exact_snapshot_step) != 1:
+    errors.append('Exact combined protected SK101/ordinary Work/unscheduled Result read-only catalog snapshot step missing or changed.')
+workflow_without_sk101_snapshot = workflow.replace(exact_snapshot_step, '', 1)
 
 for forbidden in [
     'psql "$NOEL_CORE_DATABASE_URL"',
@@ -129,6 +139,16 @@ for forbidden in [
     scan = workflow_without_sk101_snapshot if forbidden.startswith('psql ') else workflow
     if forbidden.lower() in scan.lower():
         errors.append(f'Forbidden production-schema-validation behavior: {forbidden}')
+
+
+# Independent unscheduled Result admission must retain the exact owner request,
+# candidate/probe identity, and explicit unscheduled-only receipt boundary.
+for fragment in ["3aac85030bc8f830c4935910aabfd44aebaab2b3","ee01adb02a61ea9904b0bb9e9df62c2c4d5f4aed","atlas_ordinary_native_work_unscheduled_result_clone_only_v1","held-ordinary-native-work-unscheduled","Exact owner-held unscheduled ordinary Work Result validation authorization required"]:
+    if fragment not in workflow:
+        errors.append('Missing held unscheduled Result workflow gate: '+fragment)
+for fragment in ["atlas_ordinary_native_work_unscheduled_result_clone_only_v1","ee01adb02a61ea9904b0bb9e9df62c2c4d5f4aed","--journey unscheduled","signed-unscheduled-ordinary-native-work-receipt.txt","PASS independent unscheduled ordinary original exact consent, allocation, same Result and counted carrier invariance; positive recipient placement not exercised or proven"]:
+    if fragment not in harness:
+        errors.append('Missing held unscheduled Result local gate: '+fragment)
 
 # Exact held generated listening scope: no new protected workflow or hosted writer.
 for fragment in (
