@@ -3345,7 +3345,7 @@ if [ "$signed_ordinary_native_work_probe" = true ]; then
   if [ "$ordinary_native_work_journey" = unscheduled ]; then
     printf '\nSIGNED unscheduled ordinary native Work: exact consent, concurrent allocation, same Result, zero plan/history, counted carrier invariance; positive placement not proven.\n' >> "$artifacts_dir/summary.md"
   else
-
+    printf '\nSIGNED ordinary native Work: newly authored original, exact consent, concurrent allocation, personal placement, same Result and counted carrier invariance on disposable clone only.\n' >> "$artifacts_dir/summary.md"
   fi
 fi
 if [ "$signed_personal_connected_assignment_probe" = true ]; then
