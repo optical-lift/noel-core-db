@@ -92,4 +92,6 @@ jobs:
           # Actual simultaneous PostgreSQL connections on the existing disposable service.
           psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/worker_concurrency_fixture.sql
           python3 candidates/shared-transcript-outbound-worker-v1/worker_concurrency_proof.py
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/native_completion_fence_candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/native_completion_fence_proof.sql
           echo "Synthetic isolated PostgreSQL only; no production clone, real signed Auth, media, publication or release."
