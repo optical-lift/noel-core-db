@@ -57,7 +57,9 @@ def main():
     for n, role in enumerate(roles,1):
         name='t5-'+role.lower()
         user,entity=person(n),person(n+100)
-        atlas_person=person(n+400)
+        # Released signed Person resolution and Principal carrier share the canonical
+        # Person ID; preserve independent auth user and Principal IDs (T5 precedent).
+        atlas_person=entity
         email=f"atlas-c1-{name}@example.invalid"
         sql(f"""
           INSERT INTO auth.users(id,aud,role,created_at,updated_at,is_anonymous,instance_id,email,
@@ -113,8 +115,14 @@ def main():
       VALUES('{person(204)}','{atlas}','root_governing','active','protected_titus_clone_fixture'),
             ('{person(207)}','{atlas}','root_governing','active','protected_titus_clone_fixture');
       INSERT INTO compatibility.legacy_bindings(legacy_schema,legacy_table,legacy_key,disposition,new_schema,new_table,new_id,basis)
-      VALUES('atlas','people','{person(404)}','maps_to','reality','entities','{person(104)}','{{"cloneFixture":true}}'),
-            ('atlas','people','{person(407)}','maps_to','reality','entities','{person(107)}','{{"cloneFixture":true}}');
+      VALUES('atlas','people','{person(104)}','maps_to','reality','entities','{person(104)}','{{"cloneFixture":true}}'),
+            ('atlas','people','{person(107)}','maps_to','reality','entities','{person(107)}','{{"cloneFixture":true}}');
+      -- A historical distinct-ID correspondence is a separate unsigned test
+      -- witness, not a second credential, Principal, admission or root grant.
+      INSERT INTO atlas.people(id,display_name,status)
+      VALUES('{person(404)}','Fictional legacy correspondence witness','active');
+      INSERT INTO compatibility.legacy_bindings(legacy_schema,legacy_table,legacy_key,disposition,new_schema,new_table,new_id,basis)
+      VALUES('atlas','people','{person(404)}','maps_to','reality','entities','{person(104)}','{{"cloneFixture":true}}');
       INSERT INTO reality.responsibility_relations(carrier_person_entity_id,responsibility_key,title,relation_state,
         jurisdiction_kind,jurisdiction_entity_id,scope,permitted_operations,establishment_kind,establishment_basis)
       VALUES('{person(105)}','titus_institution_account_management','Fictional account manager','active',
@@ -127,15 +135,21 @@ def main():
     payload=dict(api=api,key=key,db=a.db_url,actors=tokens,canonicalLedgerId=canonical,atlasLedgerId=atlas,institutionId=entity)
     child=Path(a.candidate_dir).resolve() / "run_institution_scenario.mjs"
     run=subprocess.run(["node",str(child)],input=json.dumps(payload),text=True,capture_output=True,timeout=180)
-    check(run.returncode==0,"signed edition-rights/Offering child failed; no institutional receipt")
-    expected="PASS signed institutional edition rights, Offering and participant consent"
+    if run.returncode != 0:
+        pattern=r"TITUS_DIAGNOSTIC stage=(startup|setup|rights|offering|participation) operation=[a-z0-9_]{1,100} status=[0-9]{1,3} code=(none|[A-Z0-9]{5,8}) site=(none|[A-Za-z0-9_.-]+\.mjs:[0-9]+)"
+        diagnostic=next((line for line in reversed(run.stderr.splitlines()) if re.fullmatch(pattern,line)),None)
+        raise RuntimeError(diagnostic or "signed child failed without a sanitized diagnostic")
+    expected="PASS signed institutional edition rights, Offering and classroom scenario"
     check(run.stdout.strip()==expected,"missing signed institutional acceptance receipt")
     Path(a.output).write_text(expected+"\n",encoding="utf-8")
 
 def assert_person_correspondence(sql):
     def matches(atlas_id, reality_id):
         return f"atlas.titus_atlas_person_corresponds_v1('{person(atlas_id)}','{person(reality_id)}')"
-    check(sql("SELECT "+matches(404,104))=="t","distinct mapped Person IDs required")
+    check(sql("SELECT "+matches(104,104))=="t","signed canonical Principal Person correspondence required")
+    check(sql("SELECT "+matches(107,107))=="t","unadmitted root Person correspondence required")
+    check(sql("SELECT "+matches(101,101))=="f","equal UUIDs without correspondence must deny")
+    check(sql("SELECT "+matches(404,104))=="t","distinct mapped historical Person IDs required")
     check(sql("SELECT "+matches(401,101))=="f","missing mapping must deny")
     check(sql("SELECT "+matches(404,101))=="f","incorrect mapping must deny")
     # Exercise a contradictory mapping without affecting the signed scenario.
