@@ -2,7 +2,7 @@
 -- Fictional claims, no actual bytes, worker network login or production.
 BEGIN;
 CREATE FUNCTION pg_temp.completion_id(n int) RETURNS uuid LANGUAGE sql IMMUTABLE AS $id$
- SELECT ('32000000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid
+ SELECT ('33000000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid
 $id$;
 ALTER TABLE transcript_core.productions ADD COLUMN IF NOT EXISTS production_kind text NOT NULL DEFAULT 'audiobook';
 INSERT INTO transcript_core.workspaces(id) VALUES(pg_temp.completion_id(1));
