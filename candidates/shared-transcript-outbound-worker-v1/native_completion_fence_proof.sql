@@ -77,6 +77,14 @@ RESET ROLE;
 
 SET LOCAL SESSION AUTHORIZATION transcript_core_moonwell_job_runtime_v1;
 SELECT set_config('test.completion_lease',transcript_core_worker_v1.claim_next_v1(pg_temp.completion_id(1))->>'leaseId',true);
+DO $pending$
+DECLARE r jsonb;
+BEGIN
+ r:=transcript_core_worker_v1.recover_completion_v1(pg_temp.completion_id(1),
+  current_setting('test.completion_job')::uuid,1,current_setting('test.completion_lease')::uuid,repeat('1',64));
+ IF r->>'state' IS DISTINCT FROM 'not_committed' OR r->'completionReceipt' IS DISTINCT FROM 'null'::jsonb
+ THEN RAISE EXCEPTION 'PENDING_RECOVERY_MISMATCH'; END IF;
+END $pending$;
 RESET SESSION AUTHORIZATION;
 SELECT pg_temp.completion_deny('SELECT pg_temp.completion_managed(gen_random_uuid())','22023','OUTBOUND_LEASE_DENIED');
 SELECT pg_temp.completion_deny('SELECT pg_temp.completion_managed(current_setting(''test.completion_lease'')::uuid,p_attempt=>0)','22023','OUTBOUND_LEASE_DENIED');
@@ -105,7 +113,7 @@ BEGIN
  IF EXISTS(SELECT 1 FROM transcript_core.production_masters WHERE production_id=pg_temp.completion_id(5))
  OR (SELECT count(*) FROM transcript_core.assets WHERE workspace_id=pg_temp.completion_id(1))<>1
  OR NOT EXISTS(SELECT 1 FROM transcript_core.processing_jobs WHERE id=current_setting('test.completion_job')::uuid
-  AND status='processing' AND outbound_completion_receipt IS NULL
+  AND status='processing' AND outbound_completion_receipt IS NULL AND outbound_completed_lease_sha256 IS NULL
   AND outbound_lease_id=current_setting('test.completion_lease')::uuid)
  THEN RAISE EXCEPTION 'NATIVE_WRITES_SURVIVED_FAILED_JOB_UPDATE'; END IF;
 END $rollback$;
@@ -116,12 +124,77 @@ BEGIN
  r:=pg_temp.completion_managed(current_setting('test.completion_lease')::uuid);
  SELECT * INTO STRICT j FROM transcript_core.processing_jobs WHERE id=current_setting('test.completion_job')::uuid;
  IF j.status<>'ready' OR j.outbound_completion_receipt IS DISTINCT FROM r OR j.outbound_lease_id IS NOT NULL
+ OR j.outbound_completed_lease_sha256 IS DISTINCT FROM encode(sha256(convert_to(current_setting('test.completion_lease'),'UTF8')),'hex')
  OR j.finished_at IS NULL OR r->'publication_approved' IS DISTINCT FROM 'false'::jsonb
  OR (SELECT count(*) FROM transcript_core.production_masters WHERE production_id=pg_temp.completion_id(5))<>1
  OR (SELECT count(*) FROM transcript_core.delivery_packages dp JOIN transcript_core.production_masters pm
  ON pm.id=dp.production_master_id WHERE pm.production_id=pg_temp.completion_id(5))<>1
  THEN RAISE EXCEPTION 'ATOMIC_COMPLETION_RECEIPT_MISMATCH'; END IF;
+ PERFORM set_config('test.completion_receipt',r::text,true);
 END $success$;
+-- A lost response is reconciled from the committed row, without rendering or
+-- writing again. A completed attempt's raw lease is absent from job storage.
+SELECT set_config('test.ready_row',(SELECT to_jsonb(j)::text FROM transcript_core.processing_jobs j
+ WHERE id=current_setting('test.completion_job')::uuid),true);
+CREATE FUNCTION pg_temp.recover_receipt(p_lease uuid,p_attempt integer DEFAULT 1,p_export text DEFAULT repeat('1',64))
+RETURNS jsonb LANGUAGE sql AS $recover_fixture$
+ SELECT transcript_core_worker_v1.recover_completion_v1(pg_temp.completion_id(1),
+ current_setting('test.completion_job')::uuid,p_attempt,p_lease,p_export)
+$recover_fixture$;
+SET LOCAL SESSION AUTHORIZATION transcript_core_moonwell_job_runtime_v1;
+DO $recovered$
+DECLARE r jsonb;
+BEGIN
+ r:=pg_temp.recover_receipt(current_setting('test.completion_lease')::uuid);
+ IF r->>'state' IS DISTINCT FROM 'committed'
+ OR r->'completionReceipt' IS DISTINCT FROM current_setting('test.completion_receipt')::jsonb
+ OR r IS DISTINCT FROM pg_temp.recover_receipt(current_setting('test.completion_lease')::uuid)
+ OR r ? 'leaseId' THEN RAISE EXCEPTION 'RECOVERY_RECEIPT_MISMATCH'; END IF;
+END $recovered$;
+SELECT pg_temp.completion_deny('SELECT pg_temp.recover_receipt(gen_random_uuid())',
+ '42501','OUTBOUND_RECOVERY_UNAVAILABLE');
+SELECT pg_temp.completion_deny('SELECT pg_temp.recover_receipt(current_setting(''test.completion_lease'')::uuid,2)',
+ '42501','OUTBOUND_RECOVERY_UNAVAILABLE');
+SELECT pg_temp.completion_deny('SELECT pg_temp.recover_receipt(current_setting(''test.completion_lease'')::uuid,1,repeat(''2'',64))',
+ '42501','OUTBOUND_RECOVERY_UNAVAILABLE');
+SELECT pg_temp.completion_deny('SELECT transcript_core_worker_v1.recover_completion_v1(pg_temp.completion_id(1),gen_random_uuid(),1,current_setting(''test.completion_lease'')::uuid,repeat(''1'',64))',
+ '42501','OUTBOUND_RECOVERY_UNAVAILABLE');
+SELECT pg_temp.completion_deny('SELECT transcript_core_worker_v1.recover_completion_v1(pg_temp.completion_id(99),current_setting(''test.completion_job'')::uuid,1,current_setting(''test.completion_lease'')::uuid,repeat(''1'',64))',
+ '42501','OUTBOUND_PRINCIPAL_NOT_ASSIGNED');
+RESET SESSION AUTHORIZATION;
+DO $unchanged$
+BEGIN
+ IF (SELECT to_jsonb(j) FROM transcript_core.processing_jobs j WHERE id=current_setting('test.completion_job')::uuid)
+ IS DISTINCT FROM current_setting('test.ready_row')::jsonb
+ THEN RAISE EXCEPTION 'RECOVERY_MUTATED_READY_ROW'; END IF;
+END $unchanged$;
+-- Revocation is a denial of receipt recovery too. Roll back only the synthetic
+-- mutation so the subsequent legacy-path regression retains its authority.
+SAVEPOINT revoke_producer;
+UPDATE transcript_core.workspace_memberships SET role='viewer'
+ WHERE workspace_id=pg_temp.completion_id(1) AND user_id='00000000-0000-0000-0000-000000001101';
+SET LOCAL SESSION AUTHORIZATION transcript_core_moonwell_job_runtime_v1;
+SELECT pg_temp.completion_deny('SELECT pg_temp.recover_receipt(current_setting(''test.completion_lease'')::uuid)',
+ '42501','OUTBOUND_PRODUCER_NOT_CURRENT');
+RESET SESSION AUTHORIZATION;
+ROLLBACK TO SAVEPOINT revoke_producer;
+SAVEPOINT revoke_assignment;
+UPDATE transcript_core.outbound_worker_assignments_v1 SET enabled=false WHERE workspace_id=pg_temp.completion_id(1);
+SET LOCAL SESSION AUTHORIZATION transcript_core_moonwell_job_runtime_v1;
+SELECT pg_temp.completion_deny('SELECT pg_temp.recover_receipt(current_setting(''test.completion_lease'')::uuid)',
+ '42501','OUTBOUND_PRINCIPAL_NOT_ASSIGNED');
+RESET SESSION AUTHORIZATION;
+ROLLBACK TO SAVEPOINT revoke_assignment;
+DO $recovery_acl$
+DECLARE r text;
+BEGIN
+ FOREACH r IN ARRAY ARRAY['anon','authenticated','service_role','transcript_core_private_callback_runtime_v1',
+ 'transcript_core_private_callback_executor_v1'] LOOP
+ IF has_function_privilege(r,'transcript_core_worker_v1.recover_completion_v1(uuid,uuid,integer,uuid,text)','EXECUTE')
+ THEN RAISE EXCEPTION 'UNEXPECTED_RECEIPT_RECOVERY_GRANT: %',r; END IF;
+ END LOOP;
+END $recovery_acl$;
+SELECT 'OUTBOUND_COMPLETION_RECOVERY_PASS: pending, committed exact replay, wrong intent denial, revoked access denial, unchanged row, ACLs' AS result;
 SELECT pg_temp.completion_deny('SELECT pg_temp.completion_managed(current_setting(''test.completion_lease'')::uuid)',
  '23505','OUTBOUND_FIRST_COMPLETION_ONLY');
 -- Legacy non-managed completion still behaves normally, including replay.

@@ -2,6 +2,7 @@
 BEGIN;
 ALTER TABLE transcript_core.processing_jobs
  ADD COLUMN outbound_completion_receipt jsonb,
+ ADD COLUMN outbound_completed_lease_sha256 text,
  DROP CONSTRAINT processing_jobs_outbound_scope_v1,
  ADD CONSTRAINT processing_jobs_outbound_scope_v1 CHECK (
   CASE WHEN job_type='admit_private_audiobook' THEN
@@ -49,14 +50,16 @@ ALTER TABLE transcript_core.processing_jobs
 ALTER TABLE transcript_core.processing_jobs
  ADD CONSTRAINT processing_jobs_outbound_receipt_v1 CHECK (
  CASE WHEN job_type='admit_private_audiobook' AND status='ready' THEN
-  outbound_completion_receipt IS NOT NULL
+  outbound_completed_lease_sha256 IS NOT NULL
+  AND outbound_completed_lease_sha256 ~ '^[0-9a-f]{64}$'
+  AND outbound_completion_receipt IS NOT NULL
   AND jsonb_typeof(outbound_completion_receipt)='object'
   AND outbound_completion_receipt->>'contractVersion' IS NOT DISTINCT FROM 'transcript_core_verified_listening_completion_v1'
   AND outbound_completion_receipt->>'productionId' IS NOT DISTINCT FROM outbound_production_id::text
   AND outbound_completion_receipt->>'manuscriptRevisionId' IS NOT DISTINCT FROM outbound_revision_id::text
   AND outbound_completion_receipt->'publication_approved' IS NOT DISTINCT FROM 'false'::jsonb
- ELSE outbound_completion_receipt IS NULL END);
-GRANT UPDATE(outbound_completion_receipt) ON transcript_core.processing_jobs TO transcript_core_outbound_job_writer_v1;
+ ELSE outbound_completion_receipt IS NULL AND outbound_completed_lease_sha256 IS NULL END);
+GRANT UPDATE(outbound_completion_receipt,outbound_completed_lease_sha256) ON transcript_core.processing_jobs TO transcript_core_outbound_job_writer_v1;
 CREATE OR REPLACE FUNCTION transcript_core.guard_outbound_job_row_v1()
 RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog AS $guard$
 BEGIN
@@ -115,6 +118,7 @@ BEGIN
  PERFORM transcript_core.apply_outbound_job_lease_v1(j.id,'assert_current',j.outbound_worker_id,p_attempt,p_lease);
  IF p_receipt IS NOT NULL THEN
   UPDATE transcript_core.processing_jobs SET status='ready',outbound_completion_receipt=p_receipt,
+   outbound_completed_lease_sha256=encode(sha256(convert_to(p_lease::text,'UTF8')),'hex'),
    outbound_lease_id=NULL,outbound_lease_expires_at=NULL,outbound_retry_at=NULL,
    claimed_at=NULL,heartbeat_at=NULL,finished_at=clock_timestamp(),error_code=NULL
   WHERE id=j.id;
@@ -338,4 +342,45 @@ $legacy$;
 REVOKE ALL ON FUNCTION transcript_core.complete_verified_listening_production_v1(uuid,uuid,integer,uuid,text,jsonb,jsonb,jsonb)
  FROM PUBLIC,anon,authenticated,service_role,transcript_core_private_callback_runtime_v1,
  transcript_core_private_callback_executor_v1,transcript_core_moonwell_job_runtime_v1,transcript_core_outbound_job_writer_v1;
+-- Fixed historical receipt recovery: no completion, render, lease renewal
+-- or publication authority. The completed lease token is never stored raw.
+-- Authenticated worker context and current producer eligibility are required;
+-- the receipt confirms a past commit, not current media availability.
+CREATE FUNCTION transcript_core_worker_v1.recover_completion_v1(
+ p_workspace uuid,p_job uuid,p_attempt integer,p_lease uuid,p_export_id text
+) RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $recover$
+DECLARE ctx record; j transcript_core.processing_jobs%ROWTYPE;
+BEGIN
+ IF p_workspace IS NULL OR p_job IS NULL OR p_attempt IS NULL OR p_attempt NOT BETWEEN 1 AND 3
+ OR p_lease IS NULL OR p_export_id IS NULL OR p_export_id !~ '^[0-9a-f]{64}$' THEN
+  RAISE EXCEPTION USING ERRCODE='22023',MESSAGE='OUTBOUND_RECOVERY_INTENT_REQUIRED';
+ END IF;
+ SELECT * INTO STRICT ctx FROM transcript_core.require_moonwell_worker_context_v1(p_workspace);
+ SELECT * INTO j FROM transcript_core.processing_jobs
+ WHERE id=p_job AND workspace_id=p_workspace AND job_type='admit_private_audiobook'
+ AND outbound_worker_id=ctx.worker_id AND outbound_assignment_revision=ctx.assignment_revision
+ AND attempt=p_attempt AND outbound_input_sha256=p_export_id FOR SHARE;
+ IF NOT FOUND THEN RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='OUTBOUND_RECOVERY_UNAVAILABLE'; END IF;
+ PERFORM transcript_core.require_outbound_producer_current_v1(j.workspace_id,j.outbound_producer_id,
+  j.outbound_session_id,j.outbound_producer_membership_revision);
+ IF j.status='ready' AND j.outbound_completed_lease_sha256=encode(sha256(convert_to(p_lease::text,'UTF8')),'hex') THEN
+  RETURN jsonb_build_object('contractVersion','transcript_core_outbound_completion_recovery_v1',
+   'jobId',j.id,'attempt',j.attempt,'exportId',j.outbound_input_sha256,'state','committed',
+   'completionReceipt',j.outbound_completion_receipt,'publication_approved',false);
+ ELSIF j.status='processing' AND j.outbound_lease_id=p_lease AND j.outbound_lease_expires_at>clock_timestamp() THEN
+  RETURN jsonb_build_object('contractVersion','transcript_core_outbound_completion_recovery_v1',
+   'jobId',j.id,'attempt',j.attempt,'exportId',j.outbound_input_sha256,'state','not_committed',
+   'completionReceipt',NULL,'publication_approved',false);
+ ELSE
+  RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='OUTBOUND_RECOVERY_UNAVAILABLE';
+ END IF;
+END $recover$;
+ALTER FUNCTION transcript_core_worker_v1.recover_completion_v1(uuid,uuid,integer,uuid,text)
+ OWNER TO transcript_core_outbound_job_writer_v1;
+REVOKE ALL ON FUNCTION transcript_core_worker_v1.recover_completion_v1(uuid,uuid,integer,uuid,text)
+ FROM PUBLIC,anon,authenticated,service_role,transcript_core_private_callback_runtime_v1,
+ transcript_core_private_callback_executor_v1;
+GRANT EXECUTE ON FUNCTION transcript_core_worker_v1.recover_completion_v1(uuid,uuid,integer,uuid,text)
+ TO transcript_core_moonwell_job_runtime_v1;
+
 COMMIT;
