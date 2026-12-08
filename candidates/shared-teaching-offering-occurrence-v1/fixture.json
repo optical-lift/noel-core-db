@@ -4,7 +4,6 @@
   "programmeStart": "2027-01-11",
   "programmeEnd": "2027-02-14",
   "timezone": "America/Chicago",
-  "cohortLimit": 20,
   "sessionDurationMinutes": 90,
   "recurrenceOperation": "atlas.upsert_ledger_recurrence_series_self_api_v1",
   "materializationOperation": "atlas.materialize_ledger_recurrence_range_self_api_v1",
@@ -163,5 +162,10 @@
       "startsAt": "2027-02-12T18:00:00-06:00",
       "endsAt": "2027-02-12T19:30:00-06:00"
     }
-  ]
+  ],
+  "cohortCapacity": {
+    "learners": 20,
+    "source": "fictional_fixture_only",
+    "enforcedByCurrentOfferingContract": false
+  }
 }
