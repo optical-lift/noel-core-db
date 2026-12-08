@@ -169,6 +169,7 @@ signed_native_intake_responsibility_probe=false
 signed_native_work_journal_probe=false
 signed_native_original_work_comments_probe=false
 signed_care_single_done_probe=false
+native_plan_transition_variant=''
 signed_native_work_release_probe=false
 signed_personal_task_amendment_probe=false
 signed_personal_task_progress_probe=false
@@ -1021,6 +1022,28 @@ if [ "$lane" = "atlas" ] &&
   signed_personal_task_amendment_probe=true
 fi
 
+# Exact native plan transition, held scratch candidate only.
+native_plan_transition_proof="$repo_root/candidates/atlas/atlas_personal_connected_task_creation_v1/validate_signed_native_plan_transition.py"
+if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_atlas_native_plan_transition_(baseline|consolidated)_clone_only_v1[.]sql$ ]]; then
+  native_plan_transition_variant="${BASH_REMATCH[1]}"
+  if [ "$native_plan_transition_variant" = baseline ]; then
+    expected_native_plan_sql=8a3de698d88500de078a3656d4270834202d9c33
+  else
+    expected_native_plan_sql=909c28747ca71c7f3820b61f34ffe1ace6a489bb
+  fi
+  if [ "$lane" != atlas ] || [ -z "$candidate_fixture" ] || [ -n "$candidate_validation" ] ||
+     [ ! -s "$native_plan_transition_proof" ] ||
+     [ "$(git hash-object "$candidate_migration")" != "$expected_native_plan_sql" ] ||
+     [ "$(git hash-object "$candidate_fixture")" != 78a163e06573a85fbdaf7c4e62dfbd0dfe4ccd5d ] ||
+     [ "$(git hash-object "$native_plan_transition_proof")" != b20dbb75ab4453fd1f5d374c07d66bdbba880956 ] ||
+     [ "$(git hash-object "$repo_root/scripts/validate-atlas-c1-signed-http.py")" != 1b82e698705e473280f1fc55b0e762bce243effb ] ||
+     [ "$(git hash-object "$repo_root/scripts/validate-atlas-work-prerequisite-signed-http.py")" != eb3bbfb45848a7fca90cc503e153f1451d8d7471 ] ||
+     [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ]; then
+    echo 'REFUSE unpinned or privileged native plan transition clone proof' >&2
+    exit 2
+  fi
+fi
+
 # Owner-gated source-only editor/date/Result status proof. This is
 # disposable scratch source, not a releasable migration or a permission grant.
 if [ "$lane" = "atlas" ] &&
@@ -1621,6 +1644,7 @@ while [ "$startup_attempt" -le "$startup_max_attempts" ]; do
        [ "$signed_native_work_journal_probe" = true ] ||
        [ "$signed_native_original_work_comments_probe" = true ] ||
        [ "$signed_care_single_done_probe" = true ] ||
+       [ -n "$native_plan_transition_variant" ] ||
        [ "$signed_native_work_release_probe" = true ] ||
        [ "$signed_personal_task_amendment_probe" = true ] ||
        [ "$signed_personal_task_progress_probe" = true ] ||
@@ -1647,6 +1671,7 @@ while [ "$startup_attempt" -le "$startup_max_attempts" ]; do
     if [ "$orphan_queue_retirement_proof" = true ] || [ "$obsolete_unfinished_retirement_proof" = true ]; then
       supabase start -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor >"$startup_log" 2>&1
     elif [ "$signed_care_single_done_probe" = true ] ||
+       [ -n "$native_plan_transition_variant" ] ||
        [ "$signed_native_work_release_probe" = true ] ||
        [ "$signed_personal_task_amendment_probe" = true ] ||
        [ "$signed_personal_task_progress_probe" = true ] ||
@@ -2927,6 +2952,21 @@ if [ "$signed_personal_task_amendment_probe" = true ]; then
   grep -q '^PASS' "$artifacts_dir/signed-personal-task-amendment-summary.txt"
 fi
 
+if [ -n "$native_plan_transition_variant" ]; then
+  phase="signed native plan transition $native_plan_transition_variant compatibility"
+  [[ "$database_url" =~ ^postgresql://postgres:postgres@127[.]0[.]0[.]1:[0-9]+/postgres$ ]]
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema'" \
+    >"$artifacts_dir/native-plan-transition-reload.log" 2>&1
+  python3 "$native_plan_transition_proof" --variant "$native_plan_transition_variant" \
+    --db-url "$database_url" --output "$artifacts_dir/native-plan-transition-receipt.txt" \
+    --trace-output "$artifacts_dir/native-plan-transition-trace.json" \
+    >"$artifacts_dir/native-plan-transition-local.log" 2>&1
+  test "$(cat "$artifacts_dir/native-plan-transition-receipt.txt")" = 'PASS native five-entrance mechanical compatibility: signed actor, exact allocation, place/move/withdraw, dated and undated assignment, creation/retry, consent, deadline, root revocation, plan history and legacy row invariance'
+  test -s "$artifacts_dir/native-plan-transition-trace.json"
+  python3 -m json.tool "$artifacts_dir/native-plan-transition-trace.json" >/dev/null
+  sha256sum "$artifacts_dir/native-plan-transition-trace.json" >"$artifacts_dir/native-plan-transition-trace.sha256"
+fi
+
 if [ "$signed_native_work_release_probe" = true ]; then
   phase="signed native original Work edit, date, own Results and revocation"
   python3 "$repo_root/scripts/validate-atlas-native-work-release-signed-http.py" \
@@ -3353,6 +3393,9 @@ if [ "$signed_personal_connected_assignment_probe" = true ]; then
 fi
 if [ "$signed_personal_task_amendment_probe" = true ]; then
   printf '\nSIGNED personal original task: local GoTrue separation, revision edits, conflicts, replays, revocation, private text cleanup.\n' >> "$artifacts_dir/summary.md"
+fi
+if [ -n "$native_plan_transition_variant" ]; then
+  printf '\nSIGNED native plan transition %s: independent fresh clone passed its five-entrance witness. Compare exact normalized trace to the other independently authorized variant before claiming compatibility. No production release, ordinary recipient authority or universal fit proven.\n' "$native_plan_transition_variant" >> "$artifacts_dir/summary.md"
 fi
 if [ "$signed_native_work_release_probe" = true ]; then
   printf '\nSIGNED native Work editing/date/status: local independent GoTrue actors, original identity, stale edit, Result privacy, current plan and revoked seat all passed.\n' >> "$artifacts_dir/summary.md"
