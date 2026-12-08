@@ -118,6 +118,24 @@ CREATE INDEX condition_first_living_evidence_observation_v1_idx
 COMMENT ON TABLE draft.condition_first_living_evidence_v1 IS
   'References to privately custodied physical evidence, keeping event time distinct from ingestion time; no evidence bytes are stored here.';
 
+CREATE FUNCTION draft.guard_condition_first_living_identity_constancy_v1()
+RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER
+SET search_path = pg_catalog, draft
+AS $body$
+BEGIN
+  IF NEW.living_identity_id IS DISTINCT FROM OLD.living_identity_id
+     OR NEW.identity_key IS DISTINCT FROM OLD.identity_key
+     OR NEW.subject_class IS DISTINCT FROM OLD.subject_class THEN
+    RAISE EXCEPTION 'Permanent living subject identity fields cannot be rewritten';
+  END IF;
+  RETURN NEW;
+END;
+$body$;
+CREATE TRIGGER guard_condition_first_living_identity_constancy_v1
+  BEFORE UPDATE ON draft.condition_first_living_identities_v1
+  FOR EACH ROW
+  EXECUTE FUNCTION draft.guard_condition_first_living_identity_constancy_v1();
+
 -- The inherited trigger rejected every real (non-fixture) row as though it
 -- were a human observation. Extend the SAME guard, not a competing engine.
 -- Existing fixture behavior is preserved; real human data remains disallowed.
@@ -133,6 +151,13 @@ DECLARE
   v_class text;
 BEGIN
   IF COALESCE(NEW.is_fixture, true) THEN
+    IF EXISTS (
+      SELECT 1 FROM draft.condition_first_observatory_studies st
+      WHERE st.study_id=NEW.study_id
+        AND st.status='active_nonhuman_observation'
+    ) THEN
+      RAISE EXCEPTION 'Live nonhuman studies cannot disguise real rows as fixtures';
+    END IF;
     RETURN NEW;
   END IF;
 
@@ -277,6 +302,13 @@ BEGIN
 END;
 $body$;
 
+-- The legacy episode projection has default view-owner security and previously
+-- granted anonymous access. Remove the bypass route before live admission.
+ALTER VIEW draft.v_condition_first_observatory_episode_state
+  SET (security_invoker = true);
+REVOKE ALL ON TABLE draft.v_condition_first_observatory_episode_state
+  FROM PUBLIC, anon, authenticated;
+
 ALTER TABLE draft.condition_first_living_identities_v1 ENABLE ROW LEVEL SECURITY;
 ALTER TABLE draft.condition_first_living_study_admissions_v1 ENABLE ROW LEVEL SECURITY;
 ALTER TABLE draft.condition_first_living_relationships_v1 ENABLE ROW LEVEL SECURITY;
@@ -288,13 +320,21 @@ REVOKE ALL ON TABLE
  draft.condition_first_living_relationships_v1,
  draft.condition_first_living_evidence_v1
  FROM PUBLIC, anon, authenticated, service_role;
+-- Service-role transport may inspect admission/identity for existing trigger
+-- checks, but receives no new insert/update/delete authority for these records.
+GRANT SELECT ON TABLE
+ draft.condition_first_living_identities_v1,
+ draft.condition_first_living_study_admissions_v1
+ TO service_role;
+
 REVOKE ALL ON SEQUENCE
  draft.condition_first_living_relationships_v1_relationship_id_seq,
  draft.condition_first_living_evidence_v1_evidence_id_seq
  FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION
  draft.guard_condition_first_real_human_rows(),
- draft.guard_condition_first_living_evidence_v1()
+ draft.guard_condition_first_living_evidence_v1(),
+ draft.guard_condition_first_living_identity_constancy_v1()
  FROM PUBLIC, anon, authenticated, service_role;
 
 COMMIT;
