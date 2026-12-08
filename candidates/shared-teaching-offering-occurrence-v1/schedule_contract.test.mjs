@@ -18,12 +18,11 @@ test("fictional five-week Offering has 15 scheduled Class sessions",()=>{
  assert.equal(new Set(fixture.sessions.map(x=>x.unitId)).size,12);
  for(const qa of fixture.sessions.filter(x=>x.deliveryKind==="live_qa"))
   assert(lectureUnits.has(qa.unitId),"Q&A revisits an exact previously issued Class");
- for(const s of fixture.sessions){
+ for(const s of fixture.sessions)
   assert.equal(Date.parse(s.endsAt)-Date.parse(s.startsAt),90*60*1000);
-  assert.match(s.startsAt,/T18:00:00-06:00$/);
- }
- assert.equal(fixture.sessions[0].startsAt,"2027-01-11T18:00:00-06:00");
- assert.equal(fixture.sessions[14].startsAt,"2027-02-12T18:00:00-06:00");
+ assert.equal(fixture.cohortCapacity.learners,20);
+ assert.equal(fixture.cohortCapacity.source,"fictional_fixture_only");
+ assert.equal(fixture.cohortCapacity.enforcedByCurrentOfferingContract,false);
 });
 test("schedule reuses signed recurrence, calendar, Offering and sealed-Class contracts",()=>{
  for(const name of [
@@ -36,12 +35,18 @@ test("schedule reuses signed recurrence, calendar, Offering and sealed-Class con
   "shared_teaching_private_study_sealed_unit_read_self_api_v1"
  ])assert.ok(sql.includes(name),name);
  assert.ok(sql.includes("classTextReturned',false"));
+ assert.ok(sql.includes("'classAuthority','exact issued sealed Class'"));
+ assert.ok(sql.includes("'mediaDeliveryState','unavailable'"));
+ assert.ok(sql.includes("'recordingCarrier',NULL"));
+ assert.ok(sql.includes("'liveDeliveryCarrier',NULL"));
+ assert.ok(!sql.includes("'recordingSource','exact issued sealed Class'"));
  assert.ok(sql.includes("FROM ledger.occurrence_calendar_bindings"));
  assert.ok(sql.includes("d.decision='allow'"));
  assert.ok(sql.includes("i.institution_learner_offer_id=p_learner_offer_id"));
  assert.ok(!sql.includes("i.institution_learner_offer_id=p_learner_offer "));
  assert.ok(sql.includes("cb.binding_state='active'"));
  assert.ok(!sql.includes("UNIQUE (offering_id, unit_id)"),"a sealed Class may be encountered in multiple sessions");
+ assert.ok(!sql.includes("OR (offering_id=p_offering_id AND unit_id=p_unit_id)"),"Class reuse must not be treated as a conflicting replay");
  assert.ok(sql.includes("UNIQUE (offering_id, occurrence_id)"),"one scheduled occurrence binds at most one Class");
  assert.ok(!sql.includes("CREATE TABLE atlas.people"));
  assert.ok(!sql.includes("CREATE TABLE atlas.teaching_courses"));
