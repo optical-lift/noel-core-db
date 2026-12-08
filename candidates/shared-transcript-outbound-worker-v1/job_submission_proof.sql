@@ -44,7 +44,7 @@ DECLARE
  editor_session uuid:='00000000-0000-0000-0000-000000002102';
  viewer_id uuid:='00000000-0000-0000-0000-000000001103';
  viewer_session uuid:='00000000-0000-0000-0000-000000002103';
- f uuid; r jsonb; r2 jsonb; actor text; n bigint; j uuid;
+ f uuid; r jsonb; r2 jsonb; actor text; n bigint; j uuid; epoch uuid;
 BEGIN
  SELECT count(*) INTO n FROM transcript_core.processing_jobs;
  PERFORM pg_temp.submission_identity(owner_id,owner_session);
@@ -52,7 +52,7 @@ BEGIN
  PERFORM pg_temp.submission_deny(w,p,rev,a,f,repeat('b',64),'42501'); -- no assignment
  INSERT INTO transcript_core.outbound_worker_assignments_v1(workspace_id,worker_id) VALUES(w,worker);
  PERFORM pg_temp.submission_deny(w,p,rev,a,f,repeat('b',64),'42501'); -- default disabled
- UPDATE transcript_core.outbound_worker_assignments_v1 SET enabled=true WHERE workspace_id=w;
+ UPDATE transcript_core.outbound_worker_assignments_v1 SET enabled=true WHERE workspace_id=w RETURNING assignment_revision INTO epoch;
  PERFORM pg_temp.submission_deny(w,p,rev,a,f,'not-an-export','22023');
  PERFORM pg_temp.submission_deny(w,p,rev,gen_random_uuid(),f,repeat('b',64),'42501');
  r:=transcript_core.submit_outbound_audiobook_job_v1(w,p,rev,a,f,repeat('b',64));
@@ -61,6 +61,7 @@ BEGIN
  IF r IS DISTINCT FROM r2 OR j IS NULL OR r->'publication_approved' IS DISTINCT FROM 'false'::jsonb
  OR r ? 'leaseId' OR NOT EXISTS(SELECT 1 FROM transcript_core.processing_jobs
  WHERE id=j AND status='queued' AND attempt=0 AND outbound_worker_id=worker
+ AND outbound_assignment_revision=epoch
  AND outbound_producer_id=owner_id AND outbound_session_id=owner_session
  AND outbound_input_sha256=repeat('b',64) AND outbound_lease_id IS NULL)
  THEN RAISE EXCEPTION 'SUBMISSION_RECEIPT_MISMATCH'; END IF;
@@ -76,7 +77,9 @@ BEGIN
  PERFORM pg_temp.submission_identity(owner_id,owner_session);
  UPDATE transcript_core.outbound_worker_assignments_v1 SET enabled=false WHERE workspace_id=w;
  PERFORM pg_temp.submission_deny(w,p,rev,a,f,repeat('b',64),'42501'); -- revoked assignment
- UPDATE transcript_core.outbound_worker_assignments_v1 SET enabled=true,worker_id=gen_random_uuid() WHERE workspace_id=w;
+ UPDATE transcript_core.outbound_worker_assignments_v1 SET enabled=true WHERE workspace_id=w;
+ PERFORM pg_temp.submission_deny(w,p,rev,a,f,repeat('b',64),'23505'); -- same worker, new revision
+ UPDATE transcript_core.outbound_worker_assignments_v1 SET worker_id=gen_random_uuid() WHERE workspace_id=w;
  PERFORM pg_temp.submission_deny(w,p,rev,a,f,repeat('b',64),'23505'); -- no silent reassignment
  IF (SELECT count(*) FROM transcript_core.processing_jobs)<>n+2 THEN RAISE EXCEPTION 'SUBMISSION_ROW_COUNT'; END IF;
  FOREACH actor IN ARRAY ARRAY['anon','authenticated','service_role',
@@ -89,9 +92,9 @@ BEGIN
   OR has_function_privilege(actor,'transcript_core.submit_outbound_audiobook_job_v1(uuid,uuid,uuid,uuid,uuid,text)','EXECUTE')
   THEN RAISE EXCEPTION 'UNEXPECTED_SUBMISSION_ACCESS: %',actor; END IF;
   IF actor<>'transcript_core_outbound_job_writer_v1'
-  AND has_function_privilege(actor,'transcript_core.insert_outbound_audiobook_job_v1(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,text)','EXECUTE')
+  AND has_function_privilege(actor,'transcript_core.insert_outbound_audiobook_job_v1(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,text)','EXECUTE')
   THEN RAISE EXCEPTION 'UNEXPECTED_WRITER_BRIDGE_ACCESS: %',actor; END IF;
  END LOOP;
 END $$;
 ROLLBACK;
-SELECT 'OUTBOUND_SUBMISSION_PASS: owner/editor, exact replay, 9 denials, 6 principal ACLs, two rows only' AS result;
+SELECT 'OUTBOUND_SUBMISSION_PASS: owner/editor, exact replay, 10 denials, 6 principal ACLs, two rows only' AS result;

@@ -1,5 +1,6 @@
 -- HELD synthetic persistence proof. The fixture postgres session can SET ROLE;
 -- that is NOT proof an application principal can or may acquire the writer role.
+BEGIN;
 CREATE FUNCTION pg_temp.outbound_deny(p_sql text,p_state text)
  RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
@@ -19,14 +20,19 @@ DO $$ BEGIN
 END $$;
 UPDATE transcript_core.processing_jobs SET heartbeat_at=clock_timestamp() WHERE id='31000000-0000-4000-8000-000000000007';
 
--- Fixture-only internal insert: no deployed submission/consent path exists.
+-- Fictional assignment and internal job, rolled back after proof.
+INSERT INTO transcript_core.outbound_worker_assignments_v1(workspace_id,worker_id,enabled)
+ VALUES('31000000-0000-4000-8000-000000000001','31000000-0000-4000-8000-000000000009',true);
+SELECT set_config('test.outbound_assignment_revision',assignment_revision::text,true)
+ FROM transcript_core.outbound_worker_assignments_v1;
 SET ROLE transcript_core_outbound_job_writer_v1;
 INSERT INTO transcript_core.processing_jobs(id,workspace_id,job_type,source_asset_id,
- outbound_worker_id,outbound_production_id,outbound_revision_id,outbound_profile_id,
+ outbound_worker_id,outbound_assignment_revision,outbound_production_id,outbound_revision_id,outbound_profile_id,
  outbound_producer_id,outbound_session_id,outbound_input_sha256)
 VALUES ('31000000-0000-4000-8000-000000000008','31000000-0000-4000-8000-000000000001',
  'admit_private_audiobook','31000000-0000-4000-8000-000000000002',
- '31000000-0000-4000-8000-000000000009','31000000-0000-4000-8000-000000000005',
+ '31000000-0000-4000-8000-000000000009',current_setting('test.outbound_assignment_revision')::uuid,
+ '31000000-0000-4000-8000-000000000005',
  '31000000-0000-4000-8000-000000000004','31000000-0000-4000-8000-000000000006',
  '31000000-0000-4000-8000-000000000010','31000000-0000-4000-8000-000000000011',repeat('b',64));
 DO $$ BEGIN
@@ -103,4 +109,5 @@ BEGIN
  IF (SELECT count(*) FROM transcript_core.processing_jobs WHERE job_type='transcribe_recording' AND status='ready' AND attempt=1)<>1
  THEN RAISE EXCEPTION 'LEGACY_STATUS_CHANGED'; END IF;
 END $$;
+ROLLBACK;
 SELECT 'OUTBOUND_JOB_PERSISTENCE_PASS: canonical row, legacy guard, role denial, claim/heartbeat/cancel' AS result;
