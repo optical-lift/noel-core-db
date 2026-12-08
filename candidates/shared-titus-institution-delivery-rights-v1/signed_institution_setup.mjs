@@ -56,27 +56,33 @@ export async function prepareInstitutionScenario({
   await deny(administrator,"titus_account_context_check_self_api_v1",{p_kind:"institution",p_ledger_id:atlasLedgerId});
   await activateTeaching(administrator,atlasLedgerId);
   // Exact source calls from the existing protected signed T5 runner.
-  const create=async(title)=>{
+  const create=async(title,unitCount=1)=>{
     const c=await ok(author,"shared_teaching_course_create_self_api_v1",{p_request_id:randomUUID(),p_title:title});
     const courseId=c.courseId;
     await ok(author,"shared_teaching_course_material_save_self_api_v1",{
       p_course_id:courseId,p_request_id:randomUUID(),p_expected_revision:0,p_text:"Fictional botanical observation Course."
     });
-    const unit=await ok(author,"shared_teaching_course_unit_create_self_api_v1",{
-      p_course_id:courseId,p_request_id:randomUUID(),p_kind:"lesson",p_title:"Observe a leaf"
-    });
-    const unitId=unit.units[0].unitId,activityId=randomUUID();
-    const body="## Question {#titus-activity:"+activityId+"}\n\nWhat did you observe?";
-    const saved=await ok(author,"shared_teaching_course_unit_save_self_api_v1",{
-      p_unit_id:unitId,p_request_id:randomUUID(),p_expected_revision:0,p_text:body
-    });
+    const scheduleUnits=[];
+    for(let index=0;index<unitCount;index++){
+      const unit=await ok(author,"shared_teaching_course_unit_create_self_api_v1",{
+        p_course_id:courseId,p_request_id:randomUUID(),p_kind:"lesson",p_title:"Observe a leaf "+(index+1)
+      });
+      const unitId=unit.units[0].unitId,activityId=randomUUID();
+      const body="## Question {#titus-activity:"+activityId+"}\\n\\nWhat did you observe?";
+      const saved=await ok(author,"shared_teaching_course_unit_save_self_api_v1",{
+        p_unit_id:unitId,p_request_id:randomUUID(),p_expected_revision:0,p_text:body
+      });
+      scheduleUnits.push({unitId,activityId,revisionId:saved.material.revisionId,body});
+    }
     const sealed=await ok(author,"shared_teaching_private_study_prepare_edition_self_api_v1",{
       p_course_id:courseId,p_request_id:randomUUID(),p_title:"Fictional exact teaching edition"
     });
     assert(sealed.courseVersionId&&sealed.snapshotId);
-    return {courseId,courseVersionId:sealed.courseVersionId,snapshotId:sealed.snapshotId,unitId,activityId,revisionId:saved.material.revisionId,body};
+    const first=scheduleUnits[0];
+    return {courseId,courseVersionId:sealed.courseVersionId,snapshotId:sealed.snapshotId,
+      unitId:first.unitId,activityId:first.activityId,revisionId:first.revisionId,body:first.body,scheduleUnits};
   };
-  const original=await create("Fictional plant observation"),foreign=await create("Fictional different Course");
+  const original=await create("Fictional plant observation",12),foreign=await create("Fictional different Course");
   const originalWitness=await captureOriginal(original,foreign);
   const assertOriginsUnchanged=()=>assertOriginal(originalWitness,original,foreign);
   return {author,administrator,teacher,learner,outsider,unadmittedRoot,
