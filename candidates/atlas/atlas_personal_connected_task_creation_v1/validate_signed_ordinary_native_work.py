@@ -264,7 +264,7 @@ def main():
   check(work_plans(work)=="0" and
         sql(f"select count(*) from atlas.work_execution_plan_events where work_item_id='{work}'::uuid")=="0",
         "Unscheduled Result and retry create neither plan nor plan history")
-  receipt="PASS independent unscheduled ordinary original exact consent, allocation, same Result and counted carrier invariance; no placement attempted or proven"
+  receipt="PASS independent unscheduled ordinary original exact consent, allocation, same Result and counted carrier invariance; positive recipient placement not exercised or proven"
  else:
   receipt="PASS newly authored native ordinary original exact consent, allocation, personal placement, same Result and counted carrier invariance"
  print(receipt)
