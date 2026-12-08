@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 
-export async function verifyInstitutionParticipation({rpc,fixture,offering,readEvents,readScope}){
+export async function verifyInstitutionParticipation({rpc,fixture,offering,readEvents,readScope,deferEnding=false}){
  const {administrator,teacher,learner,author,outsider,unadmittedRoot}=fixture;
  const endpoint="shared_teaching_institution_participation_self_api_v1";
  const offer=(role,person,teacherOffer=null)=>({
@@ -119,26 +119,42 @@ export async function verifyInstitutionParticipation({rpc,fixture,offering,readE
  const feedback="Distinguish observation from inference.";
  await rpcOk(teacher,review,{...reviewArgs,p_request_id:randomUUID(),p_action:"feedback",p_feedback:feedback});
  assert.equal((await rpcOk(learner,readSubmission,{...readReview,p_mode:"learner"})).feedback.text,feedback);
- // Ending authority must not erase the original acceptance evidence.
+ if(!deferEnding) await verifyInstitutionParticipationEnd({rpc,fixture,offering,teacherOffer,learnerOffer,issued,discovered,readEvents,readScope});
+ await fixture.assertOriginsUnchanged();
+ return {teacherOffer,learnerOffer,learnerAccept,issued,submissionId:discovered.submissionId};
+}
+
+export async function verifyInstitutionParticipationEnd({rpc,fixture,offering,teacherOffer,learnerOffer,issued,discovered,readEvents,readScope}){
+ const {administrator,teacher,learner}=fixture;
+ const endpoint="shared_teaching_institution_participation_self_api_v1";
+ const decide=(original,action)=>({...original,p_request:randomUUID(),p_action:action,
+  p_offer:original.p_request,p_explicit_consent:action==="accept"});
+ const denied=async(actor,request)=>{
+  const r=await rpc(actor,endpoint,request);assert.equal(r.status,403);
+ };
+ const ok=async(actor,request)=>{
+  const r=await rpc(actor,endpoint,request);assert.equal(r.status,200);return r;
+ };
+ const before=await readEvents(offering);
  const withdrawal=decide(learnerOffer,"withdraw");
  await denied(teacher,withdrawal);
  await ok(learner,withdrawal);
  await ok(learner,withdrawal);
  assert.equal(await readScope(offering,teacherOffer.p_request,learnerOffer.p_request),null);
  await denied(learner,decide(learnerOffer,"accept"));
- await rpcDenied(learner,readUnit,unitArgs);
- await rpcDenied(teacher,readSubmission,readReview);
- assert.deepEqual((await rpcOk(teacher,inbox,offeringArgs)).items,[]);
- const revocation=decide(teacherOffer,"revoke");
- await denied(teacher,revocation);
- await ok(administrator,revocation);
- await ok(administrator,revocation);
- await denied(teacher,offer("learner",learner,teacherOffer.p_request));
+ await denied(learner,{p_invitation_id:issued.invitationId,p_unit_id:fixture.original.unitId});
+ await denied(teacher,{p_submission_id:discovered.submissionId,p_mode:"reviewer"});
+ assert.deepEqual((await rpc(teacher,"shared_teaching_institution_review_inbox_self_api_v1",
+  {p_offering:offering,p_teacher_offer:teacherOffer.p_request})).data.items,[]);
+ const revoke=decide(teacherOffer,"revoke");
+ await denied(teacher,revoke);
+ await ok(administrator,revoke);
+ await ok(administrator,revoke);
  const ended=await readEvents(offering);
  assert.equal(ended.length,before.length+2);
  assert.deepEqual(ended.filter(row=>before.some(original=>original.request_id===row.request_id)),before);
  await fixture.assertOriginsUnchanged();
- return {teacherOffer,learnerOffer,learnerAccept,issued,submissionId:discovered.submissionId};
+ return {withdrawal:true,revocation:true};
 }
 
 export async function verifyPersonalTeachingCompatibility({rpc,fixture,institutionInvitations=[]}){
@@ -224,6 +240,10 @@ export async function verifyCompetingIssueWithdrawal({rpc,fixture,offering,readE
  });
  assert.equal(read.status,403,"withdrawn learner cannot read even if issue won the race");
  assert.equal((await readEvents(offering)).length,5);
+ const revoke=decide(offerRequest,"revoke");
+ await ok(administrator,revoke);
+ await ok(administrator,revoke);
+ assert.equal((await readEvents(offering)).length,6);
  await fixture.assertOriginsUnchanged();
  return {issueSerializedBeforeWithdrawal:issueResult.status===200,teacherCreated:teacherCreated.status,
   teacherAccepted:teacherAccepted.status,learnerAccepted:learnerAccepted.status};
