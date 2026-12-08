@@ -31,6 +31,7 @@ artifacts_dir=""
 pre1_rest_proof=false
 t5_rollback_shape=false
 t5_signed_study=false
+titus_institutional_classroom_matrix_root=""
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -45,6 +46,7 @@ while [ "$#" -gt 0 ]; do
     --pre1-rest-proof) pre1_rest_proof=true; shift ;;
     --t5-rollback-shape) t5_rollback_shape=true; shift ;;
     --t5-signed-study) t5_signed_study=true; shift ;;
+    --titus-institutional-classroom-matrix-root) titus_institutional_classroom_matrix_root="${2:-}"; shift 2 ;;
     *) usage ;;
   esac
 done
@@ -202,6 +204,7 @@ signed_private_course_working_loop_probe=false
 signed_sk101_course_management_probe=false
 signed_sk101_admission_probe=false
 signed_titus_institution_foundation=false
+signed_titus_institutional_classroom_matrix=false
 signed_sk101_draft_fence_probe=false
 signed_sk101_standing_management_probe=false
 worker_day_queue_projection_proof=false
