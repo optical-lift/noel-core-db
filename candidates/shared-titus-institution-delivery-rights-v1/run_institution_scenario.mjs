@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
+import {randomUUID} from "node:crypto";
 import {readFileSync} from "node:fs";
 import {execFileSync} from "node:child_process";
 import {prepareInstitutionScenario,verifyInstitutionOffering} from "./signed_institution_setup.mjs";
-import {verifyInstitutionParticipation} from "./signed_participation_probe.mjs";
+import {verifyInstitutionParticipation,verifyInstitutionParticipationEnd,verifyPersonalTeachingCompatibility,verifyCompetingIssueWithdrawal} from "./signed_participation_probe.mjs";
 import {verifySignedEditionRights} from "./signed_rights_probe.mjs";
 let stage="startup", operation="none", status=0, code="none";
 process.on("uncaughtException", error => {
@@ -48,7 +49,6 @@ stage="rights";
 await verifySignedEditionRights({...fixture,rpc});
 stage="offering";
 const {offering}=await verifyInstitutionOffering({rpc,fixture,readOffering});
-stage="participation";
 const readEvents=id=>witness("select coalesce(jsonb_agg(to_jsonb(e) order by e.recorded_at,e.request_id),'[]') from atlas.teaching_institution_participation_events_v1 e where e.offering_id='"+uuid(id)+"'");
 // This private probe checks only the saved relation. Public command assertions above
 // use independent signed actors; this witness makes no data changes.
@@ -60,10 +60,40 @@ const readScope=(offeringId,teacherOffer,learnerOffer)=>{
    {encoding:"utf8",stdio:["ignore","pipe","pipe"]});
   return JSON.parse(result.trim());
  } catch(error) {
-  if(/ERROR:\s+42501:/.test(error.stderr??""))return null;
+  if(/ERROR:\\s+42501:/.test(error.stderr??""))return null;
   throw new Error("unexpected exact participation scope witness failure");
  }
 };
-await verifyInstitutionParticipation({rpc,fixture,offering,readEvents,readScope});
-console.log("PASS signed institutional edition rights, Offering and classroom scenario");
-
+stage="participation";
+const first=await verifyInstitutionParticipation({rpc,fixture,offering,readEvents,readScope,deferEnding:true});
+stage="offering2";
+const secondOffering=await verifyInstitutionOffering({rpc,fixture,readOffering});
+stage="participation2";
+const second=await verifyInstitutionParticipation({rpc,fixture,offering:secondOffering.offering,readEvents,readScope,deferEnding:true});
+assert.notEqual(first.issued.invitationId,second.issued.invitationId,"same learner and Course receive distinct Offering invitations");
+stage="isolation";
+const denyCross=async(actor,name,params)=>{
+ const result=await rpc(actor,name,params);
+ assert.equal(result.status,403,"cross-Offering "+name);
+ assert.equal(result.data?.code,"42501");
+};
+const delivery="shared_teaching_institution_delivery_self_api_v1";
+await denyCross(actors.teacher,delivery,{p_offering:offering,p_teacher_offer:second.teacherOffer.p_request});
+await denyCross(actors.teacher,delivery,{p_offering:secondOffering.offering,p_teacher_offer:first.teacherOffer.p_request});
+const issue="shared_teaching_institution_unit_issue_self_api_v1";
+const issueArgs=(offeringId,part)=>({p_offering:offeringId,p_teacher_offer:part.teacherOffer.p_request,
+ p_learner_offer:part.learnerOffer.p_request,p_unit:fixture.original.unitId,p_request:randomUUID()});
+await denyCross(actors.teacher,issue,issueArgs(offering,second));
+await denyCross(actors.teacher,issue,issueArgs(secondOffering.offering,first));
+stage="personal";
+await verifyPersonalTeachingCompatibility({rpc,fixture,institutionInvitations:[first.issued.invitationId,second.issued.invitationId]});
+stage="ending";
+await verifyInstitutionParticipationEnd({rpc,fixture,offering,teacherOffer:first.teacherOffer,learnerOffer:first.learnerOffer,
+ issued:first.issued,discovered:{submissionId:first.submissionId},readEvents,readScope});
+await verifyInstitutionParticipationEnd({rpc,fixture,offering:secondOffering.offering,teacherOffer:second.teacherOffer,
+ learnerOffer:second.learnerOffer,issued:second.issued,discovered:{submissionId:second.submissionId},readEvents,readScope});
+stage="offering3";
+const raceOffering=await verifyInstitutionOffering({rpc,fixture,readOffering});
+stage="race";
+await verifyCompetingIssueWithdrawal({rpc,fixture,offering:raceOffering.offering,readEvents,readScope});
+console.log("PASS signed institutional rights, personal compatibility, two-Offering isolation, issuance, private writing, submission discovery, feedback, withdrawal and competing issue/withdrawal");

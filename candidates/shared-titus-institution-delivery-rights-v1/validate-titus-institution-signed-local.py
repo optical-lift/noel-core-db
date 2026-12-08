@@ -136,10 +136,10 @@ def main():
     child=Path(a.candidate_dir).resolve() / "run_institution_scenario.mjs"
     run=subprocess.run(["node",str(child)],input=json.dumps(payload),text=True,capture_output=True,timeout=180)
     if run.returncode != 0:
-        pattern=r"TITUS_DIAGNOSTIC stage=(startup|setup|rights|offering|participation) operation=[a-z0-9_]{1,100} status=[0-9]{1,3} code=(none|[A-Z0-9]{5,8}) site=(none|[A-Za-z0-9_.-]+\.mjs:[0-9]+)"
+        pattern=r"TITUS_DIAGNOSTIC stage=(startup|setup|rights|offering|participation|offering2|participation2|isolation|personal|ending|offering3|race) operation=[a-z0-9_]{1,100} status=[0-9]{1,3} code=(none|[A-Z0-9]{5,8}) site=(none|[A-Za-z0-9_.-]+\.mjs:[0-9]+)"
         diagnostic=next((line for line in reversed(run.stderr.splitlines()) if re.fullmatch(pattern,line)),None)
         raise RuntimeError(diagnostic or "signed child failed without a sanitized diagnostic")
-    expected="PASS signed institutional edition rights, Offering and classroom scenario"
+    expected="PASS signed institutional rights, personal compatibility, two-Offering isolation, issuance, private writing, submission discovery, feedback, withdrawal and competing issue/withdrawal"
     check(run.stdout.strip()==expected,"missing signed institutional acceptance receipt")
     Path(a.output).write_text(expected+"\n",encoding="utf-8")
 
