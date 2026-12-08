@@ -1686,6 +1686,78 @@ phase="production user-schema restore"
 psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$schema_clone" \
   >"$artifacts_dir/restore-schema.log" 2>&1
 
+# Ordinary Work diagnostic only: report narrow catalog state on this disposable
+# clone and direct target ACL statements actually present in the authorized
+# schema dump. Never query the hosted DB or change grants to make a test pass.
+if [ "$signed_ordinary_native_work_probe" = true ]; then
+  phase="ordinary native Work restored adapter ACL diagnosis"
+  [[ "$database_url" == "postgresql://postgres:postgres@127.0.0.1:${local_database_port}/postgres" ]]
+  ordinary_work_acl_catalog() {
+    local stage="$1"
+    psql "$database_url" -X -qAt -v ON_ERROR_STOP=1 >"$artifacts_dir/ordinary-work-acl-$stage.json" 2>"$artifacts_dir/ordinary-work-acl-$stage.log" <<'SQL'
+BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL search_path=pg_catalog;
+WITH targets(signature) AS (VALUES
+ ('atlas.personal_connected_task_choices_self_api_v1()'),
+ ('public.personal_connected_task_choices_self_api_v1()'),
+ ('atlas.create_connected_personal_task_self_api_v1(text,date,uuid,uuid)'),
+ ('public.create_connected_personal_task_self_api_v1(text,date,uuid,uuid)'),
+ ('atlas.create_self_ledger_task_self_api_v1(uuid,text,date,uuid)'),
+ ('public.create_self_ledger_task_self_api_v1(uuid,text,date,uuid)'),
+ ('atlas.create_contextual_ledger_work_self_api_v1(uuid,uuid,uuid,text,uuid,date,boolean,uuid)'),
+ ('public.create_contextual_ledger_work_self_api_v1(uuid,uuid,uuid,text,uuid,date,boolean,uuid)')
+), catalog AS (
+ SELECT t.signature, p.oid, p.proowner, p.pronamespace, p.prosecdef,
+        p.proconfig, p.proacl, md5(p.prosrc) AS body_md5
+ FROM targets t LEFT JOIN pg_proc p ON p.oid=to_regprocedure(t.signature)
+), details AS (
+ SELECT signature, oid IS NOT NULL AS present, pg_get_userbyid(proowner) AS owner,
+        prosecdef AS security_definer, proconfig AS configuration, body_md5,
+        has_function_privilege('anon',oid,'EXECUTE') AS anon_execute,
+        has_function_privilege('authenticated',oid,'EXECUTE') AS authenticated_execute,
+        has_function_privilege('service_role',oid,'EXECUTE') AS service_execute,
+        coalesce((SELECT jsonb_agg(jsonb_build_object(
+          'grantee',CASE WHEN a.grantee=0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END,
+          'grantor',pg_get_userbyid(a.grantor),'privilege',a.privilege_type,
+          'grantable',a.is_grantable) ORDER BY a.grantee=0 DESC,pg_get_userbyid(a.grantee),pg_get_userbyid(a.grantor),a.privilege_type,a.is_grantable)
+          FROM aclexplode(coalesce(proacl,acldefault('f',proowner))) a),'[]'::jsonb) AS acl,
+        coalesce((SELECT jsonb_agg(jsonb_build_object(
+          'scope',CASE WHEN d.defaclnamespace=0 THEN 'global' ELSE n.nspname END,
+          'grantee',CASE WHEN a.grantee=0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END,
+          'privilege',a.privilege_type,'grantable',a.is_grantable)
+          ORDER BY d.defaclnamespace=0 DESC,n.nspname,pg_get_userbyid(a.grantee),a.privilege_type,a.is_grantable)
+          FROM pg_default_acl d LEFT JOIN pg_namespace n ON n.oid=d.defaclnamespace
+          CROSS JOIN LATERAL aclexplode(d.defaclacl) a
+          WHERE d.defaclobjtype='f' AND d.defaclrole=catalog.proowner
+            AND d.defaclnamespace IN (0,catalog.pronamespace)),'[]'::jsonb) AS function_default_acl
+ FROM catalog
+)
+SELECT jsonb_build_object('scope','disposable-clone-only','functions',jsonb_agg(to_jsonb(details) ORDER BY signature)) FROM details;
+ROLLBACK;
+SQL
+  }
+  ordinary_work_acl_catalog restored
+  # Export only explicitly bounded GRANT/REVOKE statements about the eight
+  # functions, never function bodies, the raw dump, role dumps or credentials.
+  python3 - "$schema_dump" "$artifacts_dir/ordinary-work-dump-acl.json" <<'PY'
+import json,re,sys
+from pathlib import Path
+names=("personal_connected_task_choices_self_api_v1","create_connected_personal_task_self_api_v1",
+       "create_self_ledger_task_self_api_v1","create_contextual_ledger_work_self_api_v1")
+pattern=re.compile(r'^\s*(?:--\s*)?(GRANT|REVOKE)\s+(ALL(?: PRIVILEGES)?|EXECUTE)\s+ON FUNCTION\s+("?(?:atlas|public)"?\."?(?:'+ '|'.join(names)+r')"?)\s*(\([a-zA-Z0-9_", .]*\))\s+(TO|FROM)\s+([a-zA-Z0-9_", ]+?)(?:\s+WITH GRANT OPTION|\s+RESTRICT|\s+CASCADE)?;\s*$',re.I)
+found=[]
+for line in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines():
+    m=pattern.fullmatch(line)
+    if m:
+        found.append({"operation":m[1],"privilege":m[2],"function":m[3],"arguments":m[4],
+                      "direction":m[5],"roles":m[6],"commented":line.lstrip().startswith("--")})
+Path(sys.argv[2]).write_text(json.dumps({"scope":"already-authorized schema dump text; absence of a statement is not live ACL evidence",
+                                       "statements":found},indent=2)+"\n")
+PY
+fi
+
+
+
 if [ "$signed_sk101_standing_management_probe" = true ] &&
    [[ "$(basename "$candidate_migration")" = 20261203021156_shared_sk101_standing_management_v1.sql ]]; then
   phase="numbered SK101 disposable clone ACL parity"
@@ -2186,6 +2258,36 @@ fi
 
 if declare -F sk101_log_rehearsal_acl >/dev/null; then
   sk101_log_rehearsal_acl after
+fi
+
+# Retain the original postcondition, including anon/service-role denial.
+# Record the precise local pre/post state even if that postcondition fails.
+if [ "$signed_ordinary_native_work_probe" = true ]; then
+  phase="ordinary native Work post-repair adapter ACL diagnosis"
+  ordinary_work_acl_catalog after_candidate
+  python3 - "$artifacts_dir/ordinary-work-acl-restored.json" "$artifacts_dir/ordinary-work-acl-after_candidate.json" "$artifacts_dir/ordinary-work-acl-comparison.json" <<'PY'
+import json,sys
+from pathlib import Path
+def load(p):
+    data=json.loads(Path(p).read_text())
+    rows=data["functions"]
+    assert data["scope"]=="disposable-clone-only" and len(rows)==8
+    result={r["signature"]:r for r in rows}
+    assert len(result)==8
+    return result
+def violations(r):
+    return [key for key,expected in (("present",True),("anon_execute",False),
+            ("authenticated_execute",True),("service_execute",False),
+            ("security_definer",r["signature"].startswith("atlas.")))
+            if r.get(key) is not expected]
+before,after=load(sys.argv[1]),load(sys.argv[2])
+assert before.keys()==after.keys()
+report=[{"signature":k,"restored_violations":violations(before[k]),
+         "after_candidate_violations":violations(after[k]),"unchanged":before[k]==after[k]}
+        for k in sorted(before)]
+Path(sys.argv[3]).write_text(json.dumps(report,indent=2)+"\n")
+assert all(r["unchanged"] for r in report),"Work relevance repair altered unrelated composer catalog"
+PY
 fi
 
 phase="candidate migration postconditions"
