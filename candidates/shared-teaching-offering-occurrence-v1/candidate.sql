@@ -26,8 +26,7 @@ CREATE TABLE atlas.teaching_offering_class_occurrence_bindings (
     REFERENCES atlas.teaching_course_versions(course_id, id) ON DELETE RESTRICT,
   UNIQUE (ledger_id, request_id),
   UNIQUE (offering_id, session_number),
-  UNIQUE (offering_id, occurrence_id),
-  UNIQUE (offering_id, unit_id)
+  UNIQUE (offering_id, occurrence_id)
 );
 
 CREATE INDEX teaching_offering_class_occurrence_window_idx
@@ -153,8 +152,11 @@ BEGIN
  FROM atlas.teaching_offering_class_occurrence_bindings b
  JOIN local_intel.occurrences o ON o.id=b.occurrence_id
  JOIN atlas.teaching_course_private_study_invitations i
-   ON i.institution_learner_offer_id=p_learner_offer
+   ON i.institution_learner_offer_id=p_learner_offer_id
   AND i.course_id=scope.course_id AND i.learner_person_entity_id=scope.learner_person_id
+ JOIN ledger.occurrence_calendar_bindings cb
+   ON cb.ledger_id=b.ledger_id AND cb.occurrence_id=b.occurrence_id
+  AND cb.binding_state='active'
  JOIN atlas.teaching_course_private_study_unit_decisions d
    ON d.invitation_id=i.invitation_id AND d.unit_id=b.unit_id
   AND d.course_version_id=b.course_version_id AND d.snapshot_id=b.snapshot_id
