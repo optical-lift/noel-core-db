@@ -611,8 +611,8 @@ ALTER TABLE atlas.company_work_standing_assignment_scopes
  ADD COLUMN recipient_planning_proposed boolean NOT NULL DEFAULT false,
  ADD COLUMN recipient_planning_accepted boolean NOT NULL DEFAULT false,
  ADD CONSTRAINT exact_work_recipient_planning_term_v1 CHECK (
-   (NOT recipient_planning_proposed OR (coverage_mode='exact_work' AND covered_work_item_id IS NOT NULL AND worker_membership_id IS NULL))
-   AND (NOT recipient_planning_accepted OR (recipient_planning_proposed AND accepted_at IS NOT NULL AND accepted_by_person_id=worker_person_id))
+   (NOT recipient_planning_proposed OR (coverage_mode IS NOT DISTINCT FROM 'exact_work' AND covered_work_item_id IS NOT NULL AND worker_membership_id IS NULL))
+   AND (NOT recipient_planning_accepted OR (recipient_planning_proposed AND accepted_at IS NOT NULL AND accepted_by_person_id IS NOT NULL AND accepted_by_person_id=worker_person_id))
    AND (scope_state<>'active' OR recipient_planning_proposed=recipient_planning_accepted)
  );
 
@@ -1234,7 +1234,7 @@ begin
    perform 1 from atlas.company_work_standing_assignment_scopes s
      where s.id::text=v_a.establishment_basis->>'scopeId' for share;
  end if;
- if not atlas.exact_native_work_recipient_planning_allowed_v1(v_w.id,v_a.id,v_person)
+ if atlas.exact_native_work_recipient_planning_allowed_v1(v_w.id,v_a.id,v_person) IS NOT TRUE
  then perform atlas.company_work_native_ledger_owner_self_v1(v_w.organization_id,v_ledger); end if;
  select * into v_old from atlas.work_execution_plans
    where work_item_id=v_w.id and organization_id=v_w.organization_id
@@ -1995,4 +1995,34 @@ $new5$;
    RAISE EXCEPTION 'Planning patch source/ACL readback mismatch: atlas.connected_person_my_work_self_api_v2(integer,uuid)'; END IF;
 END
 $patch$;
+
+-- New transports keep the same signed audience, not public or service roles.
+-- These checks are mandatory before any signed execution; no ACL normalization
+-- of existing functions is performed here.
+DO $planning_postconditions$
+DECLARE f regprocedure; expected_public boolean;
+BEGIN
+ FOREACH f IN ARRAY ARRAY[
+   'atlas.guard_exact_work_recipient_planning_term_v1()'::regprocedure,
+   'atlas.propose_native_ledger_exact_work_scope_owner_self_api_v2(uuid,uuid,uuid,uuid,text,timestamptz,boolean)'::regprocedure,
+   'atlas.respond_native_ledger_standing_scope_self_api_v2(uuid,text,boolean)'::regprocedure,
+   'atlas.exact_native_work_recipient_planning_allowed_v1(uuid,uuid,uuid)'::regprocedure,
+   'public.propose_native_ledger_exact_work_scope_owner_self_api_v2(uuid,uuid,uuid,uuid,text,timestamptz,boolean)'::regprocedure,
+   'public.respond_native_ledger_standing_scope_self_api_v2(uuid,text,boolean)'::regprocedure
+ ] LOOP
+   SELECT n.nspname='public' INTO expected_public FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE p.oid=f;
+   IF NOT EXISTS(SELECT 1 FROM pg_proc p WHERE p.oid=f AND p.prosecdef AND 'search_path=""'=ANY(p.proconfig))
+      OR has_function_privilege('anon',f,'EXECUTE')
+      OR has_function_privilege('service_role',f,'EXECUTE')
+      OR has_function_privilege('authenticated',f,'EXECUTE') IS DISTINCT FROM expected_public
+      OR EXISTS(SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) x
+                WHERE p.oid=f AND x.grantee=0 AND x.privilege_type='EXECUTE')
+   THEN RAISE EXCEPTION 'New planning source ACL/security contract differs: %',f; END IF;
+ END LOOP;
+ IF EXISTS(SELECT 1 FROM atlas.company_work_standing_assignment_scopes
+     WHERE recipient_planning_proposed OR recipient_planning_accepted)
+ THEN RAISE EXCEPTION 'Historical planning agreement was silently promoted'; END IF;
+END
+$planning_postconditions$;
+
 COMMIT;
