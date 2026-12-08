@@ -86,6 +86,42 @@ def main():
           and not has_function_privilege('service_role',oid,'EXECUTE'))::text
           from pg_proc where oid=to_regprocedure('{HELPER}')""") == "true",
           "Private invoker transition must not be directly callable")
+    # Independent requests must also be comparable at the unaffected source
+    # boundary. Capture digests, not source text or data, from this local clone.
+    # Exclude only the five reviewed atlas definitions and the new private helper.
+    def unaffected_schema():
+        return json.loads(sql("""with f as (
+          select n.nspname||'.'||p.proname||'('||pg_get_function_identity_arguments(p.oid)||')' as signature,
+            md5(pg_get_functiondef(p.oid)||'|'||coalesce(p.proacl::text,'<default>')||
+                '|'||p.proowner::regrole::text) as fingerprint
+          from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+          where n.nspname in ('atlas','public','ledger','reality','personal','local_intel')
+            and p.prokind in ('f','p')
+            and not (n.nspname='atlas' and p.proname in (
+              'connected_person_place_work_self_api_v1','owner_set_connected_person_work_day_self_api_v1',
+              'connected_ledger_direct_assign_self_api_v1','owner_create_native_ledger_today_work_self_api_v1',
+              'owner_direct_assign_existing_original_work_self_api_v1','native_company_work_plan_transition_internal_v1'))
+        ), t as (
+          select n.nspname||'.'||c.relname||'.'||g.tgname as signature,
+            md5(pg_get_triggerdef(g.oid)||'|'||g.tgenabled::text) as fingerprint
+          from pg_trigger g join pg_class c on c.oid=g.tgrelid
+          join pg_namespace n on n.oid=c.relnamespace
+          where n.nspname in ('atlas','public','ledger','reality','personal','local_intel')
+            and not g.tgisinternal
+        ), v as (
+          select n.nspname||'.'||c.relname as signature,
+            md5(pg_get_viewdef(c.oid)||'|'||coalesce(c.relacl::text,'<default>')||
+              '|'||coalesce(c.reloptions::text,'')) as fingerprint
+          from pg_class c join pg_namespace n on n.oid=c.relnamespace
+          where n.nspname in ('atlas','public','ledger','reality','personal','local_intel')
+            and c.relkind in ('v','m')
+        ) select jsonb_build_object(
+          'functions',(select jsonb_build_object('count',count(*),'digest',md5(string_agg(signature||':'||fingerprint,chr(10) order by signature))) from f),
+          'triggers',(select jsonb_build_object('count',count(*),'digest',md5(string_agg(signature||':'||fingerprint,chr(10) order by signature))) from t),
+          'views',(select jsonb_build_object('count',count(*),'digest',md5(string_agg(signature||':'||fingerprint,chr(10) order by signature))) from v))"""))
+    source_boundary = unaffected_schema()
+    check(all(x["count"] > 0 and x["digest"] for x in source_boundary.values()),
+          "Unaffected schema fingerprint coverage missing")
     api, key = c1.local_status()
     check(bool(re.match(r"^http://127[.]0[.]0[.]1:[0-9]+(?:/|$)", api)), "Loopback signed HTTP only")
     sessions = {}
@@ -313,7 +349,9 @@ def main():
           'exposure',exposure_service_date,'rollovers',rollover_count,'reason',plan_reason,
           'metadata',metadata) order by created_at,id),'[]'::jsonb)
           from atlas.work_execution_plans where work_item_id='{ident(work)}'::uuid"""))
+    check(unaffected_schema() == source_boundary, "Signed journey mutated unrelated source definitions")
     trace = normalize({
+        "unaffectedSchema": source_boundary,
         "calls": calls,
         "originals": [{"work": w, "plans": plan_rows(w), "events": history(w),
                        "activeResponsibilityCount": allocation_count(w)}
