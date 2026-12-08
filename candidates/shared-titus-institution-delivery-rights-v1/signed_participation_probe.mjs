@@ -143,7 +143,9 @@ export async function verifyInstitutionParticipationEnd({rpc,fixture,offering,te
  assert.equal(await readScope(offering,teacherOffer.p_request,learnerOffer.p_request),null);
  await denied(learner,decide(learnerOffer,"accept"));
  await denied(learner,{p_invitation_id:issued.invitationId,p_unit_id:fixture.original.unitId});
- await denied(teacher,{p_submission_id:discovered.submissionId,p_mode:"reviewer"});
+ const hidden=await rpc(teacher,"shared_teaching_private_answer_submission_read_self_api_v1",
+  {p_submission_id:discovered.submissionId,p_mode:"reviewer"});
+ assert.equal(hidden.status,403,"withdrawn Offering teacher cannot read the submission");
  assert.deepEqual((await rpc(teacher,"shared_teaching_institution_review_inbox_self_api_v1",
   {p_offering:offering,p_teacher_offer:teacherOffer.p_request})).data.items,[]);
  const revoke=decide(teacherOffer,"revoke");
