@@ -2290,6 +2290,34 @@ assert all(r["unchanged"] for r in report),"Work relevance repair altered unrela
 PY
 fi
 
+# Source-vs-restore ACL parity for the one immutable ordinary Work test.
+# Only after unchanged raw pre/post candidate catalog is established above.
+if [ "$signed_ordinary_native_work_probe" = true ]; then
+  phase="ordinary native Work exact source ACL parity"
+  [[ "$database_url" == "postgresql://postgres:postgres@127.0.0.1:${local_database_port}/postgres" ]]
+  test -z "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}"
+  ordinary_acl_source="$artifacts_dir/ordinary-work-source-acl-before.json"
+  ordinary_acl_compare="$repo_root/scripts/compare-ordinary-work-acl.py"
+  ordinary_acl_parity="$repo_root/scripts/ordinary-work-disposable-acl-parity.sql"
+  test "$(git hash-object "$ordinary_acl_compare")" = 846b2860df55f87c7a5784a3fe422659e088deb3
+  test "$(git hash-object "$ordinary_acl_parity")" = 86744590a5687ff07060d972417898455dcb78e5
+  test "$(git hash-object "$repo_root/scripts/ordinary-work-source-acl-snapshot.sql")" = 5ef3617fbda9142a9eea87d8f1e2c6b5d660ff8c
+  test -s "$ordinary_acl_source"
+  cmp "$ordinary_acl_source" "$artifacts_dir/ordinary-work-source-acl-after.json"
+  ordinary_acl_action="$(python3 "$ordinary_acl_compare" "$ordinary_acl_source" "$artifacts_dir/ordinary-work-acl-after_candidate.json" --gate before 2>"$artifacts_dir/ordinary-work-acl-gate.log")"
+  printf '%s\n' "$ordinary_acl_action" >"$artifacts_dir/ordinary-work-acl-parity-action.txt"
+  case "$ordinary_acl_action" in
+    match) ;;
+    repair)
+      PGOPTIONS="-c atlas.ordinary_work_disposable_clone=true" \
+        psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$ordinary_acl_parity" >"$artifacts_dir/ordinary-work-clone-acl-parity.log" 2>&1
+      ;;
+    *) echo 'Unexpected ordinary Work ACL parity decision' >&2; exit 2 ;;
+  esac
+  ordinary_work_acl_catalog parity
+  test "$(python3 "$ordinary_acl_compare" "$ordinary_acl_source" "$artifacts_dir/ordinary-work-acl-parity.json" --gate after 2>>"$artifacts_dir/ordinary-work-acl-gate.log")" = match
+fi
+
 phase="candidate migration postconditions"
 if [ -n "$candidate_validation" ]; then
   psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$candidate_validation" \

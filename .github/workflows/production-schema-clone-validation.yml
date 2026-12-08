@@ -606,6 +606,19 @@ jobs:
             }
             sk101_source_acl before
           fi
+          # Exact ordinary Work source ACL catalog only; read-only and owner-gated.
+          if [[ "$SK101_VERSION" == held-ordinary-native-work ]]; then
+            [[ "$SK101_CANDIDATE" == fbd834560eada546f3566fe8f6d4b0bc529189db ]]
+            [[ "$(git hash-object scripts/ordinary-work-source-acl-snapshot.sql)" == 5ef3617fbda9142a9eea87d8f1e2c6b5d660ff8c ]]
+            ordinary_acl_artifacts="$RUNNER_TEMP/production-schema-validation-artifacts"
+            mkdir -p "$ordinary_acl_artifacts"
+            ordinary_source_acl() {
+              PGOPTIONS="-c default_transaction_read_only=on" \
+                psql "$NOEL_CORE_DATABASE_URL" -X -qAt -v ON_ERROR_STOP=1 \
+                -f scripts/ordinary-work-source-acl-snapshot.sql >"$ordinary_acl_artifacts/ordinary-work-source-acl-$1.json" 2>"$ordinary_acl_artifacts/ordinary-work-source-acl-$1.log"
+            }
+            ordinary_source_acl before
+          fi
           supabase db dump \
             --db-url "$NOEL_CORE_DATABASE_URL" \
             --role-only \
@@ -620,6 +633,10 @@ jobs:
           if [[ "$SK101_VERSION" == 20261203021156 ]]; then
             sk101_source_acl after
             cmp "$acl_artifacts/sk101-source-acl-before.json" "$acl_artifacts/sk101-source-acl-after.json"
+          fi
+          if [[ "$SK101_VERSION" == held-ordinary-native-work ]]; then
+            ordinary_source_acl after
+            cmp "$ordinary_acl_artifacts/ordinary-work-source-acl-before.json" "$ordinary_acl_artifacts/ordinary-work-source-acl-after.json"
           fi
 
       - name: Checkout immutable candidate
