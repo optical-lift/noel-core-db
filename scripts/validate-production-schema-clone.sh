@@ -172,6 +172,7 @@ signed_care_single_done_probe=false
 signed_native_work_release_probe=false
 signed_personal_task_amendment_probe=false
 signed_personal_task_progress_probe=false
+signed_ordinary_native_work_probe=false
 signed_personal_connected_assignment_probe=false
 signed_personal_optional_date_probe=false
 signed_task_initial_details_probe=false
@@ -914,6 +915,25 @@ if [ "$lane" = "atlas" ] &&
   signed_personal_task_progress_probe=true
 fi
 
+# Exact ordinary native Work repair and independent signed test. Clone only.
+ordinary_native_work_proof="$repo_root/candidates/atlas/atlas_personal_connected_task_creation_v1/validate_signed_ordinary_native_work.py"
+if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_atlas_ordinary_native_work_relevance_clone_only_v1[.]sql$ ]]; then
+  if [ "$lane" != atlas ] || [ -z "$candidate_fixture" ] || [ -z "$candidate_validation" ] ||
+     [ ! -s "$ordinary_native_work_proof" ] ||
+     [ "$(git hash-object "$candidate_migration")" != 4ab43d09987484a64b3fd88026452972dbc2f5a5 ] ||
+     [ "$(git hash-object "$candidate_fixture")" != c5d72cc137dbf5c85ca6bdda1f4cf98d057de501 ] ||
+     [ "$(git hash-object "$candidate_validation")" != 6d924c434f8720fa061a8d0afa4493f028f64318 ] ||
+     [ "$(git hash-object "$ordinary_native_work_proof")" != 4380164e6bcec3da93b8c77c085004cbda11f0fd ] ||
+     [ "$(git hash-object "$repo_root/scripts/validate-atlas-c1-signed-http.py")" != 1b82e698705e473280f1fc55b0e762bce243effb ] ||
+     [ "$(git hash-object "$repo_root/scripts/validate-atlas-work-prerequisite-signed-http.py")" != eb3bbfb45848a7fca90cc503e153f1451d8d7471 ] ||
+     [ "$(git hash-object "$repo_root/candidates/atlas/atlas_personal_connected_task_creation_v1/validate_signed_composer.py")" != 0190b3f3ef8e2761ee59a0800f4447e0afe9b9ce ] ||
+     [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ]; then
+    echo 'REFUSE unpinned, privileged or nonlocal held ordinary native Work' >&2
+    exit 2
+  fi
+  signed_ordinary_native_work_probe=true
+fi
+
 # Exact held compact composer, admitted solely by the protected
 # owner request. Never execute a candidate-selected unpinned probe.
 personal_connected_assignment_proof="$repo_root/candidates/atlas/atlas_personal_connected_task_creation_v1/validate_signed_composer.py"
@@ -1584,6 +1604,7 @@ while [ "$startup_attempt" -le "$startup_max_attempts" ]; do
        [ "$signed_native_work_release_probe" = true ] ||
        [ "$signed_personal_task_amendment_probe" = true ] ||
        [ "$signed_personal_task_progress_probe" = true ] ||
+       [ "$signed_ordinary_native_work_probe" = true ] ||
        [ "$signed_personal_connected_assignment_probe" = true ] ||
        [ "$signed_personal_optional_date_probe" = true ] ||
        [ "$signed_task_initial_details_probe" = true ] ||
@@ -1609,6 +1630,7 @@ while [ "$startup_attempt" -le "$startup_max_attempts" ]; do
        [ "$signed_native_work_release_probe" = true ] ||
        [ "$signed_personal_task_amendment_probe" = true ] ||
        [ "$signed_personal_task_progress_probe" = true ] ||
+       [ "$signed_ordinary_native_work_probe" = true ] ||
        [ "$signed_personal_connected_assignment_probe" = true ] ||
        [ "$signed_personal_optional_date_probe" = true ] ||
        [ "$signed_task_initial_details_probe" = true ] ||
@@ -2693,6 +2715,17 @@ if [ "$signed_private_course_working_loop_probe" = true ]; then
   test "$(cat "$artifacts_dir/private-course-signed-receipt.txt")" = 'PASS independent signed standing Course read and revocation proof'
 fi
 
+if [ "$signed_ordinary_native_work_probe" = true ]; then
+  phase="signed ordinary native Work original, lawful consent, allocation, plan and Result"
+  [[ "$database_url" =~ ^postgresql://postgres:postgres@127[.]0[.]0[.]1:[0-9]+/postgres$ ]]
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema'" \
+    >"$artifacts_dir/ordinary-native-work-reload.log" 2>&1
+  python3 "$ordinary_native_work_proof" --db-url "$database_url" \
+    --output "$artifacts_dir/signed-ordinary-native-work-receipt.txt" \
+    >"$artifacts_dir/signed-ordinary-native-work-local.log" 2>&1
+  test "$(cat "$artifacts_dir/signed-ordinary-native-work-receipt.txt")" = 'PASS newly authored native ordinary original exact consent, allocation, personal placement, same Result and counted carrier invariance'
+fi
+
 if [ "$signed_personal_connected_assignment_probe" = true ]; then
   phase="signed atomic Personal and Ledger self creation on exact originals"
   python3 "$personal_connected_assignment_proof" \
@@ -3146,6 +3179,9 @@ if [ "$signed_ledger_disposition_v2_probe" = true ]; then
 fi
 if [ "$signed_personal_task_progress_probe" = true ]; then
   printf '\nSIGNED personal original progress: independent local GoTrue actors, cursor pagination, idempotency, transfer/completion/revocation denial and cleanup.\n' >> "$artifacts_dir/summary.md"
+fi
+if [ "$signed_ordinary_native_work_probe" = true ]; then
+  printf '\nSIGNED ordinary native Work: newly authored original, exact consent, concurrent allocation, personal placement, same Result and counted carrier invariance on disposable clone only.\n' >> "$artifacts_dir/summary.md"
 fi
 if [ "$signed_personal_connected_assignment_probe" = true ]; then
   printf '\nSIGNED reciprocal Personal assignment: independent local GoTrue original send/share, day/backlog, authorship, one completion, privacy and revoke/reconnect.\n' >> "$artifacts_dir/summary.md"
