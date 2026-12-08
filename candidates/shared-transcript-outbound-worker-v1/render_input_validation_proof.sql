@@ -17,9 +17,9 @@ INSERT INTO transcript_core.narration_units(id,manuscript_revision_id,sequence,u
  VALUES('32000000-0000-4000-8000-000000000029','32000000-0000-4000-8000-000000000024',1,'paragraph_group','hello');
 INSERT INTO transcript_core.productions(id,workspace_id,title,production_kind) VALUES('32000000-0000-4000-8000-000000000025','32000000-0000-4000-8000-000000000001','Fictional Book','audiobook');
 INSERT INTO transcript_core.production_sources(production_id,manuscript_revision_id) VALUES('32000000-0000-4000-8000-000000000025','32000000-0000-4000-8000-000000000024');
-SELECT set_config('test.listening_uid','00000000-0000-4000-8000-000000001101',true);
+SELECT set_config('test.listening_uid','00000000-0000-0000-0000-000000001101',true);
 SELECT set_config('test.listening_claims',jsonb_build_object('role','authenticated','is_anonymous',false,
- 'sub','00000000-0000-4000-8000-000000001101','session_id','00000000-0000-4000-8000-000000002101',
+ 'sub','00000000-0000-0000-0000-000000001101','session_id','00000000-0000-0000-0000-000000002101',
  'exp',floor(extract(epoch FROM clock_timestamp()+interval '1 hour'))::bigint)::text,true);
 CREATE FUNCTION pg_temp.input_deny(d jsonb,f uuid,expected text) RETURNS void LANGUAGE plpgsql AS $deny$
 BEGIN
@@ -60,7 +60,7 @@ BEGIN
  UPDATE transcript_core.narration_units SET text='other' WHERE id='32000000-0000-4000-8000-000000000029';
  PERFORM pg_temp.input_deny(d,f,'42501');
  UPDATE transcript_core.narration_units SET text='hello' WHERE id='32000000-0000-4000-8000-000000000029';
- UPDATE transcript_core.workspace_memberships SET role='viewer' WHERE workspace_id='32000000-0000-4000-8000-000000000001' AND user_id='00000000-0000-4000-8000-000000001101';
+ UPDATE transcript_core.workspace_memberships SET role='viewer' WHERE workspace_id='32000000-0000-4000-8000-000000000001' AND user_id='00000000-0000-0000-0000-000000001101';
  PERFORM pg_temp.input_deny(d,f,'42501');
  IF (SELECT count(*) FROM transcript_core.processing_jobs)<>n THEN RAISE EXCEPTION 'VALIDATOR_WROTE_JOB'; END IF;
  FOREACH actor IN ARRAY ARRAY['anon','authenticated','service_role','transcript_core_private_callback_runtime_v1',
