@@ -12,7 +12,7 @@ Invitation and learner consent do not consume a place. An admitted learner does.
 
 ## Deliberate policy boundary
 
-This candidate does not make participation withdrawal automatically release a place and does not implement a release operation. The admission history is retained. Seat restoration/re-admission semantics require an explicit policy decision before a release path is added. A capacity reduction below occupied count is rejected; no admitted learner is removed. No waitlist, payment, or destructive enrollment behavior is introduced.
+This candidate does not make participation withdrawal automatically release a place and does not implement a release operation. The admission history is retained. It fails closed if an already-admitted learner is presented through a later offer; whether a released place can be used for re-admission is left for a separate policy decision. Seat restoration semantics require explicit authority before a release path is added. A capacity reduction below occupied count is rejected; no admitted learner is removed. No waitlist, payment, or destructive enrollment behavior is introduced.
 
 ## Signed fictional test preparation
 
