@@ -4,6 +4,7 @@ import {readFileSync} from "node:fs";
 
 const sql=readFileSync(new URL("./capacity.sql",import.meta.url),"utf8");
 const probe=readFileSync(new URL("./signed_capacity_probe.mjs",import.meta.url),"utf8");
+const setup=readFileSync(new URL("./prepare_signed_capacity_learners.mjs",import.meta.url),"utf8");
 
 test("capacity belongs to each Teaching Offering and is not a universal default",()=>{
   assert.match(sql,/ADD COLUMN learner_capacity integer NULL/);
