@@ -79,7 +79,7 @@ if(process.env.RUN_SIGNED_SCHEDULE_PROBE==="1"){
  stage="scheduled-teaching";
  const scheduleFixture=JSON.parse(readFileSync(new URL("../shared-teaching-offering-occurrence-v1/fixture.json",import.meta.url),"utf8"));
  const setCalendarBindingState=(ledgerId,occurrenceId,state)=>{
-  assert.match(db,/^postgresql:\\/\\/postgres:postgres@127\\.0\\.0\\.1:[0-9]+\\/postgres$/,"fixture mutation is local-loopback only");
+  assert(db.startsWith("postgresql://postgres:postgres@127.0.0.1:")&&db.endsWith("/postgres"),"fixture mutation is local-loopback only");
   assert(["active","inactive"].includes(state));
   execFileSync("psql",[db,"-X","-v","ON_ERROR_STOP=1","-c",
    "update ledger.occurrence_calendar_bindings set binding_state='"+state+"' where ledger_id='"+uuid(ledgerId)+"' and occurrence_id='"+uuid(occurrenceId)+"'"],
