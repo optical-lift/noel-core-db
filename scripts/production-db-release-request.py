@@ -21,7 +21,7 @@ LANE_TITLES = {
 def resolve_request(title: str, body: str) -> dict[str, str]:
     fields: dict[str, str] = {}
     for raw in body.splitlines():
-        match = re.fullmatch(r"([a-z_]+):\\s*([^\\s]+)\\s*", raw)
+        match = re.fullmatch(r"([a-z_]+):\s*([^\s]+)\s*", raw)
         if not match:
             continue
         key, value = match.groups()
@@ -38,7 +38,7 @@ def resolve_request(title: str, body: str) -> dict[str, str]:
     lane = fields["release_lane"]
     target = fields["production_target"]
     source_branch = fields["source_branch"]
-    if not re.fullmatch(r"\\d{14}", version):
+    if not re.fullmatch(r"\d{14}", version):
         raise ValueError("migration_version must be exactly 14 digits")
     if lane not in LANE_TITLES:
         raise ValueError("release_lane must be atlas, noel, wnph, titus, or shared")
@@ -68,7 +68,7 @@ def main() -> int:
             raise ValueError("GITHUB_OUTPUT is required")
         with Path(output_path).open("a", encoding="utf-8") as output:
             for key, value in resolved.items():
-                output.write(f"{key}={value}\\n")
+                output.write(f"{key}={value}\n")
     except (OSError, ValueError) as error:
         print(str(error), file=sys.stderr)
         return 1
