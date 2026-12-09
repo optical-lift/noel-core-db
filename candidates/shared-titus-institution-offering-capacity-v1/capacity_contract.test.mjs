@@ -48,12 +48,12 @@ test("signed fixture prepares separate self-consented learners only on loopback"
 
 
 test("every SQL function has balanced dollar-quoted body delimiters",()=>{
-  const functionCount=(sql.match(/\\bCREATE FUNCTION\\b/g)||[]).length;
-  const openingCount=(sql.match(/\\bAS \\$\\$/g)||[]).length;
-  const closingCount=(sql.match(/\\bEND \\$\\$;/g)||[]).length;
+  const functionCount=(sql.match(/\bCREATE FUNCTION\b/g)||[]).length;
+  const openingCount=(sql.match(/\bAS \$\$/g)||[]).length;
+  const closingCount=(sql.match(/\bEND \$\$;/g)||[]).length;
   assert.equal(openingCount,functionCount);
   assert.equal(closingCount,functionCount);
-  assert.doesNotMatch(sql,/\\bAS \\$\\s*\\n/);
+  assert.doesNotMatch(sql,/\bAS \$\s*\n/);
 });
 
 test("fictional fixture model admits one competitor for the last place",async()=>{
