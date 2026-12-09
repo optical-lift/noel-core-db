@@ -716,6 +716,16 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$RELEASE_LANE" == "shared" && "$MIGRATION_VERSION" == "held-titus-institutional-classroom-matrix" ]]; then
+            # Allocate one uniquely named run-owned directory and publish its
+            # cleanup coordinate before any source pin, provenance, or setup can fail.
+            matrix_run_root="$(mktemp -d "$RUNNER_TEMP/titus-institutional-classroom-matrix.XXXXXX")"
+            overlay="$matrix_run_root/overlay"
+            scratch="$matrix_run_root/scratch"
+            {
+              echo "matrix_run_root=$matrix_run_root"
+              echo "matrix_overlay_root=$overlay"
+            } >> "$GITHUB_OUTPUT"
+            mkdir -m 700 "$scratch"
             expected_head="4e0585e1db414365db3f4fd957548cb64acf2d9b"
             test "$(git -C candidate rev-parse HEAD)" = "$expected_head"
             test "$(git -C titus-u1 rev-parse HEAD)" = 9847add22ef2174ddfa302453dad86d82a7e8c5a
@@ -742,10 +752,8 @@ jobs:
             test "$(git hash-object "$matrix/signed_institution_setup.mjs")" = 3c9d2af1aee30a0d428cae5eeb78bc6d389c14ed
             test "$(git hash-object "$matrix/signed_rights_probe.mjs")" = 8aa046c83718bb9aea6d1bfadb9d27a5c8b4cc38
             test "$(git hash-object candidate/scripts/validate-atlas-c1-signed-http.py)" = 1b82e698705e473280f1fc55b0e762bce243effb
-            overlay="$RUNNER_TEMP/titus-institutional-classroom-matrix-overlay"
             python3 scripts/prepare-titus-classroom-matrix-overlay.py \
               --candidate-dir "$matrix" --candidate-root candidate --output-root "$overlay"
-            scratch="$(mktemp -d "$RUNNER_TEMP/titus-classroom-matrix.XXXXXX")"
             (cd "$scratch"; supabase init --force; supabase migration new shared_titus_institutional_classroom_matrix_clone_only_v1)
             mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_shared_titus_institutional_classroom_matrix_clone_only_v1.sql')
             test "${#scratch_files[@]}" = 1
@@ -771,8 +779,6 @@ jobs:
               echo "path=$candidate_migration"
               echo "actual_version=$version"
               echo "validation_path=$matrix/postconditions.sql"
-              echo "matrix_overlay_root=$overlay"
-              echo "matrix_scratch_root=$scratch"
             } >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -2289,7 +2295,6 @@ jobs:
           CANDIDATE_FIXTURE: ${{ steps.migration.outputs.fixture_path }}
           CANDIDATE_VALIDATION: ${{ steps.migration.outputs.validation_path }}
           MATRIX_OVERLAY_ROOT: ${{ steps.migration.outputs.matrix_overlay_root }}
-          MATRIX_SCRATCH_ROOT: ${{ steps.migration.outputs.matrix_scratch_root }}
         run: |
           set -euo pipefail
           args=(
@@ -2315,16 +2320,19 @@ jobs:
         if: always()
         shell: bash
         env:
-          MATRIX_OVERLAY_ROOT: ${{ steps.migration.outputs.matrix_overlay_root }}
-          MATRIX_SCRATCH_ROOT: ${{ steps.migration.outputs.matrix_scratch_root }}
+          MATRIX_RUN_ROOT: ${{ steps.migration.outputs.matrix_run_root }}
+          RUNNER_TEMP: ${{ runner.temp }}
         run: |
           set -euo pipefail
-          if [[ -n "${MATRIX_OVERLAY_ROOT:-}" ]]; then
-            rm -rf -- "$MATRIX_OVERLAY_ROOT"
+          if [[ -z "${MATRIX_RUN_ROOT:-}" ]]; then
+            exit 0
           fi
-          if [[ -n "${MATRIX_SCRATCH_ROOT:-}" ]]; then
-            rm -rf -- "$MATRIX_SCRATCH_ROOT"
-          fi
+          runner_temp_real="$(realpath -e -- "$RUNNER_TEMP")"
+          [[ ! -L "$MATRIX_RUN_ROOT" ]]
+          matrix_run_real="$(realpath -e -- "$MATRIX_RUN_ROOT")"
+          [[ "$(dirname "$matrix_run_real")" == "$runner_temp_real" ]]
+          [[ "$(basename "$matrix_run_real")" =~ ^titus-institutional-classroom-matrix[.][A-Za-z0-9]{6}$ ]]
+          rm -rf -- "$matrix_run_real"
 
       - name: Publish validation summary
         if: always()
