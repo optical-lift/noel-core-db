@@ -50,6 +50,24 @@ jobs:
                       raise SystemExit(f'duplicate conflicting field: {key}')
                   fields[key] = value
 
+          if title == 'Production schema validation request: Shared Titus scheduled Offering delivery':
+              expected = {'diagnostic_scope':'shared_titus_scheduled_offering_delivery_clone_only_v1',
+                          'release_lane':'shared','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'839b36dc9dfcfb6aab47998875ceb0ba295d1bad',
+                          'foundation_candidate_sha':'4e0585e1db414365db3f4fd957548cb64acf2d9b',
+                          'schedule_sql_blob':'6f530d5ad125d074a69eaf6b9dcd411bc586da2b',
+                          'fixture_blob':'0b6124ee5aaba39dfce8c34e98f4af51d5b4db47',
+                          'probe_blob':'0150e5bf742c85ee3a5f00e1a09ac26d8cf7b0c3',
+                          'test_blob':'c6550155134b135581703717dde1a1f536afc4ae',
+                          'signed_runner_blob':'c0009cff32cab4fc39b36964bc8a952a19b811ae',
+                          'receipt_validator_blob':'edcc59a84890c0708bc5617c6996503c6fbab0f9'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held Titus scheduled Offering delivery authorization required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-titus-scheduled-offering-delivery\nrelease_lane=shared\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
           if title == 'Production schema validation request: Shared Titus institutional classroom matrix':
               expected = {'diagnostic_scope':'shared_titus_institutional_classroom_matrix_clone_only_v1',
                           'release_lane':'shared','production_target':'zirqkouammpwxlqfbsvf',
@@ -699,7 +717,7 @@ jobs:
           fetch-depth: 1
 
       - name: Checkout pinned held Titus U1 dependencies
-        if: steps.request.outputs.migration_version == 'held-titus-institution-foundation' || steps.request.outputs.migration_version == 'held-titus-institutional-classroom-matrix'
+        if: steps.request.outputs.migration_version == 'held-titus-institution-foundation' || steps.request.outputs.migration_version == 'held-titus-institutional-classroom-matrix' || steps.request.outputs.migration_version == 'held-titus-scheduled-offering-delivery'
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: 9847add22ef2174ddfa302453dad86d82a7e8c5a
@@ -774,6 +792,83 @@ jobs:
               printf '\n'; cat "$matrix/participation.sql"
             } > "$candidate_migration"
             test "$(git hash-object "$candidate_migration")" = b850cb271d8f71860a1f5e002a342d07050467eb
+            bash scripts/check-migration-release-lane.sh "$version" shared "$candidate_migration"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$version"
+              echo "validation_path=$matrix/postconditions.sql"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Exact scheduled Offering acceptance package, admitted only through
+          # this existing protected disposable-clone carrier.
+          if [[ "$RELEASE_LANE" == "shared" && "$MIGRATION_VERSION" == "held-titus-scheduled-offering-delivery" ]]; then
+            schedule_run_root="$(mktemp -d "$RUNNER_TEMP/titus-scheduled-offering.XXXXXX")"
+            overlay="$schedule_run_root/overlay"
+            scratch="$schedule_run_root/scratch"
+            {
+              echo "matrix_run_root=$schedule_run_root"
+              echo "matrix_overlay_root=$overlay"
+              echo "run_signed_schedule_probe=1"
+            } >> "$GITHUB_OUTPUT"
+            mkdir -m 700 "$scratch" "$overlay"
+            expected_head="839b36dc9dfcfb6aab47998875ceb0ba295d1bad"
+            foundation_head="4e0585e1db414365db3f4fd957548cb64acf2d9b"
+            test "$(git -C candidate rev-parse HEAD)" = "$expected_head"
+            git -C candidate fetch --no-tags --depth=20 origin "$expected_head"
+            git -C candidate merge-base --is-ancestor "$foundation_head" "$expected_head"
+            test "$(git -C titus-u1 rev-parse HEAD)" = 9847add22ef2174ddfa302453dad86d82a7e8c5a
+            u1="titus-u1/candidates/shared-teaching-course-clean-cutover-v1"
+            test "$(git hash-object "$u1/titus_account_context_candidate.sql")" = 24815259c6cbdeeac8f361ca170fb64c7acfcb07
+            test "$(git hash-object "$u1/titus_institution_account_admission_issuer_candidate.sql")" = 124dffddb5ff9cd7eb9083524156448fae372550
+            matrix="candidate/candidates/shared-titus-institution-delivery-rights-v1"
+            schedule="candidate/candidates/shared-teaching-offering-occurrence-v1"
+            test "$(git hash-object "$matrix/ledger_correspondence.sql")" = 1539c9c88ab02adce39dcf702a7bdda8ab043a7c
+            test "$(git hash-object "$matrix/candidate.sql")" = ae82efb2b34b382fcfb1f42d995cdd404c495ad1
+            test "$(git hash-object "$matrix/receipt_discovery.sql")" = 048ea570782ad8d36b3d8f380eb2534101c9f335
+            test "$(git hash-object "$matrix/offering_binding.sql")" = 102268602de91b1ce21596702fde0a61d079d770
+            test "$(git hash-object "$matrix/offering_lifecycle.sql")" = edee197604a0ebd77a8b1960a7f1888c1fb35b90
+            test "$(git hash-object "$matrix/classroom_discovery.sql")" = 16c31a5674c5c54ebed87bf217e7858d8dd66c88
+            test "$(git hash-object "$matrix/classroom_issuance.sql")" = 4a9648b0983b929e5123a7b3e56b6c5276f26c25
+            test "$(git hash-object "$matrix/participation.sql")" = 670fdec6730f469580f7abef2fdbc9ecd4af1da6
+            test "$(git hash-object "$matrix/postconditions.sql")" = b5bf3a3c1c7bc19343e938e511228574a54ba6d5
+            test "$(git hash-object "$matrix/run_institution_scenario.mjs")" = c0009cff32cab4fc39b36964bc8a952a19b811ae
+            test "$(git hash-object "$matrix/signed_participation_probe.mjs")" = 4eba52e0ce7ac4f6396247d60992013331bad9a7
+            test "$(git hash-object "$matrix/validate-titus-institution-signed-local.py")" = edcc59a84890c0708bc5617c6996503c6fbab0f9
+            test "$(git hash-object "$matrix/signed_institution_setup.mjs")" = 3c9d2af1aee30a0d428cae5eeb78bc6d389c14ed
+            test "$(git hash-object "$matrix/signed_rights_probe.mjs")" = 8aa046c83718bb9aea6d1bfadb9d27a5c8b4cc38
+            test "$(git hash-object candidate/scripts/validate-atlas-c1-signed-http.py)" = 1b82e698705e473280f1fc55b0e762bce243effb
+            test "$(git hash-object "$schedule/candidate.sql")" = 6f530d5ad125d074a69eaf6b9dcd411bc586da2b
+            test "$(git hash-object "$schedule/fixture.json")" = 0b6124ee5aaba39dfce8c34e98f4af51d5b4db47
+            test "$(git hash-object "$schedule/signed_schedule_probe.mjs")" = 0150e5bf742c85ee3a5f00e1a09ac26d8cf7b0c3
+            test "$(git hash-object "$schedule/schedule_contract.test.mjs")" = c6550155134b135581703717dde1a1f536afc4ae
+            test "$(git hash-object candidate/scripts/validate-atlas-c1-signed-http.py)" = 1b82e698705e473280f1fc55b0e762bce243effb
+            mkdir -p "$overlay/candidates" "$overlay/scripts"
+            cp -a "$matrix" "$overlay/candidates/"
+            cp -a "$schedule" "$overlay/candidates/"
+            cp candidate/scripts/validate-atlas-c1-signed-http.py "$overlay/scripts/"
+            (cd "$scratch"; supabase init --force; supabase migration new shared_titus_scheduled_offering_delivery_clone_only_v1)
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_shared_titus_scheduled_offering_delivery_clone_only_v1.sql')
+            test "${#scratch_files[@]}" = 1
+            candidate_migration="${scratch_files[0]}"
+            version="$(basename "$candidate_migration" | cut -d_ -f1)"
+            [[ "$version" =~ ^[0-9]{14}$ ]]
+            {
+              printf '%s\\n' "SET app.shared_course_clone = 'approved';"
+              printf '\\n'; cat "$u1/titus_account_context_candidate.sql"
+              printf '\\n'; cat "$u1/titus_institution_account_admission_issuer_candidate.sql"
+              printf '\\n'; cat "$matrix/ledger_correspondence.sql"
+              printf '\\n'; cat "$matrix/candidate.sql"
+              printf '\\n'; cat "$matrix/receipt_discovery.sql"
+              printf '\\n'; cat "$matrix/offering_binding.sql"
+              printf '\\n'; cat "$matrix/offering_lifecycle.sql"
+              printf '\\n'; cat "$matrix/classroom_discovery.sql"
+              printf '\\n'; cat "$matrix/classroom_issuance.sql"
+              printf '\\n'; cat "$matrix/participation.sql"
+              printf '\\n'; cat "$schedule/candidate.sql"
+            } > "$candidate_migration"
+            test "$(git hash-object "$candidate_migration")" = 825b6543fcdff6fdd00845cb2ea04d5cc098287b
             bash scripts/check-migration-release-lane.sh "$version" shared "$candidate_migration"
             {
               echo "path=$candidate_migration"
@@ -2295,8 +2390,10 @@ jobs:
           CANDIDATE_FIXTURE: ${{ steps.migration.outputs.fixture_path }}
           CANDIDATE_VALIDATION: ${{ steps.migration.outputs.validation_path }}
           MATRIX_OVERLAY_ROOT: ${{ steps.migration.outputs.matrix_overlay_root }}
+          RUN_SIGNED_SCHEDULE_PROBE: ${{ steps.migration.outputs.run_signed_schedule_probe }}
         run: |
           set -euo pipefail
+          if [[ "${RUN_SIGNED_SCHEDULE_PROBE:-}" == "1" ]]; then export RUN_SIGNED_SCHEDULE_PROBE=1; fi
           args=(
             --migration-version "$MIGRATION_VERSION"
             --release-lane "$RELEASE_LANE"
@@ -2331,7 +2428,7 @@ jobs:
           [[ ! -L "$MATRIX_RUN_ROOT" ]]
           matrix_run_real="$(realpath -e -- "$MATRIX_RUN_ROOT")"
           [[ "$(dirname "$matrix_run_real")" == "$runner_temp_real" ]]
-          [[ "$(basename "$matrix_run_real")" =~ ^titus-institutional-classroom-matrix[.][A-Za-z0-9]{6}$ ]]
+          [[ "$(basename "$matrix_run_real")" =~ ^titus-(institutional-classroom-matrix|scheduled-offering)[.][A-Za-z0-9]{6}$ ]]
           rm -rf -- "$matrix_run_real"
 
       - name: Publish validation summary

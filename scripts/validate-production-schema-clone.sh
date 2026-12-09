@@ -32,6 +32,7 @@ pre1_rest_proof=false
 t5_rollback_shape=false
 t5_signed_study=false
 titus_institutional_classroom_matrix_root=""
+titus_scheduled_offering=false
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -47,6 +48,7 @@ while [ "$#" -gt 0 ]; do
     --t5-rollback-shape) t5_rollback_shape=true; shift ;;
     --t5-signed-study) t5_signed_study=true; shift ;;
     --titus-institutional-classroom-matrix-root) titus_institutional_classroom_matrix_root="${2:-}"; shift 2 ;;
+    --titus-scheduled-offering-root) titus_institutional_classroom_matrix_root="${2:-}"; shift 2 ;;
     *) usage ;;
   esac
 done
@@ -677,6 +679,43 @@ if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_titus_institutio
     exit 2
   fi
   signed_titus_institutional_classroom_matrix=true
+fi
+
+if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_titus_scheduled_offering_delivery_clone_only_v1[.]sql$ ]]; then
+  matrix_source="$repo_root/candidate/candidates/shared-titus-institution-delivery-rights-v1"
+  schedule_source="$repo_root/candidate/candidates/shared-teaching-offering-occurrence-v1"
+  runtime_root="$titus_institutional_classroom_matrix_root/candidates"
+  if [ "$lane" != shared ] ||
+     [ "$(git hash-object "$candidate_migration")" != 825b6543fcdff6fdd00845cb2ea04d5cc098287b ] ||
+     [ "${candidate_validation:-}" != "$matrix_source/postconditions.sql" ] ||
+     [ -n "${candidate_fixture:-}" ] ||
+     [ "$(git -C "$repo_root/candidate" rev-parse HEAD)" != 839b36dc9dfcfb6aab47998875ceb0ba295d1bad ] ||
+     [ "$(git -C "$repo_root/candidate" merge-base --is-ancestor 4e0585e1db414365db3f4fd957548cb64acf2d9b HEAD; echo $?)" != 0 ] ||
+     [ "$(git hash-object "$matrix_source/postconditions.sql")" != b5bf3a3c1c7bc19343e938e511228574a54ba6d5 ] ||
+     [ "$(git hash-object "$matrix_source/run_institution_scenario.mjs")" != c0009cff32cab4fc39b36964bc8a952a19b811ae ] ||
+     [ "$(git hash-object "$matrix_source/validate-titus-institution-signed-local.py")" != edcc59a84890c0708bc5617c6996503c6fbab0f9 ] ||
+     [ "$(git hash-object "$matrix_source/signed_participation_probe.mjs")" != 4eba52e0ce7ac4f6396247d60992013331bad9a7 ] ||
+     [ "$(git hash-object "$matrix_source/signed_institution_setup.mjs")" != 3c9d2af1aee30a0d428cae5eeb78bc6d389c14ed ] ||
+     [ "$(git hash-object "$matrix_source/signed_rights_probe.mjs")" != 8aa046c83718bb9aea6d1bfadb9d27a5c8b4cc38 ] ||
+     [ "$(git hash-object "$repo_root/candidate/scripts/validate-atlas-c1-signed-http.py")" != 1b82e698705e473280f1fc55b0e762bce243effb ] ||
+     [ "$(git hash-object "$runtime_root/shared-titus-institution-delivery-rights-v1/signed_institution_setup.mjs")" != 3c9d2af1aee30a0d428cae5eeb78bc6d389c14ed ] ||
+     [ "$(git hash-object "$runtime_root/shared-titus-institution-delivery-rights-v1/signed_rights_probe.mjs")" != 8aa046c83718bb9aea6d1bfadb9d27a5c8b4cc38 ] ||
+     [ "$(git hash-object "$titus_institutional_classroom_matrix_root/scripts/validate-atlas-c1-signed-http.py")" != 1b82e698705e473280f1fc55b0e762bce243effb ] ||
+     [ "$(git hash-object "$schedule_source/candidate.sql")" != 6f530d5ad125d074a69eaf6b9dcd411bc586da2b ] ||
+     [ "$(git hash-object "$schedule_source/fixture.json")" != 0b6124ee5aaba39dfce8c34e98f4af51d5b4db47 ] ||
+     [ "$(git hash-object "$schedule_source/signed_schedule_probe.mjs")" != 0150e5bf742c85ee3a5f00e1a09ac26d8cf7b0c3 ] ||
+     [ "$(git hash-object "$schedule_source/schedule_contract.test.mjs")" != c6550155134b135581703717dde1a1f536afc4ae ] ||
+     [ "$(git hash-object "$runtime_root/shared-titus-institution-delivery-rights-v1/run_institution_scenario.mjs")" != c0009cff32cab4fc39b36964bc8a952a19b811ae ] ||
+     [ "$(git hash-object "$runtime_root/shared-titus-institution-delivery-rights-v1/validate-titus-institution-signed-local.py")" != edcc59a84890c0708bc5617c6996503c6fbab0f9 ] ||
+     [ "$(git hash-object "$runtime_root/shared-teaching-offering-occurrence-v1/candidate.sql")" != 6f530d5ad125d074a69eaf6b9dcd411bc586da2b ] ||
+     [ "$(git hash-object "$runtime_root/shared-teaching-offering-occurrence-v1/fixture.json")" != 0b6124ee5aaba39dfce8c34e98f4af51d5b4db47 ] ||
+     [ "$(git hash-object "$runtime_root/shared-teaching-offering-occurrence-v1/signed_schedule_probe.mjs")" != 0150e5bf742c85ee3a5f00e1a09ac26d8cf7b0c3 ] ||
+     [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ]; then
+    echo 'Refuse unpinned or privileged scheduled Offering delivery proof.' >&2
+    exit 2
+  fi
+  signed_titus_institutional_classroom_matrix=true
+  titus_scheduled_offering=true
 fi
 
 # Released baseline: use the production schema snapshot and no candidate DDL.
@@ -2428,14 +2467,25 @@ if [ "$signed_titus_institution_foundation" = true ]; then
 fi
 
 if [ "$signed_titus_institutional_classroom_matrix" = true ]; then
-  phase="signed Titus institutional classroom matrix on disposable clone"
+  if [ "$titus_scheduled_offering" = true ]; then
+    phase="signed Titus scheduled Offering delivery on disposable clone"
+  else
+    phase="signed Titus institutional classroom matrix on disposable clone"
+  fi
   [[ "$database_url" =~ ^postgresql://postgres:postgres@127[.]0[.]0[.]1:[0-9]+/postgres$ ]]
   matrix_candidate_dir="$titus_institutional_classroom_matrix_root/candidates/shared-titus-institution-delivery-rights-v1"
   node --check "$matrix_candidate_dir/run_institution_scenario.mjs"
-  python3 "$matrix_candidate_dir/validate-titus-institution-signed-local.py" --db-url "$database_url" \
-    --candidate-dir "$matrix_candidate_dir" --output "$artifacts_dir/titus-institutional-classroom-matrix-receipt.txt" \
-    >"$artifacts_dir/titus-institutional-classroom-matrix-local.log" 2>&1
-  test "$(cat "$artifacts_dir/titus-institutional-classroom-matrix-receipt.txt")" = 'PASS signed institutional rights, personal compatibility, two-Offering isolation, issuance, private writing, submission discovery, feedback, withdrawal and competing issue/withdrawal'
+  if [ "$titus_scheduled_offering" = true ]; then
+    RUN_SIGNED_SCHEDULE_PROBE=1 python3 "$matrix_candidate_dir/validate-titus-institution-signed-local.py" --db-url "$database_url" \
+      --candidate-dir "$matrix_candidate_dir" --output "$artifacts_dir/titus-scheduled-offering-receipt.txt" \
+      >"$artifacts_dir/titus-scheduled-offering-local.log" 2>&1
+    test "$(cat "$artifacts_dir/titus-scheduled-offering-receipt.txt")" = 'PASS signed institutional rights, personal compatibility, two-Offering isolation, issuance, private writing, submission discovery, feedback, withdrawal and competing issue/withdrawal; signed scheduling acceptance passed'
+  else
+    python3 "$matrix_candidate_dir/validate-titus-institution-signed-local.py" --db-url "$database_url" \
+      --candidate-dir "$matrix_candidate_dir" --output "$artifacts_dir/titus-institutional-classroom-matrix-receipt.txt" \
+      >"$artifacts_dir/titus-institutional-classroom-matrix-local.log" 2>&1
+    test "$(cat "$artifacts_dir/titus-institutional-classroom-matrix-receipt.txt")" = 'PASS signed institutional rights, personal compatibility, two-Offering isolation, issuance, private writing, submission discovery, feedback, withdrawal and competing issue/withdrawal'
+  fi
 fi
 
 if [ "$signed_sk101_standing_management_probe" = true ]; then

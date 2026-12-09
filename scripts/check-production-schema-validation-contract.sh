@@ -1145,7 +1145,7 @@ for fragment in (
     'runner_temp_real="$(realpath -e -- "$RUNNER_TEMP")"',
     '[[ ! -L "$MATRIX_RUN_ROOT" ]]',
     '[[ "$(dirname "$matrix_run_real")" == "$runner_temp_real" ]]',
-    '[[ "$(basename "$matrix_run_real")" =~ ^titus-institutional-classroom-matrix[.][A-Za-z0-9]{6}$ ]]',
+    '[[ "$(basename "$matrix_run_real")" =~ ^titus-(institutional-classroom-matrix|scheduled-offering)[.][A-Za-z0-9]{6}$ ]]',
     'rm -rf -- "$matrix_run_real"',
 ):
     if fragment not in workflow:
@@ -1185,7 +1185,7 @@ for fragment in (
     'realpath -e -- "$RUNNER_TEMP"',
     '[[ ! -L "$MATRIX_RUN_ROOT" ]]',
     '[[ "$(dirname "$matrix_run_real")" == "$runner_temp_real" ]]',
-    'titus-institutional-classroom-matrix[.][A-Za-z0-9]{6}',
+    'titus-(institutional-classroom-matrix|scheduled-offering)[.][A-Za-z0-9]{6}',
     'rm -rf -- "$matrix_run_real"',
     'Clean Titus matrix temporary overlay',
     '--titus-institutional-classroom-matrix-root "$MATRIX_OVERLAY_ROOT"',
@@ -1202,6 +1202,25 @@ for fragment in (
     if fragment not in harness:
         errors.append('Titus matrix harness execution contract missing: ' + fragment)
 
+# Exact held scheduled Offering delivery extension of the existing carrier.
+schedule_pins = (
+    '839b36dc9dfcfb6aab47998875ceb0ba295d1bad',
+    '4e0585e1db414365db3f4fd957548cb64acf2d9b',
+    '6f530d5ad125d074a69eaf6b9dcd411bc586da2b',
+    '0b6124ee5aaba39dfce8c34e98f4af51d5b4db47',
+    '0150e5bf742c85ee3a5f00e1a09ac26d8cf7b0c3',
+    'c6550155134b135581703717dde1a1f536afc4ae',
+    'c0009cff32cab4fc39b36964bc8a952a19b811ae',
+    'edcc59a84890c0708bc5617c6996503c6fbab0f9',
+    '825b6543fcdff6fdd00845cb2ea04d5cc098287b',
+    'shared_titus_scheduled_offering_delivery_clone_only_v1',
+    'Production schema validation request: Shared Titus scheduled Offering delivery',
+    'RUN_SIGNED_SCHEDULE_PROBE=1',
+    'titus-scheduled-offering.XXXXXX',
+)
+for fragment in schedule_pins:
+    if fragment not in workflow and fragment not in harness:
+        errors.append('Exact scheduled Offering carrier pin missing: ' + fragment)
 if errors:
     print('Production schema validation contract FAILED:')
     for error in errors:
@@ -1210,3 +1229,16 @@ if errors:
 
 print('Production schema validation contract passed: owner-only main workflow, immutable candidate SHA, dependency-complete schema plus custom-role production reads, immutable candidate fixtures/postconditions, DML-only local fixture setup, one local/CI harness, baseline-aware Atlas lint deltas, durable failure artifacts, local-only candidate execution, and no production DDL path.')
 PY
+
+# Execute the exact fixture contract test from its immutable candidate commit.
+# This is ordinary source CI only: the node test is deterministic and uses no database.
+schedule_candidate_sha="839b36dc9dfcfb6aab47998875ceb0ba295d1bad"
+schedule_test_root="$(mktemp -d "${RUNNER_TEMP:-/tmp}/titus-schedule-source-test.XXXXXX")"
+trap 'rm -rf -- "$schedule_test_root"' EXIT
+git fetch --no-tags --depth=1 origin "$schedule_candidate_sha"
+test "$(git rev-parse "$schedule_candidate_sha:candidates/shared-teaching-offering-occurrence-v1/fixture.json")" = 0b6124ee5aaba39dfce8c34e98f4af51d5b4db47
+test "$(git rev-parse "$schedule_candidate_sha:candidates/shared-teaching-offering-occurrence-v1/signed_schedule_probe.mjs")" = 0150e5bf742c85ee3a5f00e1a09ac26d8cf7b0c3
+test "$(git rev-parse "$schedule_candidate_sha:candidates/shared-teaching-offering-occurrence-v1/schedule_contract.test.mjs")" = c6550155134b135581703717dde1a1f536afc4ae
+git archive "$schedule_candidate_sha" candidates/shared-teaching-offering-occurrence-v1 | tar -x -C "$schedule_test_root"
+node --check "$schedule_test_root/candidates/shared-teaching-offering-occurrence-v1/signed_schedule_probe.mjs"
+node --test "$schedule_test_root/candidates/shared-teaching-offering-occurrence-v1/schedule_contract.test.mjs"
