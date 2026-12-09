@@ -64,10 +64,10 @@ test("signed fixture prepares separate self-consented learners only on loopback"
 
 test("every SQL function has balanced dollar-quoted body delimiters",()=>{
   const functionCount=(sql.match(/\bCREATE (?:OR REPLACE )?FUNCTION\b/g)||[]).length;
-  const openingCount=(sql.match(/\bAS \$\$/g)||[]).length;
-  const closingCount=(sql.match(/\bEND \$\$;/g)||[]).length;
-  assert.equal(openingCount,functionCount);
-  assert.equal(closingCount,functionCount);
+  const openings=[...sql.matchAll(/\bAS\s+(\$[A-Za-z0-9_]*\$)/g)].map(m=>m[1]);
+  const closings=[...sql.matchAll(/\bEND\s+(\$[A-Za-z0-9_]*\$);/g)].map(m=>m[1]);
+  assert.equal(openings.length,functionCount);
+  assert.deepEqual([...openings].sort(),[...closings].sort());
   assert.doesNotMatch(sql,/\bAS \$\s*\n/);
 });
 

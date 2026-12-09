@@ -258,7 +258,7 @@ END $$;
 CREATE FUNCTION public.shared_teaching_institution_participant_release_seat_self_api_v1(
   p_offering uuid,p_admission_event uuid,p_request uuid
 ) RETURNS jsonb
-LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $seat_release$
 DECLARE
   o atlas.teaching_course_offerings%ROWTYPE;
   prior_release atlas.teaching_course_offering_seat_release_events_v1%ROWTYPE;
@@ -323,7 +323,7 @@ BEGIN
   RETURN jsonb_build_object('contractVersion','shared_teaching_institution_offering_seat_release_v1',
     'offeringId',o.id,'seatReleaseEventId',prior_release.seat_release_event_id,
     'admissionEventId',prior_release.admission_event_id,'occupiedLearners',occupied,'alreadyExists',false);
-END $;
+END $seat_release$;
 
 REVOKE ALL ON FUNCTION public.shared_teaching_institution_offering_capacity_set_self_api_v1(uuid,integer,uuid),
   public.shared_teaching_institution_offering_capacity_read_self_api_v1(uuid),
