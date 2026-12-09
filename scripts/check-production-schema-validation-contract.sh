@@ -2,6 +2,7 @@
 set -euo pipefail
 
 workflow=".github/workflows/production-schema-clone-validation.yml"
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 if [ ! -f "$workflow" ]; then
   echo "Missing $workflow"
@@ -1141,6 +1142,7 @@ if not (
 
 # Exact held Titus classroom matrix amendment and temp-only valid-cursor overlay.
 overlay = Path('scripts/prepare-titus-classroom-matrix-overlay.py').read_text()
+runner_overlay = Path('scripts/titus_signed_runner_overlay.py').read_text()
 matrix_pins = (
     '4e0585e1db414365db3f4fd957548cb64acf2d9b',
     'ab14549bd82b87e909357095ca79010194cea3d2',
@@ -1155,19 +1157,20 @@ for fragment in matrix_pins:
         errors.append('Exact Titus classroom matrix carrier pin missing: ' + fragment)
 for fragment in (
     'FIXTURE_PROVENANCE',
-    'git", "-C", str(root), "cat-file", "blob"',
-    'previous.replace(prior_stage, current_stage, 1).replace(prior_receipt, current_receipt, 1) != validator',
-    'DERIVED_RUNNER = "df46c72817f5e741efd5b724c044049a83f51d72"',
-    'crossCursor.status,403',
-    'crossCursor.data?.code,"42501"',
-    'second.submissionId',
-    'first.submissionId',
+    'cat-file',
+    'previous.replace(prior_stage,current_stage,1).replace(prior_receipt,current_receipt,1)!=validator',
+    'DERIVED_RUNNER="db8368b29966cc6d8251925b2522e8daa52de4a6"',
     'shutil.copytree(source',
-    'temp_runner.write_text',
-    'output.exists()',
+    'runner.write_text',
+    'out.exists()',
+    'for x in ("print(payload)"',
+    'if x not in validator:',
 ):
     if fragment not in overlay:
         errors.append('Titus temp-only overlay contract missing: ' + fragment)
+for fragment in ('crossCursor.status,403','crossCursor.data?.code,"42501"','second.submissionId','first.submissionId'):
+    if fragment not in runner_overlay:
+        errors.append('Titus signed runner isolation overlay missing: ' + fragment)
 # Cleanup authority is allocated before any fallible matrix source checks,
 # and its always-step is constrained to the exact mktemp child of RUNNER_TEMP.
 for fragment in (
@@ -1201,7 +1204,7 @@ for fragment in (
 ):
     if fragment not in overlay:
         errors.append('Titus matrix diagnostic sanitization pin missing: ' + fragment)
-for fragment in ('for forbidden in', 'if forbidden in validator:',
+for fragment in ('for x in ("print(payload)"', 'if x in validator:',
                  'REFUSE validator contains an unsanitized payload output path'):
     if fragment not in overlay:
         errors.append('Titus matrix output leak guard missing: ' + fragment)
@@ -1229,7 +1232,7 @@ for fragment in (
         errors.append('Titus matrix workflow/cleanup contract missing: ' + fragment)
 for fragment in (
     '7c7752a723decaf870ae56350f6fa8aa75aa39e7',
-    'df46c72817f5e741efd5b724c044049a83f51d72',
+    'db8368b29966cc6d8251925b2522e8daa52de4a6',
     'signed_titus_institutional_classroom_matrix=true',
     'titus-institutional-classroom-matrix-local.log',
     'validate-titus-institution-signed-local.py',
@@ -1246,6 +1249,11 @@ schedule_pins = (
     '0150e5bf742c85ee3a5f00e1a09ac26d8cf7b0c3',
     'c6550155134b135581703717dde1a1f536afc4ae',
     'c0009cff32cab4fc39b36964bc8a952a19b811ae',
+    'd5d5fe944f42085a3c4d3acfd9e7f88a4d935aae',
+    '9f84a64023b019c85d07926b838bc730139d9333',
+    '650e590489d6a5e2a7b81be654cde96b05fb486d',
+    'a96dff6c1bb5932abbb66a89c5d6cb76be470307',
+    '795dbf7d72ac7cf9e64e047cab2bf3e4eebbb0ef',
     'edcc59a84890c0708bc5617c6996503c6fbab0f9',
     '965dbecfcc3010e4e0c933b229fefbae25b2fee1',
     'shared_titus_scheduled_offering_delivery_clone_only_v1',
@@ -1256,6 +1264,47 @@ schedule_pins = (
 for fragment in schedule_pins:
     if fragment not in workflow and fragment not in harness:
         errors.append('Exact scheduled Offering carrier pin missing: ' + fragment)
+
+# The schedule-only package must bind its actual multi-Class source pins and
+# the separate derived runner/setup identities; candidate checkout stays immutable.
+schedule_overlay = Path('scripts/prepare-titus-scheduled-offering-overlay.py').read_text()
+schedule_class_helper = Path('scripts/titus-schedule-class-outline.mjs').read_text()
+for fragment in (
+    'c0009cff32cab4fc39b36964bc8a952a19b811ae',
+    '9f84a64023b019c85d07926b838bc730139d9333',
+    'd5d5fe944f42085a3c4d3acfd9e7f88a4d935aae',
+    '650e590489d6a5e2a7b81be654cde96b05fb486d',
+    'a96dff6c1bb5932abbb66a89c5d6cb76be470307',
+    '795dbf7d72ac7cf9e64e047cab2bf3e4eebbb0ef',
+    '0b6124ee5aaba39dfce8c34e98f4af51d5b4db47',
+):
+    if fragment not in schedule_overlay and fragment not in workflow and fragment not in harness:
+        errors.append('Scheduled test-package source pin missing: ' + fragment)
+for fragment in (
+    'selectNewlyCreatedClass',
+    'unit.units[0].unitId',
+    'shared_teaching_course_curriculum_snapshot_self_api_v1',
+    'assertSealedClassSet',
+):
+    if fragment not in schedule_overlay:
+        errors.append('Scheduled overlay must identify and verify the exact sealed Class set: ' + fragment)
+for fragment in (
+    'selectNewlyCreatedClass',
+    'assertPreparedClassSet',
+    'assertSealedClassSet',
+    'revisionNumber, 1',
+    'item.body',
+):
+    if fragment not in schedule_class_helper:
+        errors.append('Twelve-Class snapshot fixture guard missing: ' + fragment)
+for fragment in (
+    'signed_runner_blob',
+    'derived_runner_blob',
+    'signed_setup_blob',
+    'signed_participation_blob',
+):
+    if fragment not in workflow:
+        errors.append('Scheduled request admission does not bind the reviewed overlay: ' + fragment)
 if errors:
     print('Production schema validation contract FAILED:')
     for error in errors:
@@ -1267,16 +1316,48 @@ PY
 
 # Execute the exact fixture contract test from its immutable candidate commit.
 # This is ordinary source CI only: the node test is deterministic and uses no database.
+matrix_candidate_sha="4e0585e1db414365db3f4fd957548cb64acf2d9b"
 schedule_candidate_sha="839b36dc9dfcfb6aab47998875ceb0ba295d1bad"
 schedule_test_root="$(mktemp -d "${RUNNER_TEMP:-/tmp}/titus-schedule-source-test.XXXXXX")"
+matrix_source_root="$schedule_test_root/matrix-source"
+mkdir -p "$matrix_source_root"
 trap 'rm -rf -- "$schedule_test_root"' EXIT
+git fetch --no-tags --depth=20 origin "$matrix_candidate_sha"
 git fetch --no-tags --depth=1 origin "$schedule_candidate_sha"
+test "$(git rev-parse "$matrix_candidate_sha:candidates/shared-titus-institution-delivery-rights-v1/run_institution_scenario.mjs")" = 262b0cf721c7a8ef4f4fac36d9f0e4392c200ad5
+test "$(git rev-parse "$schedule_candidate_sha:candidates/shared-titus-institution-delivery-rights-v1/run_institution_scenario.mjs")" = c0009cff32cab4fc39b36964bc8a952a19b811ae
+test "$(git rev-parse "$schedule_candidate_sha:candidates/shared-titus-institution-delivery-rights-v1/signed_institution_setup.mjs")" = d5d5fe944f42085a3c4d3acfd9e7f88a4d935aae
+test "$(git rev-parse "$schedule_candidate_sha:candidates/shared-titus-institution-delivery-rights-v1/signed_participation_probe.mjs")" = 9f84a64023b019c85d07926b838bc730139d9333
 test "$(git rev-parse "$schedule_candidate_sha:candidates/shared-teaching-offering-occurrence-v1/fixture.json")" = 0b6124ee5aaba39dfce8c34e98f4af51d5b4db47
 test "$(git rev-parse "$schedule_candidate_sha:candidates/shared-teaching-offering-occurrence-v1/signed_schedule_probe.mjs")" = 0150e5bf742c85ee3a5f00e1a09ac26d8cf7b0c3
 test "$(git rev-parse "$schedule_candidate_sha:candidates/shared-teaching-offering-occurrence-v1/schedule_contract.test.mjs")" = c6550155134b135581703717dde1a1f536afc4ae
-git archive "$schedule_candidate_sha" candidates/shared-teaching-offering-occurrence-v1 | tar -x -C "$schedule_test_root"
+git archive "$matrix_candidate_sha" candidates/shared-titus-institution-delivery-rights-v1 | tar -x -C "$matrix_source_root"
+git archive "$schedule_candidate_sha" candidates/shared-titus-institution-delivery-rights-v1 candidates/shared-teaching-offering-occurrence-v1 scripts/validate-atlas-c1-signed-http.py | tar -x -C "$schedule_test_root"
 node --check "$schedule_test_root/candidates/shared-teaching-offering-occurrence-v1/signed_schedule_probe.mjs"
 node --test "$schedule_test_root/candidates/shared-teaching-offering-occurrence-v1/schedule_contract.test.mjs"
+
+# Execute deterministic temp-only Track B and Track C overlays, including the
+# actual extracted PostgreSQL witness implementations and cumulative 12-Class snapshot fixture.
+matrix_candidate_dir="$matrix_source_root/candidates/shared-titus-institution-delivery-rights-v1"
+schedule_candidate_dir="$schedule_test_root/candidates/shared-teaching-offering-occurrence-v1"
+matrix_overlay="$schedule_test_root/matrix-overlay"
+schedule_overlay="$schedule_test_root/schedule-overlay"
+python3 scripts/prepare-titus-classroom-matrix-overlay.py \
+  --candidate-dir "$matrix_candidate_dir" --candidate-root "$repo_root" --output-root "$matrix_overlay"
+python3 scripts/prepare-titus-scheduled-offering-overlay.py \
+  --candidate-matrix-dir "$matrix_candidate_dir" \
+  --candidate-schedule-dir "$schedule_candidate_dir" \
+  --candidate-root "$schedule_test_root" --output-root "$schedule_overlay"
+node scripts/test-titus-participation-witness.mjs \
+  "$matrix_candidate_dir/run_institution_scenario.mjs" \
+  "$matrix_overlay/candidates/shared-titus-institution-delivery-rights-v1/run_institution_scenario.mjs" \
+  "$schedule_test_root/candidates/shared-titus-institution-delivery-rights-v1/run_institution_scenario.mjs" \
+  "$schedule_overlay/candidates/shared-titus-institution-delivery-rights-v1/run_institution_scenario.mjs"
+node --check "$matrix_overlay/candidates/shared-titus-institution-delivery-rights-v1/run_institution_scenario.mjs"
+node --check "$schedule_overlay/candidates/shared-titus-institution-delivery-rights-v1/run_institution_scenario.mjs"
+node --check "$schedule_overlay/candidates/shared-titus-institution-delivery-rights-v1/signed_institution_setup.mjs"
+node --test scripts/test-titus-schedule-class-outline.mjs
+node --test "$schedule_overlay/candidates/shared-teaching-offering-occurrence-v1/schedule_contract.test.mjs"
 
 # Execute the exact schedule migration assembly block using harmless SQL fixtures.
 python3 scripts/test-titus-schedule-migration-assembly.py
