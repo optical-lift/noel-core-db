@@ -1133,6 +1133,44 @@ for fragment in (
 ):
     if fragment not in overlay:
         errors.append('Titus temp-only overlay contract missing: ' + fragment)
+# Cleanup authority is allocated before any fallible matrix source checks,
+# and its always-step is constrained to the exact mktemp child of RUNNER_TEMP.
+for fragment in (
+    'matrix_run_root="$(mktemp -d "$RUNNER_TEMP/titus-institutional-classroom-matrix.XXXXXX")"',
+    'echo "matrix_run_root=$matrix_run_root"',
+    'echo "matrix_overlay_root=$overlay"',
+    'scratch="$matrix_run_root/scratch"',
+    'if: always()',
+    'MATRIX_RUN_ROOT: ${{ steps.migration.outputs.matrix_run_root }}',
+    'runner_temp_real="$(realpath -e -- "$RUNNER_TEMP")"',
+    '[[ ! -L "$MATRIX_RUN_ROOT" ]]',
+    '[[ "$(dirname "$matrix_run_real")" == "$runner_temp_real" ]]',
+    '[[ "$(basename "$matrix_run_real")" =~ ^titus-institutional-classroom-matrix[.][A-Za-z0-9]{6}$ ]]',
+    'rm -rf -- "$matrix_run_real"',
+):
+    if fragment not in workflow:
+        errors.append('Titus matrix run-root cleanup guarantee missing: ' + fragment)
+if workflow.index('echo "matrix_run_root=$matrix_run_root"') > workflow.index('expected_head="4e0585e1db414365db3f4fd957548cb64acf2d9b"'):
+    errors.append('Titus matrix cleanup path must be published before fallible pin checks')
+if 'rm -rf -- "$MATRIX_OVERLAY_ROOT"' in workflow or 'rm -rf -- "$MATRIX_SCRATCH_ROOT"' in workflow:
+    errors.append('Titus matrix cleanup must remove only the validated run-owned root')
+
+# Verify the pinned receipt validator enforces a private-stdin / sanitized-output
+# boundary before the disposable signed scenario runs.
+for fragment in (
+    '"input=json.dumps(payload)"',
+    '"capture_output=True"',
+    'pattern=r"TITUS_DIAGNOSTIC stage=',
+    'raise RuntimeError(diagnostic or "signed child failed without a sanitized diagnostic")',
+    'check(run.stdout.strip()==expected',
+):
+    if fragment not in overlay:
+        errors.append('Titus matrix diagnostic sanitization pin missing: ' + fragment)
+for fragment in ('print(payload)', 'print(run.stdout)', 'print(run.stderr)',
+                 'write_text(json.dumps(payload)', 'write_text(run.stderr'):
+    if fragment in overlay:
+        errors.append('Titus matrix overlay contains unsanitized artifact output: ' + fragment)
+
 for fragment in (
     '83fb741a4f15f9f95d4e573738e91ce04975a831',
 ):
@@ -1140,8 +1178,15 @@ for fragment in (
         errors.append('Obsolete matrix assembly/receipt value remains in harness: ' + fragment)
 for fragment in (
     'b850cb271d8f71860a1f5e002a342d07050467eb',
-    'matrix_overlay_root=$overlay',
-    'matrix_scratch_root=$scratch',
+    'matrix_run_root=$matrix_run_root',
+    'echo "matrix_overlay_root=$overlay"',
+    'scratch="$matrix_run_root/scratch"',
+    'MATRIX_RUN_ROOT',
+    'realpath -e -- "$RUNNER_TEMP"',
+    '[[ ! -L "$MATRIX_RUN_ROOT" ]]',
+    '[[ "$(dirname "$matrix_run_real")" == "$runner_temp_real" ]]',
+    'titus-institutional-classroom-matrix[.][A-Za-z0-9]{6}',
+    'rm -rf -- "$matrix_run_real"',
     'Clean Titus matrix temporary overlay',
     '--titus-institutional-classroom-matrix-root "$MATRIX_OVERLAY_ROOT"',
 ):
