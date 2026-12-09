@@ -678,3 +678,56 @@ BEGIN
 END $fence$;
 
 COMMIT;
+
+-- HELD B4c-3b-4e: exact current render stage read under same live lease.
+-- No new dispatch, selection, renewal or completion authority.
+BEGIN;
+CREATE FUNCTION transcript_core_worker_v1.read_render_stage_v1(
+ p_workspace uuid,p_job uuid,p_attempt integer,p_lease uuid,p_input_sha text
+) RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $stage$
+DECLARE ctx record; j transcript_core.processing_jobs%ROWTYPE;
+ sel transcript_core.outbound_render_review_selections_v1%ROWTYPE; scope jsonb; selection jsonb;
+BEGIN
+ IF p_workspace IS NULL OR p_job IS NULL OR p_attempt IS NULL OR p_attempt NOT BETWEEN 1 AND 3
+ OR p_lease IS NULL OR p_input_sha IS NULL OR p_input_sha !~ '^[0-9a-f]{64}$'
+ THEN RAISE EXCEPTION USING ERRCODE='22023',MESSAGE='EXACT_RENDER_STAGE_REQUIRED'; END IF;
+ SELECT * INTO STRICT ctx FROM transcript_core.require_moonwell_worker_context_v1(p_workspace);
+ SELECT * INTO j FROM transcript_core.processing_jobs WHERE id=p_job AND workspace_id=p_workspace
+ AND job_type='admit_private_audiobook' AND outbound_render_input_descriptor IS NOT NULL
+ AND outbound_render_input_sha256=p_input_sha AND outbound_worker_id=ctx.worker_id
+ AND outbound_assignment_revision=ctx.assignment_revision AND attempt=p_attempt AND outbound_lease_id=p_lease
+ AND status='processing';
+ IF NOT FOUND THEN RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='OUTBOUND_RENDER_STAGE_UNAVAILABLE'; END IF;
+ PERFORM transcript_core.require_render_dispatch_admission_v1(j.id);
+ PERFORM transcript_core.require_render_source_current_v1(j.id);
+ SELECT * INTO j FROM transcript_core.processing_jobs WHERE id=p_job AND workspace_id=p_workspace
+ AND job_type='admit_private_audiobook' AND outbound_render_input_descriptor IS NOT NULL
+ AND outbound_render_input_sha256=p_input_sha AND outbound_worker_id=ctx.worker_id
+ AND outbound_assignment_revision=ctx.assignment_revision AND attempt=p_attempt AND outbound_lease_id=p_lease
+ AND status='processing' FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='OUTBOUND_RENDER_STAGE_UNAVAILABLE'; END IF;
+ PERFORM transcript_core.require_outbound_producer_current_v1(j.workspace_id,j.outbound_producer_id,j.outbound_session_id,j.outbound_producer_membership_revision);
+ scope:=jsonb_build_object('workspaceId',j.workspace_id,'jobId',j.id,'productionId',j.outbound_production_id,
+ 'manuscriptRevisionId',j.outbound_revision_id,'sourceAssetId',j.source_asset_id,
+ 'profileId',j.outbound_profile_id,'inputSha256',j.outbound_render_input_sha256);
+ IF j.outbound_review_evidence_sha256 IS NOT NULL THEN
+  IF j.outbound_review_resumed_at IS NULL THEN
+   RAISE EXCEPTION USING ERRCODE='42501',MESSAGE='OUTBOUND_RENDER_STAGE_UNAVAILABLE'; END IF;
+  sel:=transcript_core.require_render_review_selection_v1(j.id);
+  selection:=scope||jsonb_build_object('contractVersion','transcript_core_selected_master_v1',
+   'tableRevision',sel.table_revision_sha256,'pausedRevision',sel.paused_revision_sha256,
+   'masterSha256',sel.master_sha256,'publication_approved',false);
+ END IF;
+ -- Assert uses existing locked kernel and does not extend the lease.
+ PERFORM transcript_core.apply_outbound_job_lease_v1(j.id,'assert_current',ctx.worker_id,p_attempt,p_lease);
+ RETURN scope||jsonb_build_object('contractVersion','transcript_core_outbound_render_stage_v1',
+ 'attempt',j.attempt,'leaseId',j.outbound_lease_id,'stage',CASE WHEN selection IS NULL THEN 'grouped_render' ELSE 'selected_export' END,
+ 'reviewAttempt',j.outbound_review_attempt,'reviewEvidenceSha256',j.outbound_review_evidence_sha256,
+ 'selection',selection,'dispatch_approved',false,'publication_approved',false);
+END $stage$;
+ALTER FUNCTION transcript_core_worker_v1.read_render_stage_v1(uuid,uuid,integer,uuid,text)
+ OWNER TO transcript_core_outbound_job_writer_v1;
+REVOKE ALL ON FUNCTION transcript_core_worker_v1.read_render_stage_v1(uuid,uuid,integer,uuid,text)
+ FROM PUBLIC,anon,authenticated,service_role,transcript_core_private_callback_runtime_v1,
+ transcript_core_private_callback_executor_v1,transcript_core_moonwell_job_runtime_v1;
+COMMIT;

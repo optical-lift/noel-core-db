@@ -168,3 +168,20 @@ issuer, review evidence construction, dispatch/selection renewal policy
 concurrency, client journal, guarded receiver and protected host tests
 remain. The stored selection admission is not proof of human authorization
 until a separately authorized carrier exists; no production or live data.
+
+## B4c-3b-4e — current leased stage read (held)
+
+Exact prior b008576f2272f083a95a93a9c3a409bcebd69b1f isolated 48224640579
+and custody 48224640553 passed (OUTBOUND_RENDER_REVIEW_RESUME_PASS).
+Resolve Transcript Core coordination dependency without altering claim
+wire, new queue, or new identity. Fixed read_render_stage_v1 checks exact
+workspace/job/input/attempt/lease, assigned worker, current source,
+producer, admission, active lease and current reviewed selection under
+existing lock order and kernel. Returns grouped_render or selected_export;
+latter includes original review attempt/evidence digest and exact existing
+selected-master packet, no reviewer private details or new authority.
+No row change or lease extension. Waiting, stale or revoked states deny.
+Endpoint remains ungranted; tests use rollback-only grant in existing
+proof. Exact CI pending. Genuine signed selection and voice issuers and
+renewal, protected review evidence delivery, client integration and
+completion carrier remain separate gates.

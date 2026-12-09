@@ -244,6 +244,41 @@ CREATE FUNCTION pg_temp.review_recover(p_lease uuid DEFAULT current_setting('tes
  SELECT transcript_core_worker_v1.recover_render_review_v1('32000000-0000-4000-8000-000000000001',
  current_setting('test.render_intent_id')::uuid,p_attempt,p_lease,current_setting('test.render_intent_hash'),p_sha)
 $recover$;
+DO $stage_acl$
+DECLARE a text;
+BEGIN
+ FOREACH a IN ARRAY ARRAY['anon','authenticated','service_role','transcript_core_private_callback_runtime_v1',
+ 'transcript_core_private_callback_executor_v1','transcript_core_moonwell_job_runtime_v1'] LOOP
+ IF has_function_privilege(a,'transcript_core_worker_v1.read_render_stage_v1(uuid,uuid,integer,uuid,text)','EXECUTE')
+ THEN RAISE EXCEPTION 'UNEXPECTED_STAGE_ACCESS: %',a; END IF;
+ END LOOP;
+END $stage_acl$;
+GRANT EXECUTE ON FUNCTION transcript_core_worker_v1.read_render_stage_v1(uuid,uuid,integer,uuid,text)
+ TO transcript_core_moonwell_job_runtime_v1;
+CREATE FUNCTION pg_temp.read_render_stage(p_lease uuid DEFAULT current_setting('test.render_lease')::uuid)
+ RETURNS jsonb LANGUAGE sql AS $stage$
+ SELECT transcript_core_worker_v1.read_render_stage_v1('32000000-0000-4000-8000-000000000001',
+ current_setting('test.render_intent_id')::uuid,1,p_lease,current_setting('test.render_intent_hash'))
+$stage$;
+SET LOCAL SESSION AUTHORIZATION transcript_core_moonwell_job_runtime_v1;
+DO $initial_stage$
+DECLARE s jsonb;
+BEGIN
+ s:=pg_temp.read_render_stage();
+ IF s->>'stage' IS DISTINCT FROM 'grouped_render' OR s->'selection' IS DISTINCT FROM 'null'::jsonb
+ OR s->'reviewAttempt' IS DISTINCT FROM 'null'::jsonb OR s->'reviewEvidenceSha256' IS DISTINCT FROM 'null'::jsonb
+ OR s->'attempt' IS DISTINCT FROM '1'::jsonb OR s->>'leaseId' IS DISTINCT FROM current_setting('test.render_lease')
+ OR s->>'inputSha256' IS DISTINCT FROM current_setting('test.render_intent_hash')
+ OR s->'dispatch_approved' IS DISTINCT FROM 'false'::jsonb OR s->'publication_approved' IS DISTINCT FROM 'false'::jsonb
+ THEN RAISE EXCEPTION 'INITIAL_RENDER_STAGE_MISMATCH'; END IF;
+END $initial_stage$;
+SELECT pg_temp.intent_deny('SELECT pg_temp.read_render_stage(gen_random_uuid())','42501','OUTBOUND_RENDER_STAGE_UNAVAILABLE');
+RESET SESSION AUTHORIZATION;
+DO $stage_unchanged$
+BEGIN
+ IF (SELECT to_jsonb(j) FROM transcript_core.processing_jobs j WHERE id=current_setting('test.render_intent_id')::uuid)
+ IS DISTINCT FROM current_setting('test.pending_row')::jsonb THEN RAISE EXCEPTION 'STAGE_READ_MUTATED_ROW'; END IF;
+END $stage_unchanged$;
 SAVEPOINT review_hold;
 SET LOCAL SESSION AUTHORIZATION transcript_core_moonwell_job_runtime_v1;
 DO $wait$
@@ -274,6 +309,7 @@ BEGIN
  OR transcript_core_worker_v1.reap_next_exhausted_v1('32000000-0000-4000-8000-000000000001') IS NOT NULL
  THEN RAISE EXCEPTION 'WAITING_JOB_ACQUIRED_OR_REAPED'; END IF;
 END $hold$;
+SELECT pg_temp.intent_deny('SELECT pg_temp.read_render_stage()','42501','OUTBOUND_RENDER_STAGE_UNAVAILABLE');
 SELECT pg_temp.intent_deny('SELECT pg_temp.review_hold()','42501','OUTBOUND_REVIEW_UNAVAILABLE');
 SELECT pg_temp.intent_deny('SELECT pg_temp.review_recover(gen_random_uuid())','42501','OUTBOUND_REVIEW_UNAVAILABLE');
 SELECT pg_temp.intent_deny('SELECT pg_temp.review_recover(p_sha=>repeat(''8'',64))','42501','OUTBOUND_REVIEW_UNAVAILABLE');
@@ -426,6 +462,25 @@ RESET SESSION AUTHORIZATION;
 SELECT pg_temp.intent_deny('SELECT pg_temp.render_complete(current_setting(''test.surrendered_review_lease'')::uuid)','22023','OUTBOUND_LEASE_DENIED');
 SELECT pg_temp.intent_deny('SELECT pg_temp.render_complete(current_setting(''test.render_lease'')::uuid,jsonb_build_object(''timelineSha256'',repeat(''0'',64)))',
  '42501','OUTBOUND_REVIEW_SELECTED_OUTPUT_MISMATCH');
+SET LOCAL SESSION AUTHORIZATION transcript_core_moonwell_job_runtime_v1;
+DO $selected_stage$
+DECLARE s jsonb;
+BEGIN
+ s:=pg_temp.read_render_stage();
+ IF s->>'stage' IS DISTINCT FROM 'selected_export'
+ OR s->'reviewAttempt' IS DISTINCT FROM '1'::jsonb OR s->>'reviewEvidenceSha256' IS DISTINCT FROM repeat('7',64)
+ OR s#>>'{selection,contractVersion}' IS DISTINCT FROM 'transcript_core_selected_master_v1'
+ OR s#>>'{selection,tableRevision}' IS DISTINCT FROM repeat('4',64)
+ OR s#>>'{selection,pausedRevision}' IS DISTINCT FROM repeat('5',64)
+ OR s#>>'{selection,masterSha256}' IS DISTINCT FROM repeat('a',64)
+ OR s#>>'{selection,inputSha256}' IS DISTINCT FROM current_setting('test.render_intent_hash')
+ OR s#>'{selection,publication_approved}' IS DISTINCT FROM 'false'::jsonb
+ OR (SELECT count(*) FROM jsonb_object_keys(s->'selection'))<>12
+ THEN RAISE EXCEPTION 'SELECTED_RENDER_STAGE_MISMATCH'; END IF;
+END $selected_stage$;
+SELECT pg_temp.intent_deny('SELECT pg_temp.read_render_stage(current_setting(''test.surrendered_review_lease'')::uuid)',
+ '42501','OUTBOUND_RENDER_STAGE_UNAVAILABLE');
+RESET SESSION AUTHORIZATION;
 SAVEPOINT selection_revoked_after_resume;
 UPDATE transcript_core.outbound_render_review_selections_v1 SET revoked_at=clock_timestamp()
  WHERE job_id=current_setting('test.render_intent_id')::uuid;
@@ -433,6 +488,7 @@ SET LOCAL SESSION AUTHORIZATION transcript_core_moonwell_job_runtime_v1;
 SELECT pg_temp.intent_deny(format('SELECT transcript_core_worker_v1.heartbeat_render_v1(%L,%L,1,%L,%L)',
  '32000000-0000-4000-8000-000000000001',current_setting('test.render_intent_id'),current_setting('test.render_lease'),
  current_setting('test.render_intent_hash')),'42501','OUTBOUND_REVIEW_SELECTION_NOT_CURRENT');
+SELECT pg_temp.intent_deny('SELECT pg_temp.read_render_stage()','42501','OUTBOUND_REVIEW_SELECTION_NOT_CURRENT');
 RESET SESSION AUTHORIZATION;
 SELECT pg_temp.intent_deny('SELECT pg_temp.render_complete(current_setting(''test.render_lease'')::uuid)',
  '42501','OUTBOUND_REVIEW_SELECTION_NOT_CURRENT');
