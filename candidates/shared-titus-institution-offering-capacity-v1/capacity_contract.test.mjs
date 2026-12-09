@@ -49,7 +49,10 @@ test("consented non-admitted learner cannot retrieve a previously issued sealed 
   assert.match(setup,/shared_teaching_institution_unit_issue_self_api_v1/);
   assert.match(probe,/existingInvitationForLearner/);
   assert.match(probe,/shared_teaching_private_study_sealed_unit_read_self_api_v1/);
-  assert.match(probe,/consented but non-admitted learner retrieval through an existing invitation/);\n  assert.match(probe,/consented but non-admitted learner schedule discovery/);\n  assert.match(probe,/withdrawal immediately ends current Class access/);\n  assert.match(probe,/withdrawal immediately ends current schedule access/);
+  assert.match(probe,/consented but non-admitted learner retrieval through an existing invitation/);
+  assert.match(probe,/consented but non-admitted learner schedule discovery/);
+  assert.match(probe,/withdrawal immediately ends current Class access/);
+  assert.match(probe,/withdrawal immediately ends current schedule access/);
 });
 
 test("signed fixture prepares separate self-consented learners only on loopback",()=>{
