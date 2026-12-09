@@ -31,3 +31,8 @@ After the race, the probe retries the losing request unchanged, withdraws the wi
 ## Verification
 
 Run `node --test candidates/shared-titus-institution-offering-capacity-v1/capacity_contract.test.mjs`. This does not execute SQL. Protected validation and database release remain separate authorities.
+
+
+## Capacity entitlement boundary
+
+The candidate defines a distinct current-admission guard and applies it to institutional Class issuance and the common invitation disclosure guard. The first admission operation intentionally retains the consent/appointment guard so it can create the initial receipt. The signed probe supplies one exact sealed Class Unit and asserts that a consented, non-admitted learner cannot cause that Class to be issued. Future schedule, media and meeting retrieval must call the same admitted-participation guard.
