@@ -15,7 +15,7 @@ const readClass="shared_teaching_private_study_sealed_unit_read_self_api_v1";
 const assertOk=(r,label)=>assert.equal(r.status,200,label);
 const assertDenied=(r,label)=>assert([400,403,409].includes(r.status),label+" must fail closed");
 const scheduleArgs=(fixture,seriesStableKey)=>({
- p_ledger_id:fixture.ledgerId,p_stable_key:seriesStableKey,
+ p_ledger_id:fixture.canonicalLedgerId,p_stable_key:seriesStableKey,
  p_title:"Fictional scheduled teaching fixture",p_occurrence_type:"teaching_session",
  p_frequency:"weekly",p_interval_count:1,p_timezone_name:"America/Chicago",
  p_effective_start_date:"2027-01-11",p_effective_end_date:"2027-02-14",
@@ -53,7 +53,7 @@ export async function verifySignedSchedule({
  assertOk(created,"signed administrator recurrence creation");
  assert(created.data.seriesId,"exact recurrence series receipt");
  const materialized=await request(scheduler,materialize,{
-  p_ledger_id:fixture.ledgerId,p_recurrence_series_id:created.data.seriesId,
+  p_ledger_id:fixture.canonicalLedgerId,p_recurrence_series_id:created.data.seriesId,
   p_start_date:"2027-01-11",p_end_date:"2027-02-14"
  },"atlas");
  assertOk(materialized,"signed occurrence materialization");
@@ -66,7 +66,7 @@ export async function verifySignedSchedule({
  // records the required schedule role/metadata through the canonical operation.
  for(const occurrence of occurrences){
   const bound=await request(scheduler,calendarBind,{
-   p_ledger_id:fixture.ledgerId,p_occurrence_id:occurrence.occurrenceId,
+   p_ledger_id:fixture.canonicalLedgerId,p_occurrence_id:occurrence.occurrenceId,
    p_role_keys:[],p_metadata:{fixtureOnly:true},p_provenance:{source:"signed_schedule_probe"}
   },"atlas");
   assertOk(bound,"signed Ledger calendar binding");
@@ -74,7 +74,7 @@ export async function verifySignedSchedule({
  let replayReceipt;
  let firstBindArgs=null;
  for(const session of scheduled){
-  const args={p_ledger_id:fixture.ledgerId,p_offering_id:offering,
+  const args={p_ledger_id:fixture.canonicalLedgerId,p_offering_id:offering,
    p_session_number:session.sessionNumber,p_delivery_kind:session.deliveryKind,
    p_unit_id:session.unitId,p_unit_revision_id:session.revisionId,
    p_snapshot_id:fixture.original.snapshotId,p_occurrence_id:session.occurrenceId,
@@ -99,7 +99,7 @@ export async function verifySignedSchedule({
  });
  assertDenied(crossOffer,"cross-Offering schedule discovery must be denied");
  const crossLedger=await publicRpc(scheduler,classBind,{
-  p_ledger_id:fixture.canonicalLedgerId,p_offering_id:offering,p_session_number:98,
+  p_ledger_id:fixture.foreignLedgerId,p_offering_id:offering,p_session_number:98,
   p_delivery_kind:"recorded_lecture",p_unit_id:scheduled[0].unitId,
   p_unit_revision_id:scheduled[0].revisionId,p_snapshot_id:fixture.original.snapshotId,
   p_occurrence_id:occurrences[0].occurrenceId,p_request_id:randomUUID()
@@ -127,9 +127,9 @@ export async function verifySignedSchedule({
   assert.equal(scheduled[n-1].unitId,scheduled.find(x=>x.sessionNumber===({6:3,12:8,15:14}[n])).unitId);
  }
  const inactive=occurrences[0].occurrenceId;
- await setCalendarBindingState(fixture.ledgerId,inactive,"inactive");
+ await setCalendarBindingState(fixture.canonicalLedgerId,inactive,"inactive");
  const inactiveBind=await publicRpc(scheduler,classBind,{
-  p_ledger_id:fixture.ledgerId,p_offering_id:offering,p_session_number:97,
+  p_ledger_id:fixture.canonicalLedgerId,p_offering_id:offering,p_session_number:97,
   p_delivery_kind:"recorded_lecture",p_unit_id:scheduled[0].unitId,
   p_unit_revision_id:scheduled[0].revisionId,p_snapshot_id:fixture.original.snapshotId,
   p_occurrence_id:inactive,p_request_id:randomUUID()
