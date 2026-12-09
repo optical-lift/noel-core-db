@@ -36,6 +36,16 @@ test("history is append-only and request replay cannot change its subject",()=>{
   assert.doesNotMatch(sql,/resource_claim|booking_request_holds/);
 });
 
+test("signed fixture prepares separate self-consented learners only on loopback",()=>{
+  assert.match(setup,/assertLocalLoopback/);
+  assert.match(setup,/index<=21/);
+  assert.match(setup,/titus_institution_account_invite_self_api_v1/);
+  assert.match(setup,/titus_institution_account_accept_self_api_v1/);
+  assert.match(setup,/p_action:"accept"/);
+  assert.match(setup,/p_explicit_consent:true/);
+  assert.match(setup,/shared_teaching_institution_participation_self_api_v1/);
+});
+
 test("fictional fixture model admits one competitor for the last place",async()=>{
   let occupied=19,capacity=20,tail=Promise.resolve();
   const admit=()=>{const next=tail.then(()=>{if(occupied>=capacity)return false;occupied++;return true;});tail=next.catch(()=>{});return next;};
