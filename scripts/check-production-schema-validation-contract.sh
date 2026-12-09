@@ -1339,13 +1339,14 @@ node --test "$schedule_test_root/candidates/shared-teaching-offering-occurrence-
 # Execute deterministic temp-only Track B and Track C overlays, including the
 # actual extracted PostgreSQL witness implementations and cumulative 12-Class snapshot fixture.
 matrix_candidate_dir="$matrix_source_root/candidates/shared-titus-institution-delivery-rights-v1"
+schedule_matrix_candidate_dir="$schedule_test_root/candidates/shared-titus-institution-delivery-rights-v1"
 schedule_candidate_dir="$schedule_test_root/candidates/shared-teaching-offering-occurrence-v1"
 matrix_overlay="$schedule_test_root/matrix-overlay"
 schedule_overlay="$schedule_test_root/schedule-overlay"
 python3 scripts/prepare-titus-classroom-matrix-overlay.py \
   --candidate-dir "$matrix_candidate_dir" --candidate-root "$repo_root" --output-root "$matrix_overlay"
 python3 scripts/prepare-titus-scheduled-offering-overlay.py \
-  --candidate-matrix-dir "$matrix_candidate_dir" \
+  --candidate-matrix-dir "$schedule_matrix_candidate_dir" \
   --candidate-schedule-dir "$schedule_candidate_dir" \
   --candidate-root "$schedule_test_root" --output-root "$schedule_overlay"
 node scripts/test-titus-participation-witness.mjs \
