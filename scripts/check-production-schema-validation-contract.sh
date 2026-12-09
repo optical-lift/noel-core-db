@@ -1166,10 +1166,10 @@ for fragment in (
 ):
     if fragment not in overlay:
         errors.append('Titus matrix diagnostic sanitization pin missing: ' + fragment)
-for fragment in ('print(payload)', 'print(run.stdout)', 'print(run.stderr)',
-                 'write_text(json.dumps(payload)', 'write_text(run.stderr'):
-    if fragment in overlay:
-        errors.append('Titus matrix overlay contains unsanitized artifact output: ' + fragment)
+for fragment in ('for forbidden in', 'if forbidden in validator:',
+                 'REFUSE validator contains an unsanitized payload output path'):
+    if fragment not in overlay:
+        errors.append('Titus matrix output leak guard missing: ' + fragment)
 
 for fragment in (
     '83fb741a4f15f9f95d4e573738e91ce04975a831',
