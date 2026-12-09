@@ -30,8 +30,11 @@ test("history is append-only and request replay cannot change its subject",()=>{
   assert.match(sql,/Admission request changed on replay/);
   assert.match(probe,/twenty-first learner after final-place race/);
   assert.match(probe,/losing final-place request remains denied on exact retry/);
-  assert.match(probe,/withdrawal alone does not auto-release a place or create another admission/);
-  assert.match(probe,/automaticSeatRestoration:"not asserted; policy unresolved"/);
+  assert.match(probe,/withdrawal alone creates neither another admission nor a release event/);
+  assert.match(probe,/unresolved_after_withdrawal/);
+  assert.match(sql,/occupancy after participant withdrawal requires an explicit seat policy/);
+  assert.doesNotMatch(probe,/p_learner_capacity:21/);
+  assert.match(probe,/automaticSeatRestoration:"not asserted; occupancy unresolved after withdrawal"/);
   assert.match(probe,/assertHistoryMutationDenied/);
   assert.doesNotMatch(sql,/resource_claim|booking_request_holds/);
 });
