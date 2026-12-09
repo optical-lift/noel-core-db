@@ -765,7 +765,7 @@ jobs:
               printf '\n'; cat "$matrix/classroom_issuance.sql"
               printf '\n'; cat "$matrix/participation.sql"
             } > "$candidate_migration"
-            test "$(git hash-object "$candidate_migration")" = bf1ec04953808c232db6eded44e7a7a4d56a62e5
+            test "$(git hash-object "$candidate_migration")" = b850cb271d8f71860a1f5e002a342d07050467eb
             bash scripts/check-migration-release-lane.sh "$version" shared "$candidate_migration"
             {
               echo "path=$candidate_migration"
