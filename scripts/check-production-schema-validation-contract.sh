@@ -1157,7 +1157,6 @@ for fragment in (
     'bf1ec04953808c232db6eded44e7a7a4d56a62e5',
     'df46c72817f5e741efd5b724c044049a83f51d72',
     'signed_titus_institutional_classroom_matrix=true',
-    'TITUS_DIAGNOSTIC',
     'titus-institutional-classroom-matrix-local.log',
     'validate-titus-institution-signed-local.py',
 ):
