@@ -164,8 +164,7 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM atlas.delegated_agent_authorizations a
  JOIN atlas.principals p ON p.id=a.principal_id
  WHERE a.id=p_authorization AND p.user_id=u AND a.created_by_user_id=u
- AND atlas.operational_connection_anchor_shape_v1(a)
- AND atlas.operational_discovery_peer_v1(a.id)) THEN
+ AND atlas.operational_connection_anchor_shape_v1(a)) THEN
   RAISE EXCEPTION 'Exact owner anchor required' USING ERRCODE='42501'; END IF;
  RETURN atlas.revoke_delegated_agent_authorization_self_api_v1(p_authorization,'Owner revoked operational connection');
 END
