@@ -40,7 +40,12 @@ def extract(marker: str) -> str:
 
 def exercise(label: str, marker: str, ordered_sources: list[str]) -> None:
     snippet = extract(marker)
-    positions = [snippet.index(name) for name in ordered_sources]
+    def command(name: str) -> str:
+        directory, filename = name.split("/", 1)
+        variable = {"u1": "$u1", "matrix": "$matrix", "schedule": "$schedule"}[directory]
+        return f'cat "{variable}/{filename}"'
+
+    positions = [snippet.index(command(name)) for name in ordered_sources]
     if positions != sorted(positions):
         raise SystemExit(f"{label}: workflow assembly order violates dependency order")
 
