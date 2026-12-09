@@ -21,7 +21,7 @@ function denied(result,label){
 
 export async function verifyOfferingCapacity({
   rpc,fixture,offering,teacherOffer,participants,otherOffering,otherTeacherOffer,
-  otherParticipant,readHistory,assertHistoryMutationDenied
+  otherParticipant,sealedUnit,readHistory,assertHistoryMutationDenied
 }){
   const {administrator,teacher}=fixture;
   assert(administrator?.accessToken&&administrator?.personId,"actual signed administrator required");
@@ -30,7 +30,7 @@ export async function verifyOfferingCapacity({
   assert.equal(participants.length,21,"exactly 21 fixture learners exercise the cap boundary");
   assert(participants.every(x=>x.accepted===true&&x.learnerOfferId&&x.teacherOfferId===teacherOffer),
     "each Offering learner offer must be currently accepted by that named learner");
-  assert.equal(typeof readHistory,"function","private disposable-clone event witness required");
+  assert(sealedUnit,"exact fictional sealed Class Unit required for entitlement denial");\n  assert.equal(typeof readHistory,"function","private disposable-clone event witness required");
   assert.equal(typeof assertHistoryMutationDenied,"function","append-only history negative required");
 
   const call=(actor,name,args)=>rpc(actor,name,args);
@@ -89,6 +89,13 @@ export async function verifyOfferingCapacity({
     p_learner_offer:loser.learnerOfferId,p_request:winnerRequest
   });
   denied(alteredReplay,"same request with changed learner");
+  // Consent remains available before a seat is admitted; it cannot authorize
+  // the teacher to issue a sealed Class to the losing, non-admitted learner.
+  const unadmittedIssue=await call(teacher,"shared_teaching_institution_unit_issue_self_api_v1",{
+    p_offering:offering,p_teacher_offer:teacherOffer,
+    p_learner_offer:loser.learnerOfferId,p_unit:sealedUnit,p_request:randomUUID()
+  });
+  denied(unadmittedIssue,"consented but non-admitted learner Class issuance");
   const exactLoserRetry=await call(administrator,admit,{
     p_offering:offering,p_teacher_offer:teacherOffer,
     p_learner_offer:loser.learnerOfferId,p_request:loserRequest
