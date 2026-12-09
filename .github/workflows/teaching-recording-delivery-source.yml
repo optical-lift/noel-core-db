@@ -1,0 +1,21 @@
+name: Held teaching recording delivery source contract
+on:
+  pull_request:
+    paths:
+      - 'candidates/shared-teaching-recording-delivery-v1/**'
+      - '.github/workflows/teaching-recording-delivery-source.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check private teaching recording contract
+        run: |
+          set -euo pipefail
+          node --check candidates/shared-teaching-recording-delivery-v1/contract.test.mjs
+          node --test candidates/shared-teaching-recording-delivery-v1/contract.test.mjs
