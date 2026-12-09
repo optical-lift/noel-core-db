@@ -1104,6 +1104,66 @@ if not (
 ):
     errors.append('Legacy Task trigger deletion must use original protected C1, signed and all-Atlas-row no-loss machinery')
 
+# Exact held Titus classroom matrix amendment and temp-only valid-cursor overlay.
+overlay = Path('scripts/prepare-titus-classroom-matrix-overlay.py').read_text()
+matrix_pins = (
+    '4e0585e1db414365db3f4fd957548cb64acf2d9b',
+    'ab14549bd82b87e909357095ca79010194cea3d2',
+    '262b0cf721c7a8ef4f4fac36d9f0e4392c200ad5',
+    '4eba52e0ce7ac4f6396247d60992013331bad9a7',
+    'fb101b49d921251a875661de8c585ad8adf47a0b',
+    'df46c72817f5e741efd5b724c044049a83f51d72',
+    'shared_titus_institutional_classroom_matrix_clone_only_v1',
+    'Production schema validation request: Shared Titus institutional classroom matrix',
+)
+for fragment in matrix_pins:
+    if fragment not in workflow and fragment not in overlay:
+        errors.append('Exact Titus classroom matrix carrier pin missing: ' + fragment)
+for fragment in (
+    'FIXTURE_PROVENANCE',
+    'git", "-C", str(root), "cat-file", "blob"',
+    'previous.replace(prior_stage, current_stage, 1).replace(prior_receipt, current_receipt, 1) != validator',
+    'DERIVED_RUNNER = "df46c72817f5e741efd5b724c044049a83f51d72"',
+    'crossCursor.status,403',
+    'crossCursor.data?.code,"42501"',
+    'second.submissionId',
+    'first.submissionId',
+    'shutil.copytree(source',
+    'temp_runner.write_text',
+    'if output.exists()',
+):
+    if fragment not in overlay:
+        errors.append('Titus temp-only overlay contract missing: ' + fragment)
+for fragment in (
+    '--titus-institutional-classroom-matrix-root',
+    '83fb741a4f15f9f95d4e573738e91ce04975a831',
+    'signed_titus_institutional_classroom_matrix=true',
+    'bf1ec04953808c232db6eded44e7a7a4d56a62e5',
+    'df46c72817f5e741efd5b724c044049a83f51d72',
+    'titus-institutional-classroom-matrix-receipt.txt',
+):
+    if fragment in harness:
+        errors.append('Obsolete matrix assembly/receipt value remains in harness: ' + fragment)
+for fragment in (
+    'bf1ec04953808c232db6eded44e7a7a4d56a62e5',
+    'matrix_overlay_root=$overlay',
+    'matrix_scratch_root=$scratch',
+    'Clean Titus matrix temporary overlay',
+    '--titus-institutional-classroom-matrix-root "$MATRIX_OVERLAY_ROOT"',
+):
+    if fragment not in workflow:
+        errors.append('Titus matrix workflow/cleanup contract missing: ' + fragment)
+for fragment in (
+    'bf1ec04953808c232db6eded44e7a7a4d56a62e5',
+    'df46c72817f5e741efd5b724c044049a83f51d72',
+    'signed_titus_institutional_classroom_matrix=true',
+    'TITUS_DIAGNOSTIC',
+    'titus-institutional-classroom-matrix-local.log',
+    'validate-titus-institution-signed-local.py',
+):
+    if fragment not in harness:
+        errors.append('Titus matrix harness execution contract missing: ' + fragment)
+
 if errors:
     print('Production schema validation contract FAILED:')
     for error in errors:
