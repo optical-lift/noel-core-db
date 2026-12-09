@@ -771,6 +771,22 @@ if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_sk101_standing_m
   signed_sk101_standing_management_probe=true
 fi
 
+# Exact numbered independent connection rehearsal: same already-passed signed probe.
+if [[ "$(basename "$candidate_migration")" = 20261209044356_shared_atlas_operational_connection_v1.sql ]]; then
+  sk101_standing_management_probe="$repo_root/scripts/validate-atlas-operational-connection-numbered.py"
+  if [ "$lane" != shared ] || [ -n "$candidate_fixture" ] || [ -z "$candidate_validation" ] ||
+     [ "$(git -C "$repo_root/candidate" rev-parse HEAD)" != d6afca3377c7175d8ca090ee24877c0b0d3d4f07 ] ||
+     [ "$(git hash-object "$candidate_migration")" != a08ddff9e7fbe5e68819c9e99626c4bb9b5fcf22 ] ||
+     [ "$(git hash-object "$candidate_validation")" != 1ac965366168b8fe903017c3b72ffe3f750c9663 ] ||
+     [ "$(git hash-object "$sk101_standing_management_probe")" != e513235e64dbcf9ea8fe851b75c93146ebadc43f ] ||
+     [ "$(git hash-object "$repo_root/scripts/validate-atlas-c1-signed-http.py")" != 1b82e698705e473280f1fc55b0e762bce243effb ] ||
+     [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ]; then
+    echo 'Refuse numbered operational connection proof without exact isolated inputs.' >&2
+    exit 2
+  fi
+  signed_sk101_standing_management_probe=true
+fi
+
 # Exact numbered SK101 rehearsal uses the same disposable signed probe path.
 if [[ "$(basename "$candidate_migration")" = 20261203021156_shared_sk101_standing_management_v1.sql ]]; then
   sk101_standing_management_probe="$repo_root/scripts/validate-sk101-standing-numbered.py"
@@ -2546,7 +2562,8 @@ if [ "$signed_sk101_standing_management_probe" = true ]; then
     >"$artifacts_dir/sk101-standing-management-signed-local.log" 2>&1
   if [[ "$(basename "$candidate_migration")" = 20261203021156_shared_sk101_standing_management_v1.sql ]]; then
     test "$(cat "$artifacts_dir/sk101-standing-management-signed-receipt.txt")" = 'PASS numbered SK101 standing management, ordering history, private ACLs and reviewed subsequent edition'
-  elif [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_atlas_operational_connection_clone_only_v1[.]sql$ ]]; then
+  elif [[ "$(basename "$candidate_migration")" = 20261209044356_shared_atlas_operational_connection_v1.sql ]] ||
+       [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_atlas_operational_connection_clone_only_v1[.]sql$ ]]; then
     test "$(cat "$artifacts_dir/sk101-standing-management-signed-receipt.txt")" = 'PASS signed independent operational anchor and unchanged SK101 baseline, reviewed edition and revocation isolation'
   else
     test "$(cat "$artifacts_dir/sk101-standing-management-signed-receipt.txt")" = 'PASS signed SK101 standing management and reviewed subsequent edition'
