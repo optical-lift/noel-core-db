@@ -169,6 +169,7 @@ signed_native_intake_responsibility_probe=false
 signed_native_work_journal_probe=false
 signed_native_original_work_comments_probe=false
 signed_care_single_done_probe=false
+private_cumulative_planning_probe=false
 native_plan_transition_variant=''
 signed_native_work_release_probe=false
 signed_personal_task_amendment_probe=false
@@ -1022,6 +1023,28 @@ if [ "$lane" = "atlas" ] &&
   signed_personal_task_amendment_probe=true
 fi
 
+# Independently admitted cumulative evidence; exact ordered source bytes only.
+cumulative_dir="$repo_root/candidates/atlas/atlas_personal_connected_task_creation_v1"
+cumulative_foundation="$cumulative_dir/native_plan_transition_consolidation_held.sql"
+cumulative_evidence="$cumulative_dir/personal_cumulative_planning_evidence_held.sql"
+cumulative_proof="$cumulative_dir/validate_private_cumulative_planning_evidence.py"
+if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_atlas_personal_cumulative_planning_evidence_clone_only_v1[.]sql$ ]]; then
+  if [ "$lane" != atlas ] || [ -z "$candidate_fixture" ] || [ -n "$candidate_validation" ] ||
+     [ ! -s "$cumulative_foundation" ] || [ ! -s "$cumulative_evidence" ] || [ ! -s "$cumulative_proof" ] ||
+     [ "$(git hash-object "$cumulative_foundation")" != 2554236737e7dba3c6b6167745ce89c338cdcaec ] ||
+     [ "$(git hash-object "$cumulative_evidence")" != 619bd89edf7a3535b68f32f9fea33c05519910c1 ] ||
+     [ "$(git hash-object "$cumulative_proof")" != 64b5329e4c546d1a79c84401018139b080f539c0 ] ||
+     [ "$(git hash-object "$candidate_fixture")" != 78a163e06573a85fbdaf7c4e62dfbd0dfe4ccd5d ] ||
+     [ "$(git hash-object "$repo_root/scripts/validate-atlas-c1-signed-http.py")" != 1b82e698705e473280f1fc55b0e762bce243effb ] ||
+     [ "$(git hash-object "$repo_root/scripts/validate-atlas-work-prerequisite-signed-http.py")" != eb3bbfb45848a7fca90cc503e153f1451d8d7471 ] ||
+     [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ] ||
+     ! cmp -s "$candidate_migration" <(cat "$cumulative_foundation" "$cumulative_evidence"); then
+    echo 'REFUSE unpinned or privileged cumulative Person planning evidence clone proof' >&2
+    exit 2
+  fi
+  private_cumulative_planning_probe=true
+fi
+
 # Exact native plan transition, held scratch candidate only.
 native_plan_transition_proof="$repo_root/candidates/atlas/atlas_personal_connected_task_creation_v1/validate_signed_native_plan_transition.py"
 if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_atlas_native_plan_transition_(baseline|consolidated)_clone_only_v1[.]sql$ ]]; then
@@ -1644,6 +1667,7 @@ while [ "$startup_attempt" -le "$startup_max_attempts" ]; do
        [ "$signed_native_work_journal_probe" = true ] ||
        [ "$signed_native_original_work_comments_probe" = true ] ||
        [ "$signed_care_single_done_probe" = true ] ||
+       [ "$private_cumulative_planning_probe" = true ] ||
        [ -n "$native_plan_transition_variant" ] ||
        [ "$signed_native_work_release_probe" = true ] ||
        [ "$signed_personal_task_amendment_probe" = true ] ||
@@ -1669,6 +1693,8 @@ while [ "$startup_attempt" -le "$startup_max_attempts" ]; do
     # Limit this to the existing care probe; no change to other clone lanes,
     # image registries, pinned CLI, health checks, JWT verification or SQL.
     if [ "$orphan_queue_retirement_proof" = true ] || [ "$obsolete_unfinished_retirement_proof" = true ]; then
+      supabase start -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor >"$startup_log" 2>&1
+    elif [ "$private_cumulative_planning_probe" = true ]; then
       supabase start -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor >"$startup_log" 2>&1
     elif [ "$signed_care_single_done_probe" = true ] ||
        [ -n "$native_plan_transition_variant" ] ||
@@ -2952,6 +2978,18 @@ if [ "$signed_personal_task_amendment_probe" = true ]; then
   grep -q '^PASS' "$artifacts_dir/signed-personal-task-amendment-summary.txt"
 fi
 
+if [ "$private_cumulative_planning_probe" = true ]; then
+  phase="private cumulative Person planning evidence"
+  [[ "$database_url" =~ ^postgresql://postgres:postgres@127[.]0[.]0[.]1:[0-9]+/postgres$ ]]
+  test -z "$native_plan_transition_variant"
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema'" \
+    >"$artifacts_dir/private-cumulative-planning-reload.log" 2>&1
+  python3 "$cumulative_proof" --db-url "$database_url" \
+    --output "$artifacts_dir/private-cumulative-planning-receipt.txt" \
+    >"$artifacts_dir/private-cumulative-planning-local.log" 2>&1
+  test "$(cat "$artifacts_dir/private-cumulative-planning-receipt.txt")" = 'PASS private cumulative nominal evidence: two institutions, Household, exact exclusion, unknown duration, overlapping capacity math, no fit or placement authority, revoked session denial. Second-institution and Household plan rows are clone fixture evidence, not signed plan authoring or universal fit proof.'
+fi
+
 if [ -n "$native_plan_transition_variant" ]; then
   phase="signed native plan transition $native_plan_transition_variant compatibility"
   [[ "$database_url" =~ ^postgresql://postgres:postgres@127[.]0[.]0[.]1:[0-9]+/postgres$ ]]
@@ -3393,6 +3431,9 @@ if [ "$signed_personal_connected_assignment_probe" = true ]; then
 fi
 if [ "$signed_personal_task_amendment_probe" = true ]; then
   printf '\nSIGNED personal original task: local GoTrue separation, revision edits, conflicts, replays, revocation, private text cleanup.\n' >> "$artifacts_dir/summary.md"
+fi
+if [ "$private_cumulative_planning_probe" = true ]; then
+  printf '\nPRIVATE cumulative Person planning evidence: independent fresh fictional clone; signed local authoring and client denial, private reader evaluated as clone owner using verified fictional session claims. Second-institution and Household plan rows are fixtures; no signed public read, universal placement, complete coverage, fit, or release proven.\n' >> "$artifacts_dir/summary.md"
 fi
 if [ -n "$native_plan_transition_variant" ]; then
   printf '\nSIGNED native plan transition %s: independent fresh clone passed its five-entrance witness. Compare exact normalized trace to the other independently authorized variant before claiming compatibility. No production release, ordinary recipient authority or universal fit proven.\n' "$native_plan_transition_variant" >> "$artifacts_dir/summary.md"

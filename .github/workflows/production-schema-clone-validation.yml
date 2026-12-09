@@ -315,6 +315,18 @@ jobs:
                   handle.write('candidate_sha='+expected['candidate_sha']+'\n')
               raise SystemExit(0)
 
+          # Exact held cumulative Person evidence; independent fresh clone, no release.
+          if title == 'Production schema validation request: Atlas held cumulative Person planning evidence':
+              expected = {'diagnostic_scope':'atlas_personal_cumulative_planning_evidence_clone_only_v1',
+                          'release_lane':'atlas','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'c28c90e249c2ec902c7b1fbe9552188a9f8e9cd4'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held cumulative Person planning evidence authorization required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-personal-cumulative-planning-evidence\nrelease_lane=atlas\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
           # Exact independent native plan transition baseline; no release.
           if title == 'Production schema validation request: Atlas held native plan transition baseline':
               expected = {'diagnostic_scope':'atlas_native_plan_transition_baseline_clone_only_v1',
@@ -1483,6 +1495,47 @@ jobs:
             {
               echo "path=$candidate_migration"
               echo "actual_version=$version"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Cumulative evidence: apply the proven consolidation then private reader.
+          # The earlier mutating transition probe must not run on this fresh fixture.
+          if [[ "$RELEASE_LANE" == "atlas" && "$MIGRATION_VERSION" == "held-personal-cumulative-planning-evidence" ]]; then
+            test "$(git -C candidate rev-parse HEAD)" = c28c90e249c2ec902c7b1fbe9552188a9f8e9cd4
+            native_dir="candidate/candidates/atlas/atlas_personal_connected_task_creation_v1"
+            foundation="$native_dir/native_plan_transition_consolidation_held.sql"
+            evidence="$native_dir/personal_cumulative_planning_evidence_held.sql"
+            proof="$native_dir/validate_private_cumulative_planning_evidence.py"
+            fixture="validation/fixtures/20261030194205_atlas_native_work_edit_date_unified_release_20261030.sql"
+            test "$(git hash-object "$foundation")" = 2554236737e7dba3c6b6167745ce89c338cdcaec
+            test "$(git hash-object "$evidence")" = 619bd89edf7a3535b68f32f9fea33c05519910c1
+            test "$(git hash-object "$proof")" = 64b5329e4c546d1a79c84401018139b080f539c0
+            test "$(git hash-object "$fixture")" = 78a163e06573a85fbdaf7c4e62dfbd0dfe4ccd5d
+            test "$(git hash-object scripts/validate-atlas-c1-signed-http.py)" = 1b82e698705e473280f1fc55b0e762bce243effb
+            test "$(git hash-object scripts/validate-atlas-work-prerequisite-signed-http.py)" = eb3bbfb45848a7fca90cc503e153f1451d8d7471
+            scratch="$(mktemp -d "$RUNNER_TEMP/held-cumulative-planning.XXXXXX")"
+            (cd "$scratch"; supabase init --force; supabase migration new atlas_personal_cumulative_planning_evidence_clone_only_v1)
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_atlas_personal_cumulative_planning_evidence_clone_only_v1.sql')
+            test "${#scratch_files[@]}" -eq 1
+            candidate_migration="${scratch_files[0]}"
+            version="$(basename "$candidate_migration" | cut -d_ -f1)"
+            [[ "$version" =~ ^[0-9]{14}$ ]]
+            cat "$foundation" "$evidence" > "$candidate_migration"
+            bash scripts/check-migration-release-lane.sh "$version" atlas "$candidate_migration"
+            held_dir="candidates/atlas/atlas_personal_connected_task_creation_v1"
+            mkdir -p "$held_dir"
+            cp "$foundation" "$evidence" "$proof" "$held_dir/"
+            cmp "$foundation" "$held_dir/native_plan_transition_consolidation_held.sql"
+            cmp "$evidence" "$held_dir/personal_cumulative_planning_evidence_held.sql"
+            cmp "$proof" "$held_dir/validate_private_cumulative_planning_evidence.py"
+            python3 -m py_compile "$held_dir/validate_private_cumulative_planning_evidence.py"
+            sha256sum "$foundation" "$evidence" "$candidate_migration" "$fixture" "$proof"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$version"
+              echo "fixture_path=$fixture"
+              echo "validation_path="
             } >> "$GITHUB_OUTPUT"
             exit 0
           fi

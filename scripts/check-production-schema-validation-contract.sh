@@ -150,6 +150,41 @@ for fragment in ["atlas_ordinary_native_work_unscheduled_result_clone_only_v1","
     if fragment not in harness:
         errors.append('Missing held unscheduled Result local gate: '+fragment)
 
+# Exact cumulative Person planning evidence, independent of the mutating transition probe.
+for fragment in (
+    'c28c90e249c2ec902c7b1fbe9552188a9f8e9cd4',
+    '2554236737e7dba3c6b6167745ce89c338cdcaec',
+    '619bd89edf7a3535b68f32f9fea33c05519910c1',
+    '64b5329e4c546d1a79c84401018139b080f539c0',
+    '78a163e06573a85fbdaf7c4e62dfbd0dfe4ccd5d',
+    '1b82e698705e473280f1fc55b0e762bce243effb',
+    'eb3bbfb45848a7fca90cc503e153f1451d8d7471',
+    'atlas_personal_cumulative_planning_evidence_clone_only_v1',
+    'held-personal-cumulative-planning-evidence',
+    'Exact owner-held cumulative Person planning evidence authorization required',
+    'cat "$foundation" "$evidence" > "$candidate_migration"',
+    'validate_private_cumulative_planning_evidence.py',
+):
+    if fragment not in workflow:
+        errors.append('Missing exact cumulative Person evidence workflow gate: '+fragment)
+for fragment in (
+    '2554236737e7dba3c6b6167745ce89c338cdcaec',
+    '619bd89edf7a3535b68f32f9fea33c05519910c1',
+    '64b5329e4c546d1a79c84401018139b080f539c0',
+    '78a163e06573a85fbdaf7c4e62dfbd0dfe4ccd5d',
+    '1b82e698705e473280f1fc55b0e762bce243effb',
+    'eb3bbfb45848a7fca90cc503e153f1451d8d7471',
+    'atlas_personal_cumulative_planning_evidence_clone_only_v1',
+    'private_cumulative_planning_probe=true',
+    'cmp -s "$candidate_migration" <(cat "$cumulative_foundation" "$cumulative_evidence")',
+    'REFUSE unpinned or privileged cumulative Person planning evidence clone proof',
+    'test -z "$native_plan_transition_variant"',
+    'private-cumulative-planning-receipt.txt',
+    'PASS private cumulative nominal evidence: two institutions, Household, exact exclusion, unknown duration, overlapping capacity math, no fit or placement authority, revoked session denial. Second-institution and Household plan rows are clone fixture evidence, not signed plan authoring or universal fit proof.',
+):
+    if fragment not in harness:
+        errors.append('Missing exact cumulative Person evidence local gate: '+fragment)
+
 # Exact independent native plan transition clone variants, no new snapshot exception.
 for fragment in ["77b2ecb2e4635fe5ebb8f02d198bcf1a2794956e","0d8fc9ed844d5d8caff39a0fca9fb5d5c7228ecd","2554236737e7dba3c6b6167745ce89c338cdcaec","b20dbb75ab4453fd1f5d374c07d66bdbba880956","78a163e06573a85fbdaf7c4e62dfbd0dfe4ccd5d","atlas_native_plan_transition_baseline_clone_only_v1","atlas_native_plan_transition_consolidated_clone_only_v1","held-native-plan-transition-baseline","held-native-plan-transition-consolidated","Exact owner-held native plan transition baseline authorization required","Exact owner-held native plan transition consolidated authorization required"]:
     if fragment not in workflow:
