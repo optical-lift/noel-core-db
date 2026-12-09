@@ -2389,8 +2389,10 @@ jobs:
           CANDIDATE_FIXTURE: ${{ steps.migration.outputs.fixture_path }}
           CANDIDATE_VALIDATION: ${{ steps.migration.outputs.validation_path }}
           MATRIX_OVERLAY_ROOT: ${{ steps.migration.outputs.matrix_overlay_root }}
+          RUN_SIGNED_SCHEDULE_PROBE: ${{ steps.migration.outputs.run_signed_schedule_probe }}
         run: |
           set -euo pipefail
+          if [[ "${RUN_SIGNED_SCHEDULE_PROBE:-}" == "1" ]]; then export RUN_SIGNED_SCHEDULE_PROBE=1; fi
           args=(
             --migration-version "$MIGRATION_VERSION"
             --release-lane "$RELEASE_LANE"
@@ -2425,7 +2427,7 @@ jobs:
           [[ ! -L "$MATRIX_RUN_ROOT" ]]
           matrix_run_real="$(realpath -e -- "$MATRIX_RUN_ROOT")"
           [[ "$(dirname "$matrix_run_real")" == "$runner_temp_real" ]]
-          [[ "$(basename "$matrix_run_real")" =~ ^titus-institutional-classroom-matrix[.][A-Za-z0-9]{6}$ ]]
+          [[ "$(basename "$matrix_run_real")" =~ ^titus-(institutional-classroom-matrix|scheduled-offering)[.][A-Za-z0-9]{6}$ ]]
           rm -rf -- "$matrix_run_real"
 
       - name: Publish validation summary
