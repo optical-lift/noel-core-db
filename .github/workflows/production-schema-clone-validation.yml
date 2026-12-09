@@ -53,12 +53,12 @@ jobs:
           if title == 'Production schema validation request: Shared Titus scheduled Offering delivery':
               expected = {'diagnostic_scope':'shared_titus_scheduled_offering_delivery_clone_only_v1',
                           'release_lane':'shared','production_target':'zirqkouammpwxlqfbsvf',
-                          'candidate_sha':'a2a2f90ca5b9ac1ad5a029b6c688f9eddcbe9f0a',
+                          'candidate_sha':'839b36dc9dfcfb6aab47998875ceb0ba295d1bad',
                           'foundation_candidate_sha':'4e0585e1db414365db3f4fd957548cb64acf2d9b',
                           'schedule_sql_blob':'6f530d5ad125d074a69eaf6b9dcd411bc586da2b',
-                          'fixture_blob':'9d9758d3a7cd6443858cb06a515b6036dc381c23',
-                          'probe_blob':'463f199cc03499404fe0280d2d81a9a66f2166ed',
-                          'test_blob':'b40eb0c80060850daf38253002cb4cfa1f606913',
+                          'fixture_blob':'0b6124ee5aaba39dfce8c34e98f4af51d5b4db47',
+                          'probe_blob':'0150e5bf742c85ee3a5f00e1a09ac26d8cf7b0c3',
+                          'test_blob':'c6550155134b135581703717dde1a1f536afc4ae',
                           'signed_runner_blob':'c0009cff32cab4fc39b36964bc8a952a19b811ae',
                           'receipt_validator_blob':'edcc59a84890c0708bc5617c6996503c6fbab0f9'}
               if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
@@ -813,7 +813,7 @@ jobs:
               echo "run_signed_schedule_probe=1"
             } >> "$GITHUB_OUTPUT"
             mkdir -m 700 "$scratch" "$overlay"
-            expected_head="a2a2f90ca5b9ac1ad5a029b6c688f9eddcbe9f0a"
+            expected_head="839b36dc9dfcfb6aab47998875ceb0ba295d1bad"
             foundation_head="4e0585e1db414365db3f4fd957548cb64acf2d9b"
             test "$(git -C candidate rev-parse HEAD)" = "$expected_head"
             git -C candidate fetch --no-tags --depth=20 origin "$expected_head"
@@ -840,9 +840,9 @@ jobs:
             test "$(git hash-object "$matrix/signed_rights_probe.mjs")" = 8aa046c83718bb9aea6d1bfadb9d27a5c8b4cc38
             test "$(git hash-object candidate/scripts/validate-atlas-c1-signed-http.py)" = 1b82e698705e473280f1fc55b0e762bce243effb
             test "$(git hash-object "$schedule/candidate.sql")" = 6f530d5ad125d074a69eaf6b9dcd411bc586da2b
-            test "$(git hash-object "$schedule/fixture.json")" = 9d9758d3a7cd6443858cb06a515b6036dc381c23
-            test "$(git hash-object "$schedule/signed_schedule_probe.mjs")" = 463f199cc03499404fe0280d2d81a9a66f2166ed
-            test "$(git hash-object "$schedule/schedule_contract.test.mjs")" = b40eb0c80060850daf38253002cb4cfa1f606913
+            test "$(git hash-object "$schedule/fixture.json")" = 0b6124ee5aaba39dfce8c34e98f4af51d5b4db47
+            test "$(git hash-object "$schedule/signed_schedule_probe.mjs")" = 0150e5bf742c85ee3a5f00e1a09ac26d8cf7b0c3
+            test "$(git hash-object "$schedule/schedule_contract.test.mjs")" = c6550155134b135581703717dde1a1f536afc4ae
             test "$(git hash-object candidate/scripts/validate-atlas-c1-signed-http.py)" = 1b82e698705e473280f1fc55b0e762bce243effb
             mkdir -p "$overlay/candidates" "$overlay/scripts"
             cp -a "$matrix" "$overlay/candidates/"
