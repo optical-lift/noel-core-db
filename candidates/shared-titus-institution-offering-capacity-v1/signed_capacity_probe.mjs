@@ -21,7 +21,7 @@ function denied(result,label){
 
 export async function verifyOfferingCapacity({
   rpc,fixture,offering,teacherOffer,participants,otherOffering,otherTeacherOffer,
-  otherParticipant,sealedUnit,readHistory,assertHistoryMutationDenied
+  otherParticipant,sealedUnit,existingInvitationForLearner,readHistory,assertHistoryMutationDenied
 }){
   const {administrator,teacher}=fixture;
   assert(administrator?.accessToken&&administrator?.personId,"actual signed administrator required");
@@ -31,6 +31,8 @@ export async function verifyOfferingCapacity({
   assert(participants.every(x=>x.accepted===true&&x.learnerOfferId&&x.teacherOfferId===teacherOffer),
     "each Offering learner offer must be currently accepted by that named learner");
   assert(sealedUnit,"exact fictional sealed Class Unit required for entitlement denial");
+  assert.equal(typeof existingInvitationForLearner,"function",
+    "pre-capacity issued invitation lookup required to test the disclosure path");
   assert.equal(typeof readHistory,"function","private disposable-clone event witness required");
   assert.equal(typeof assertHistoryMutationDenied,"function","append-only history negative required");
 
@@ -97,6 +99,11 @@ export async function verifyOfferingCapacity({
     p_learner_offer:loser.learnerOfferId,p_unit:sealedUnit,p_request:randomUUID()
   });
   denied(unadmittedIssue,"consented but non-admitted learner Class issuance");
+  const priorInvitationId=await existingInvitationForLearner(loser.actor.personId);
+  assert(priorInvitationId,"fixture must carry this learner's pre-capacity invitation");
+  denied(await call(loser.actor,"shared_teaching_private_study_sealed_unit_read_self_api_v1",{
+    p_invitation_id:priorInvitationId,p_unit_id:sealedUnit
+  }),"consented but non-admitted learner retrieval through an existing invitation");
   const exactLoserRetry=await call(administrator,admit,{
     p_offering:offering,p_teacher_offer:teacherOffer,
     p_learner_offer:loser.learnerOfferId,p_request:loserRequest
