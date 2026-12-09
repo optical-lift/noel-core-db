@@ -370,6 +370,63 @@ END $$;
 REVOKE ALL ON FUNCTION atlas.require_titus_offering_admitted_participation_v1(uuid,uuid,uuid)
  FROM PUBLIC,anon,authenticated,service_role;
 
+CREATE OR REPLACE FUNCTION public.shared_teaching_scheduled_class_discovery_self_api_v1(
+ p_offering_id uuid,
+ p_teacher_offer_id uuid,
+ p_learner_offer_id uuid
+) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $capacity_schedule$
+DECLARE
+ actor uuid;
+ scope record;
+ sessions jsonb;
+BEGIN
+ actor:=atlas.current_person_for_private_course_v1();
+ SELECT * INTO STRICT scope FROM atlas.require_titus_offering_admitted_participation_v1(
+  p_offering_id,p_teacher_offer_id,p_learner_offer_id);
+ IF actor IS DISTINCT FROM scope.learner_person_id THEN
+  RAISE EXCEPTION 'Exact admitted Offering learner required' USING ERRCODE='42501';
+ END IF;
+
+ SELECT coalesce(jsonb_agg(jsonb_build_object(
+  'sessionNumber',b.session_number,'deliveryKind',b.delivery_kind,
+  'offeringId',b.offering_id,'offeringLedgerId',b.atlas_ledger_id,
+  'ledgerId',b.ledger_id,'unitId',b.unit_id,
+  'unitRevisionId',b.unit_revision_id,'snapshotId',b.snapshot_id,
+  'occurrenceId',o.id,'startsAt',o.start_at,'endsAt',o.end_at,
+  'invitationId',i.invitation_id,'readOperation','shared_teaching_private_study_sealed_unit_read_self_api_v1'
+ ) ORDER BY o.start_at,b.session_number),'[]'::jsonb)
+ INTO sessions
+ FROM atlas.teaching_offering_class_occurrence_bindings b
+ JOIN local_intel.occurrences o ON o.id=b.occurrence_id
+ JOIN atlas.teaching_course_private_study_invitations i
+   ON i.institution_learner_offer_id=p_learner_offer_id
+  AND i.course_id=scope.course_id AND i.learner_person_entity_id=scope.learner_person_id
+ JOIN ledger.occurrence_calendar_bindings cb
+   ON cb.ledger_id=b.ledger_id AND cb.occurrence_id=b.occurrence_id
+  AND cb.binding_state='active'
+ JOIN atlas.teaching_course_private_study_unit_decisions d
+   ON d.invitation_id=i.invitation_id AND d.unit_id=b.unit_id
+  AND d.course_version_id=b.course_version_id AND d.snapshot_id=b.snapshot_id
+  AND d.decision='allow'
+ WHERE b.offering_id=p_offering_id AND b.course_version_id=scope.course_version_id;
+
+ RETURN jsonb_build_object(
+  'contractVersion','shared_teaching_scheduled_class_discovery_v1',
+  'offeringId',p_offering_id,'sessions',sessions,
+  'classTextReturned',false,
+  'classAuthority','exact issued sealed Class',
+  'mediaDeliveryState','unavailable',
+  'recordingCarrier',NULL,
+  'liveDeliveryCarrier',NULL
+ );
+END
+$capacity_schedule$;
+REVOKE ALL ON FUNCTION public.shared_teaching_scheduled_class_discovery_self_api_v1(uuid,uuid,uuid)
+ FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.shared_teaching_scheduled_class_discovery_self_api_v1(uuid,uuid,uuid)
+ TO authenticated;
+
 CREATE OR REPLACE FUNCTION atlas.require_institution_study_invitation_v1(
  i atlas.teaching_course_private_study_invitations)
 RETURNS void LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$

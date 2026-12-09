@@ -1,6 +1,6 @@
 # Held Teaching Offering capacity and admission candidate
 
-**Source candidate only; do not merge, release, enroll a live learner, or run a protected database validation from this package.** It is based on and must be tested after the exact held foundation source at Noel #3398 head `4e0585e1db414365db3f4fd957548cb64acf2d9b`. It does not alter that candidate's existing files or pins.
+**Source candidate only; do not merge, release, enroll a live learner, or run a protected database validation from this package.** It is composed after the exact held foundation source at Noel #3398 head `4e0585e1db414365db3f4fd957548cb64acf2d9b` and the held schedule source at #3427 head `839b36dc9dfcfb6aab47998875ceb0ba295d1bad`. It does not alter either candidate's source files or pins.
 
 ## Scope
 
@@ -35,4 +35,4 @@ Run `node --test candidates/shared-titus-institution-offering-capacity-v1/capaci
 
 ## Capacity entitlement boundary
 
-The candidate defines a distinct current-admission guard and applies it to institutional Class issuance and the common invitation disclosure guard. The first admission operation intentionally retains the consent/appointment guard so it can create the initial receipt. The signed probe supplies one exact sealed Class Unit and asserts that a consented, non-admitted learner cannot cause that Class to be issued. Future schedule, media and meeting retrieval must call the same admitted-participation guard.
+The candidate defines a distinct current-admission guard and applies it to institutional Class issuance, the common invitation disclosure guard, and schedule discovery. The first admission operation intentionally retains the consent/appointment guard so it can create the initial receipt. The signed probe supplies one exact sealed Class Unit and asserts that a consented, non-admitted learner cannot cause that Class to be issued. Future schedule, media and meeting retrieval must call the same admitted-participation guard.
