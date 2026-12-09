@@ -646,7 +646,7 @@ fi
 if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_titus_institutional_classroom_matrix_clone_only_v1[.]sql$ ]]; then
   matrix_source="$repo_root/candidate/candidates/shared-titus-institution-delivery-rights-v1"
   if [ "$lane" != shared ] ||
-     [ "$(git hash-object "$candidate_migration")" != 83fb741a4f15f9f95d4e573738e91ce04975a831 ] ||
+     [ "$(git hash-object "$candidate_migration")" != bf1ec04953808c232db6eded44e7a7a4d56a62e5 ] ||
      [ "${candidate_validation:-}" != "$matrix_source/postconditions.sql" ] ||
      [ -n "${candidate_fixture:-}" ] ||
      [ "$(git -C "$repo_root/candidate" rev-parse HEAD)" != 4e0585e1db414365db3f4fd957548cb64acf2d9b ] ||
