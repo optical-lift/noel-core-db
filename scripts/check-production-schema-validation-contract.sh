@@ -1202,6 +1202,37 @@ for fragment in (
     if fragment not in harness:
         errors.append('Titus matrix harness execution contract missing: ' + fragment)
 
+# Exact held scheduled Offering delivery extension of the existing carrier.
+schedule_pins = (
+    '79f502870b376c5a4ce85950ed515d5f068153a6',
+    '4e0585e1db414365db3f4fd957548cb64acf2d9b',
+    '6f530d5ad125d074a69eaf6b9dcd411bc586da2b',
+    'f1aed833d3f828d9e7ec0153c31ae6ec8d84813e',
+    '2e839b7729597b87ba67845ec8ffcb78bad02507',
+    '1b93cd1c3a6468b00a5845402f0a91ceef738654',
+    'c0009cff32cab4fc39b36964bc8a952a19b811ae',
+    'edcc59a84890c0708bc5617c6996503c6fbab0f9',
+    '825b6543fcdff6fdd00845cb2ea04d5cc098287b',
+    'shared_titus_scheduled_offering_delivery_clone_only_v1',
+    'Production schema validation request: Shared Titus scheduled Offering delivery',
+    'RUN_SIGNED_SCHEDULE_PROBE=1',
+    'titus-scheduled-offering[.][A-Za-z0-9]{6}',
+)
+for fragment in schedule_pins:
+    if fragment not in workflow and fragment not in harness:
+        errors.append('Exact scheduled Offering carrier pin missing: ' + fragment)
+for fragment in (
+    'schedule_contract.test.mjs',
+    'fixtureOnly',
+    'weekdayNumbers',
+    'mediaDeliveryState',
+    'recordingCarrier',
+    'liveDeliveryCarrier',
+    'verifyReturnedScheduleAssociation',
+):
+    if fragment not in workflow:
+        errors.append('Scheduled Offering fixture/test pin missing: ' + fragment)
+
 if errors:
     print('Production schema validation contract FAILED:')
     for error in errors:
