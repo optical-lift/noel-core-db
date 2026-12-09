@@ -15,7 +15,8 @@ DECLARE
   v_load jsonb;
   v_excluded_count bigint;
 BEGIN
-  IF auth.uid() IS NULL OR p_service_date IS NULL THEN
+  IF auth.uid() IS NULL OR p_service_date IS NULL OR NOT isfinite(p_service_date)
+     OR (atlas.reality_access_self_api_v1()->>'state') IS DISTINCT FROM 'ready' THEN
     RAISE EXCEPTION 'Signed Person and exact service date required' USING ERRCODE='42501';
   END IF;
   v_person:=atlas.current_person_id_v1();
@@ -26,7 +27,10 @@ BEGIN
     RAISE EXCEPTION 'Active native Personal Atlas required' USING ERRCODE='42501';
   END IF;
   v_principal:=atlas.personal_atlas_compatibility_principal_id_v1(v_person);
-  IF v_principal IS NULL THEN
+  IF v_principal IS NULL OR NOT EXISTS (
+    SELECT 1 FROM atlas.principals p WHERE p.id=v_principal
+      AND p.person_id=v_person AND p.user_id=auth.uid() AND p.status='active'
+  ) THEN
     v_capacity:=jsonb_build_object('state','anchor_required','capacityKnown',false,
       'reason','Unique active compatibility Principal unavailable');
   ELSE
@@ -45,6 +49,12 @@ BEGIN
       mip.person_id AS membership_record_person,
       hm.person_id AS household_person,
       m.user_id AS membership_user,hm.user_id AS household_user,
+      a.assignee_membership_id AS membership_id,
+      (m.id IS NULL OR atlas.organization_membership_eligible_on_date_v1(m.id,p.organization_id,p_service_date)) IS TRUE AS membership_eligible,
+      (hm.id IS NULL OR hm.active) IS TRUE AS household_member_active,
+      (p.household_id IS NULL OR h.status='active') IS TRUE AS household_active,
+      (ip.id IS NULL OR ip.status='active') IS TRUE AS record_active,
+      (mip.id IS NULL OR mip.status='active') IS TRUE AS membership_record_active,
       (a.id IS NOT NULL AND w.id IS NOT NULL
        AND a.work_item_id=p.work_item_id
        AND a.organization_id IS NOT DISTINCT FROM p.organization_id
@@ -67,6 +77,7 @@ BEGIN
       ON ip.id=a.assignee_institutional_person_record_id AND ip.organization_id=a.organization_id
     LEFT JOIN atlas.institutional_person_records mip
       ON mip.id=m.institutional_person_record_id AND mip.organization_id=m.organization_id
+    LEFT JOIN atlas.households h ON h.id=p.household_id
     LEFT JOIN atlas.household_members hm
       ON hm.id=a.assignee_household_member_id AND hm.household_id=a.household_id
     LEFT JOIN LATERAL (
@@ -98,8 +109,9 @@ BEGIN
       OR membership_user=auth.uid() OR household_user=auth.uid()
   ), classified AS (
     SELECT *,
-      (resolved_identity AND work_state='open' AND allocation_state='active'
-       AND allocation_role='responsible') IS TRUE AS valid_responsibility,
+      (resolved_identity AND membership_eligible AND household_member_active
+       AND household_active AND record_active AND membership_record_active
+       AND work_state='open' AND allocation_state='active' AND allocation_role='responsible') IS TRUE AS valid_responsibility,
       (contract_count=1 AND expected_minutes IS NOT NULL
        AND expected_minutes>=0
        AND (minimum_minutes IS NULL OR expected_minutes>=minimum_minutes)
@@ -143,6 +155,8 @@ BEGIN
       'expectedMinutesAreNotReservations',true,
       'knownSumIsNotCompleteLoadWhenDurationOrIdentityUnknown',true,
       'unmappedAndExternalCommitmentsNotProvenCovered',true,
+      'currentLedgerPlacementAuthorityNotProvenByThisReader',true,
+      'participantAndUnscheduledResponsibilityNotCountedAsPlans',true,
       'fixedContractOverlapNotReconciled',true,
       'noCapacityDeductionOrFitDecision',true,
       'noWorkPlanOrCommitmentWrite',true
