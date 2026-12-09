@@ -34,9 +34,9 @@ names = [
     "matrix/receipt_discovery.sql",
     "matrix/offering_binding.sql",
     "matrix/offering_lifecycle.sql",
-    "matrix/classroom_discovery.sql",
-    "matrix/classroom_issuance.sql",
     "matrix/participation.sql",
+    "matrix/classroom_issuance.sql",
+    "matrix/classroom_discovery.sql",
     "schedule/candidate.sql",
 ]
 with tempfile.TemporaryDirectory(prefix="titus-schedule-assembly-source-") as tmp:
