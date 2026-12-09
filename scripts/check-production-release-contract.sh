@@ -91,3 +91,4 @@ PY
 # Exact Tending PRE1 release guard must fail closed on source, custody and
 # transaction-seam drift. Existing protected release contract checks remain.
 python3 tests/test_atlas_pre1_production_row_integrity_source.py
+python3 tests/test_production_db_release_request.py

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""No database/credentials: test exact owner-only Titus issue dispatch parser.
+"""No database/credentials: test exact owner-only release issue dispatch parsing.
 
 Do not create a production release issue in this test. Actual protected
 workflow approval, custody checks and encrypted production URL remain separate.
@@ -13,18 +13,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 REQUEST = ROOT / ".github/workflows/production-db-release-request.yml"
+PARSER = ROOT / "scripts/production-db-release-request.py"
 RELEASE = ROOT / ".github/workflows/production-db-release.yml"
 VERSION = "20261104222535"
 PROJECT = "zirqkouammpwxlqfbsvf"
-
-
-def extract():
-    src = REQUEST.read_text()
-    match = re.search(r"python3 - <<'PY'\n(.*?)\n\s+PY\n", src, re.S)
-    assert match, "owner request inline Python parser missing"
-    lines = match.group(1).splitlines()
-    indent = min(len(line) - len(line.lstrip(" ")) for line in lines if line.strip())
-    return "\n".join(line[indent:] for line in lines)
 
 
 def invoke(title, fields, valid):
@@ -32,12 +24,13 @@ def invoke(title, fields, valid):
         output = Path(td) / "response"
         env = dict(os.environ, ISSUE_TITLE=title, ISSUE_BODY=fields,
                    GITHUB_OUTPUT=str(output))
-        p = subprocess.run([sys.executable, "-c", extract()],
+        p = subprocess.run([sys.executable, str(PARSER)],
                            capture_output=True, text=True, env=env)
         if valid:
             assert p.returncode == 0, p.stderr
             value = output.read_text()
-            assert f"release_lane=titus\n" in value
+            expected_lane = re.search(r"^release_lane: (\S+)$", fields, re.M).group(1)
+            assert f"release_lane={expected_lane}\n" in value
             assert f"migration_version={VERSION}\n" in value
             assert f"production_target={PROJECT}\n" in value
         else:
@@ -50,7 +43,8 @@ def main():
     release = RELEASE.read_text()
     assert "github.event.issue.author_association == 'OWNER'" in src
     assert "github.event.issue.state == 'open'" in src
-    assert "source_branch != 'main'" in src
+    assert "python3 scripts/production-db-release-request.py" in src
+    assert "source_branch != \"main\"" in PARSER.read_text()
     assert "gh workflow run production-db-release.yml" in src
     for field in ("--ref main", "-f release_lane=", "-f migration_version=", "-f confirm_project_ref="):
         assert field in src
@@ -60,8 +54,9 @@ def main():
     assert "bash scripts/check-titus-formation-custody.sh" in release
     assert "scripts/release-production-migration.sh" in release
     assert "cancel-in-progress: false" in release
-    assert "if lane not in {'atlas', 'wnph', 'titus', 'shared'}:" in src
-    assert "noel" not in src.split("if lane not in", 1)[1].split(":", 1)[0]
+    parser = PARSER.read_text()
+    for lane in ("atlas", "noel", "wnph", "titus", "shared"):
+        assert f"\"{lane}\"" in parser
 
     fields = "\n".join([
         f"migration_version: {VERSION}",
@@ -70,6 +65,8 @@ def main():
         "source_branch: main",
     ])
     invoke(f"Production release request: Titus {VERSION}", fields, True)
+    noel_fields = fields.replace("release_lane: titus", "release_lane: noel")
+    invoke(f"Production release request: Noel {VERSION}", noel_fields, True)
     invoke(f"Production release request: Atlas {VERSION}", fields, False)
     invoke(f"Production release request: Titus {VERSION}", fields.replace(
         "release_lane: titus", "release_lane: atlas"), False)
@@ -80,7 +77,7 @@ def main():
     invoke(f"Production release request: Titus {VERSION}", fields.replace(
         "migration_version: " + VERSION, "migration_version: 123"), False)
     invoke(f"Production release request: Titus {VERSION}", fields + "\nrelease_lane: atlas", False)
-    print("PASS: exact owner-only Titus release issue parser, wrong lane/name/"
+    print("PASS: exact owner-only release issue parser, Noel/Titus lanes, wrong lane/name/"
           "target/branch/version and conflicting duplicates rejected; protected "
           "workflow selection unchanged. No release issue was created.")
 
