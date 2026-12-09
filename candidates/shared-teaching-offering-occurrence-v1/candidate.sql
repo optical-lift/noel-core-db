@@ -6,6 +6,7 @@ BEGIN;
 
 CREATE TABLE atlas.teaching_offering_class_occurrence_bindings (
   binding_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  atlas_ledger_id uuid NOT NULL,
   ledger_id uuid NOT NULL,
   offering_id uuid NOT NULL,
   course_id uuid NOT NULL,
@@ -20,8 +21,10 @@ CREATE TABLE atlas.teaching_offering_class_occurrence_bindings (
   delivery_kind text NOT NULL CHECK (delivery_kind IN ('recorded_lecture','live_qa')),
   request_id uuid NOT NULL,
   established_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-  FOREIGN KEY (ledger_id, offering_id)
+  FOREIGN KEY (atlas_ledger_id, offering_id)
     REFERENCES atlas.teaching_course_offerings(ledger_id, id) ON DELETE RESTRICT,
+  FOREIGN KEY (ledger_id, occurrence_id)
+    REFERENCES ledger.occurrence_calendar_bindings(ledger_id, occurrence_id) ON DELETE RESTRICT,
   FOREIGN KEY (course_id, course_version_id)
     REFERENCES atlas.teaching_course_versions(course_id, id) ON DELETE RESTRICT,
   UNIQUE (ledger_id, request_id),
@@ -52,6 +55,7 @@ DECLARE
  o atlas.teaching_course_offerings%ROWTYPE;
  revision jsonb;
  relation_id uuid;
+ delivery_scope record;
  prior atlas.teaching_offering_class_occurrence_bindings%ROWTYPE;
 BEGIN
  IF p_request_id IS NULL OR p_session_number NOT BETWEEN 1 AND 100
@@ -61,9 +65,14 @@ BEGIN
   RAISE EXCEPTION 'Exact scheduled Class request required' USING ERRCODE='22023';
  END IF;
 
- relation_id:=atlas.require_ledger_schedule_responsibility_v1(p_ledger_id,'calendar.write');
  SELECT * INTO STRICT o FROM atlas.teaching_course_offerings
-  WHERE id=p_offering_id AND ledger_id=p_ledger_id FOR SHARE;
+  WHERE id=p_offering_id FOR SHARE;
+ SELECT * INTO STRICT delivery_scope
+  FROM atlas.resolve_titus_delivery_ledger_v1(o.ledger_id);
+ IF delivery_scope.canonical_ledger_id IS DISTINCT FROM p_ledger_id THEN
+  RAISE EXCEPTION 'Exact canonical Ledger mapping required' USING ERRCODE='42501';
+ END IF;
+ relation_id:=atlas.require_ledger_schedule_responsibility_v1(p_ledger_id,'calendar.write');
  IF o.state NOT IN ('draft','open') OR o.institution_delivery_right_id IS NULL THEN
   RAISE EXCEPTION 'Current institutional Offering required' USING ERRCODE='42501';
  END IF;
@@ -90,10 +99,10 @@ BEGIN
  END IF;
 
  INSERT INTO atlas.teaching_offering_class_occurrence_bindings(
-  ledger_id,offering_id,course_id,course_version_id,snapshot_id,
+  atlas_ledger_id,ledger_id,offering_id,course_id,course_version_id,snapshot_id,
   unit_id,unit_revision_id,occurrence_id,session_number,delivery_kind,request_id
  ) VALUES (
-  p_ledger_id,o.id,o.course_id,o.course_version_id,p_snapshot_id,
+  o.ledger_id,p_ledger_id,o.id,o.course_id,o.course_version_id,p_snapshot_id,
   p_unit_id,p_unit_revision_id,p_occurrence_id,p_session_number,p_delivery_kind,p_request_id
  ) ON CONFLICT DO NOTHING;
 
@@ -102,18 +111,19 @@ BEGIN
     OR (offering_id=p_offering_id AND session_number=p_session_number)
     OR (offering_id=p_offering_id AND occurrence_id=p_occurrence_id)
  ORDER BY established_at LIMIT 1;
- IF (prior.ledger_id,prior.offering_id,prior.course_id,prior.course_version_id,
+ IF (prior.atlas_ledger_id,prior.ledger_id,prior.offering_id,prior.course_id,prior.course_version_id,
      prior.snapshot_id,prior.unit_id,prior.unit_revision_id,prior.occurrence_id,
      prior.session_number,prior.delivery_kind,prior.request_id)
  IS DISTINCT FROM
-    (p_ledger_id,o.id,o.course_id,o.course_version_id,p_snapshot_id,p_unit_id,
+    (o.ledger_id,p_ledger_id,o.id,o.course_id,o.course_version_id,p_snapshot_id,p_unit_id,
      p_unit_revision_id,p_occurrence_id,p_session_number,p_delivery_kind,p_request_id) THEN
   RAISE EXCEPTION 'Scheduled Class replay conflicts with an existing binding' USING ERRCODE='23505';
  END IF;
 
  RETURN jsonb_build_object(
   'contractVersion','shared_teaching_offering_class_occurrence_v1',
-  'state','ready','offeringId',o.id,'sessionNumber',prior.session_number,
+  'state','ready','offeringId',o.id,'offeringLedgerId',prior.atlas_ledger_id,
+  'ledgerId',prior.ledger_id,'sessionNumber',prior.session_number,
   'deliveryKind',prior.delivery_kind,'unitId',prior.unit_id,
   'unitRevisionId',prior.unit_revision_id,'snapshotId',prior.snapshot_id,
   'occurrenceId',prior.occurrence_id,'bindingId',prior.binding_id,
@@ -142,7 +152,8 @@ BEGIN
 
  SELECT coalesce(jsonb_agg(jsonb_build_object(
   'sessionNumber',b.session_number,'deliveryKind',b.delivery_kind,
-  'offeringId',b.offering_id,'unitId',b.unit_id,
+  'offeringId',b.offering_id,'offeringLedgerId',b.atlas_ledger_id,
+  'ledgerId',b.ledger_id,'unitId',b.unit_id,
   'unitRevisionId',b.unit_revision_id,'snapshotId',b.snapshot_id,
   'occurrenceId',o.id,'startsAt',o.start_at,'endsAt',o.end_at,
   'invitationId',i.invitation_id,'readOperation','shared_teaching_private_study_sealed_unit_read_self_api_v1'
