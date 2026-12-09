@@ -1,0 +1,166 @@
+// Disposable-loopback signed schedule acceptance. Requires independently signed actors,
+// a prepared sealed 12-Class edition, an open Offering, current teacher/learner consent,
+// and a scoped institutional_schedule_operations responsibility for the scheduler.
+// The caller supplies only the local fixture-state mutator used for the inactive-binding
+// negative; production or hosted database URLs are rejected by the outer runner.
+import assert from "node:assert/strict";
+import {randomUUID} from "node:crypto";
+
+const recurrence="upsert_ledger_recurrence_series_self_api_v1";
+const materialize="materialize_ledger_recurrence_range_self_api_v1";
+const calendarBind="bind_occurrence_to_ledger_calendar_self_api_v1";
+const classBind="shared_teaching_offering_class_occurrence_bind_self_api_v1";
+const discover="shared_teaching_scheduled_class_discovery_self_api_v1";
+const readClass="shared_teaching_private_study_sealed_unit_read_self_api_v1";
+const assertOk=(r,label)=>assert.equal(r.status,200,label);
+const assertDenied=(r,label)=>assert([400,403,409].includes(r.status),label+" must fail closed");
+const scheduleArgs=(fixture,seriesStableKey)=>({
+ p_ledger_id:fixture.ledgerId,p_stable_key:seriesStableKey,
+ p_title:"Fictional scheduled teaching fixture",p_occurrence_type:"teaching_session",
+ p_frequency:"weekly",p_interval_count:1,p_timezone_name:"America/Chicago",
+ p_effective_start_date:"2027-01-11",p_effective_end_date:"2027-02-14",
+ p_weekdays:[1,3,5],p_month_ordinals:[],p_all_day:false,
+ p_local_start_time:"18:00:00",p_local_end_time:"19:30:00",
+ p_series_state:"active",p_external_uid:null,p_rrule_text:null,
+ p_template_payload:{fixtureOnly:true,delivery:"teaching"},
+ p_metadata:{fixtureOnly:true,weekdaysAndClockTimeAreNotProgrammeSelections:true}
+});
+const idsForSessions=(sessions,units)=>{
+ assert.equal(units.length,12,"exactly 12 independently sealed lecture Classes required");
+ const qaIndex={6:2,12:7,15:11};let lectureIndex=0;
+ return sessions.map(session=>{
+  const index=session.deliveryKind==="live_qa"?qaIndex[session.sessionNumber]:lectureIndex++;
+  assert(Number.isInteger(index),"fixture Class mapping exists");
+  return {...session,...units[index]};
+ });
+});
+
+export async function verifySignedSchedule({
+ request,publicRpc,fixture,offering,teacherOffer,learnerOffer,otherOffering,
+ otherTeacherOffer,otherLearnerOffer,sessions,readClassText,setCalendarBindingState
+}){
+ const actors=fixture;
+ assert(actors.administrator?.accessToken&&actors.teacher?.accessToken&&actors.learner?.accessToken,
+  "genuine distinct signed actors required");
+ assert.equal(typeof setCalendarBindingState,"function","loopback disposable fixture mutator required");
+ assert.equal(typeof readClassText,"function","sealed source text witness required");
+ const seriesStableKey="fixture:"+randomUUID();
+ const recurrenceArgs=scheduleArgs(fixture,seriesStableKey);
+ const unauthorized=await request(actors.teacher,recurrence,recurrenceArgs,"atlas");
+ assertDenied(unauthorized,"non-administrator cannot create the schedule");
+ const created=await request(actors.administrator,recurrence,recurrenceArgs,"atlas");
+ assertOk(created,"signed administrator recurrence creation");
+ assert(created.data.seriesId,"exact recurrence series receipt");
+ const materialized=await request(actors.administrator,materialize,{
+  p_ledger_id:fixture.ledgerId,p_recurrence_series_id:created.data.seriesId,
+  p_start_date:"2027-01-11",p_end_date:"2027-02-14"
+ },"atlas");
+ assertOk(materialized,"signed occurrence materialization");
+ const occurrences=materialized.data.materialized;
+ assert.equal(occurrences.length,15,"five-week fixture materializes 15 occurrences");
+ const mapped=idsForSessions(sessions,fixture.original.scheduleUnits);
+ const scheduled=mapped.map((session,index)=>({...session,occurrenceId:occurrences[index].occurrenceId}));
+ assert.equal(new Set(scheduled.map(x=>x.occurrenceId)).size,15);
+ // Recurrence materialization binds the Ledger calendar; the explicit signed bind
+ // records the required schedule role/metadata through the canonical operation.
+ for(const occurrence of occurrences){
+  const bound=await request(actors.administrator,calendarBind,{
+   p_ledger_id:fixture.ledgerId,p_occurrence_id:occurrence.occurrenceId,
+   p_role_keys:["teaching"],p_metadata:{fixtureOnly:true},p_provenance:{source:"signed_schedule_probe"}
+  },"atlas");
+  assertOk(bound,"signed Ledger calendar binding");
+ }
+ let replayReceipt;
+ for(const session of scheduled){
+  const args={p_ledger_id:fixture.ledgerId,p_offering_id:offering,
+   p_session_number:session.sessionNumber,p_delivery_kind:session.deliveryKind,
+   p_unit_id:session.unitId,p_unit_revision_id:session.revisionId,
+   p_snapshot_id:fixture.original.snapshotId,p_occurrence_id:session.occurrenceId,
+   p_request_id:randomUUID()};
+  const result=await publicRpc(actors.administrator,classBind,args);
+  assertOk(result,"exact Offering/Class occurrence association");
+  if(session.sessionNumber===1){
+   replayReceipt=result.data;
+   assert.deepEqual((await publicRpc(actors.administrator,classBind,args)).data,replayReceipt,
+    "identical Class binding replay is idempotent");
+   const conflict=await publicRpc(actors.administrator,classBind,{...args,p_request_id:args.p_request_id,
+    p_session_number:99,p_occurrence_id:occurrences[1].occurrenceId});
+   assertDenied(conflict,"conflicting replay must be denied");
+   const wrongRevision=await publicRpc(actors.administrator,classBind,{...args,p_request_id:randomUUID(),
+    p_unit_revision_id:randomUUID()});
+   assertDenied(wrongRevision,"incorrect sealed revision must be denied");
+  }
+ }
+ const crossOffer=await publicRpc(actors.learner,discover,{
+  p_offering_id:otherOffering,p_teacher_offer_id:teacherOffer,p_learner_offer_id:learnerOffer
+ });
+ assertDenied(crossOffer,"cross-Offering schedule discovery must be denied");
+ const crossLedger=await publicRpc(actors.administrator,classBind,{
+  p_ledger_id:fixture.canonicalLedgerId,p_offering_id:offering,p_session_number:98,
+  p_delivery_kind:"recorded_lecture",p_unit_id:scheduled[0].unitId,
+  p_unit_revision_id:scheduled[0].revisionId,p_snapshot_id:fixture.original.snapshotId,
+  p_occurrence_id:occurrences[0].occurrenceId,p_request_id:randomUUID()
+ });
+ assertDenied(crossLedger,"cross-Ledger Class binding must be denied");
+ const discovered=await publicRpc(actors.learner,discover,{
+  p_offering_id:offering,p_teacher_offer_id:teacherOffer,p_learner_offer_id:learnerOffer
+ });
+ assertOk(discovered,"authorized learner schedule discovery");
+ assert.equal(discovered.data.sessions.length,15);
+ assert.equal(discovered.data.mediaDeliveryState,"unavailable");
+ assert.equal(discovered.data.recordingCarrier,null);
+ assert.equal(discovered.data.liveDeliveryCarrier,null);
+ for(const session of scheduled){
+  const sealed=await publicRpc(actors.learner,readClass,{
+   p_invitation_id:discovered.data.sessions.find(x=>x.sessionNumber===session.sessionNumber).invitationId,
+   p_unit_id:session.unitId
+  });
+  assertOk(sealed,"exact sealed Class retrieval");
+  assert.equal(sealed.data.unit.text,await readClassText(session.unitId),
+   "learner receives the exact original sealed Class text");
+ }
+ // The occurrence/Class relationship supports a Class reused at later Q&A sessions.
+ for(const n of [6,12,15]){
+  assert.equal(scheduled[n-1].unitId,scheduled.find(x=>x.sessionNumber===({6:3,12:8,15:14}[n])).unitId);
+ }
+ const inactive=occurrences[0].occurrenceId;
+ await setCalendarBindingState(fixture.ledgerId,inactive,"inactive");
+ const inactiveBind=await publicRpc(actors.administrator,classBind,{
+  p_ledger_id:fixture.ledgerId,p_offering_id:offering,p_session_number:97,
+  p_delivery_kind:"recorded_lecture",p_unit_id:scheduled[0].unitId,
+  p_unit_revision_id:scheduled[0].revisionId,p_snapshot_id:fixture.original.snapshotId,
+  p_occurrence_id:inactive,p_request_id:randomUUID()
+ });
+ assertDenied(inactiveBind,"inactive calendar binding cannot be associated with a Class");
+ const afterInactive=await publicRpc(actors.learner,discover,{
+  p_offering_id:offering,p_teacher_offer_id:teacherOffer,p_learner_offer_id:learnerOffer
+ });
+ assertOk(afterInactive,"schedule read after inactive binding");
+ assert.equal(afterInactive.data.sessions.length,14,"inactive occurrence is removed from disclosure");
+ return {seriesId:created.data.seriesId,occurrenceIds:occurrences.map(x=>x.occurrenceId),
+  sessionCount:scheduled.length,mediaDelivery:"unavailable"};
+}
+
+export async function verifyWithdrawnSchedule({publicRpc,fixture,offering,teacherOffer,learnerOffer}){
+ const result=await publicRpc(fixture.learner,discover,{
+  p_offering_id:offering,p_teacher_offer_id:teacherOffer,p_learner_offer_id:learnerOffer
+ });
+ assertDenied(result,"withdrawn learner schedule disclosure must be denied");
+ return {withdrawnLearnerDenied:true};
+}
+
+export async function verifyRevokedDeliveryRightSchedule({
+ request,publicRpc,fixture,deliveryRightId,offering,teacherOffer,learnerOffer,bindArgs
+}){
+ const revoked=await publicRpc(fixture.author,"shared_teaching_institution_delivery_right_decide_self_api_v1",{
+  p_agreement_id:deliveryRightId,p_decision:"revoke"
+ });
+ assertOk(revoked,"signed delivery-right revocation");
+ const bind=await publicRpc(fixture.administrator,classBind,bindArgs);
+ assertDenied(bind,"revoked institutional delivery right blocks Class association");
+ const discovery=await publicRpc(fixture.learner,discover,{
+  p_offering_id:offering,p_teacher_offer_id:teacherOffer,p_learner_offer_id:learnerOffer
+ });
+ assertDenied(discovery,"revoked institutional delivery right blocks learner disclosure");
+ return {revokedDeliveryRightDenied:true};
+}
