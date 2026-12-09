@@ -57,8 +57,8 @@ jobs:
               if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
                   raise SystemExit('Exact owner-held Titus institutional classroom matrix authorization required')
               with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
-                  handle.write('migration_version=held-titus-institutional-classroom-matrix\\nrelease_lane=shared\\n')
-                  handle.write('candidate_sha='+expected['candidate_sha']+'\\n')
+                  handle.write('migration_version=held-titus-institutional-classroom-matrix\nrelease_lane=shared\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
               raise SystemExit(0)
 
           if title == 'Production schema validation request: Shared held Titus institutional foundation':
@@ -743,7 +743,7 @@ jobs:
             test "$(git hash-object "$matrix/signed_rights_probe.mjs")" = 8aa046c83718bb9aea6d1bfadb9d27a5c8b4cc38
             test "$(git hash-object candidate/scripts/validate-atlas-c1-signed-http.py)" = 1b82e698705e473280f1fc55b0e762bce243effb
             overlay="$RUNNER_TEMP/titus-institutional-classroom-matrix-overlay"
-            python3 scripts/prepare-titus-classroom-matrix-overlay.py \\
+            python3 scripts/prepare-titus-classroom-matrix-overlay.py \
               --candidate-dir "$matrix" --candidate-root candidate --output-root "$overlay"
             scratch="$(mktemp -d "$RUNNER_TEMP/titus-classroom-matrix.XXXXXX")"
             (cd "$scratch"; supabase init --force; supabase migration new shared_titus_institutional_classroom_matrix_clone_only_v1)
@@ -753,17 +753,17 @@ jobs:
             version="$(basename "$candidate_migration" | cut -d_ -f1)"
             [[ "$version" =~ ^[0-9]{14}$ ]]
             {
-              printf '%s\\n' "SET app.shared_course_clone = 'approved';"
-              printf '\\n'; cat "$u1/titus_account_context_candidate.sql"
-              printf '\\n'; cat "$u1/titus_institution_account_admission_issuer_candidate.sql"
-              printf '\\n'; cat "$matrix/ledger_correspondence.sql"
-              printf '\\n'; cat "$matrix/candidate.sql"
-              printf '\\n'; cat "$matrix/receipt_discovery.sql"
-              printf '\\n'; cat "$matrix/offering_binding.sql"
-              printf '\\n'; cat "$matrix/offering_lifecycle.sql"
-              printf '\\n'; cat "$matrix/classroom_discovery.sql"
-              printf '\\n'; cat "$matrix/classroom_issuance.sql"
-              printf '\\n'; cat "$matrix/participation.sql"
+              printf '%s\n' "SET app.shared_course_clone = 'approved';"
+              printf '\n'; cat "$u1/titus_account_context_candidate.sql"
+              printf '\n'; cat "$u1/titus_institution_account_admission_issuer_candidate.sql"
+              printf '\n'; cat "$matrix/ledger_correspondence.sql"
+              printf '\n'; cat "$matrix/candidate.sql"
+              printf '\n'; cat "$matrix/receipt_discovery.sql"
+              printf '\n'; cat "$matrix/offering_binding.sql"
+              printf '\n'; cat "$matrix/offering_lifecycle.sql"
+              printf '\n'; cat "$matrix/classroom_discovery.sql"
+              printf '\n'; cat "$matrix/classroom_issuance.sql"
+              printf '\n'; cat "$matrix/participation.sql"
             } > "$candidate_migration"
             test "$(git hash-object "$candidate_migration")" = 83fb741a4f15f9f95d4e573738e91ce04975a831
             bash scripts/check-migration-release-lane.sh "$version" shared "$candidate_migration"
