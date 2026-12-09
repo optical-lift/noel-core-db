@@ -31,6 +31,7 @@ artifacts_dir=""
 pre1_rest_proof=false
 t5_rollback_shape=false
 t5_signed_study=false
+titus_institutional_classroom_matrix_root=""
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -45,6 +46,7 @@ while [ "$#" -gt 0 ]; do
     --pre1-rest-proof) pre1_rest_proof=true; shift ;;
     --t5-rollback-shape) t5_rollback_shape=true; shift ;;
     --t5-signed-study) t5_signed_study=true; shift ;;
+    --titus-institutional-classroom-matrix-root) titus_institutional_classroom_matrix_root="${2:-}"; shift 2 ;;
     *) usage ;;
   esac
 done
@@ -202,6 +204,7 @@ signed_private_course_working_loop_probe=false
 signed_sk101_course_management_probe=false
 signed_sk101_admission_probe=false
 signed_titus_institution_foundation=false
+signed_titus_institutional_classroom_matrix=false
 signed_sk101_draft_fence_probe=false
 signed_sk101_standing_management_probe=false
 worker_day_queue_projection_proof=false
@@ -638,6 +641,42 @@ if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_titus_institutio
     exit 2
   fi
   signed_titus_institution_foundation=true
+fi
+
+if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_titus_institutional_classroom_matrix_clone_only_v1[.]sql$ ]]; then
+  matrix_source="$repo_root/candidate/candidates/shared-titus-institution-delivery-rights-v1"
+  if [ "$lane" != shared ] ||
+     [ "$(git hash-object "$candidate_migration")" != b850cb271d8f71860a1f5e002a342d07050467eb ] ||
+     [ "${candidate_validation:-}" != "$matrix_source/postconditions.sql" ] ||
+     [ -n "${candidate_fixture:-}" ] ||
+     [ "$(git -C "$repo_root/candidate" rev-parse HEAD)" != 4e0585e1db414365db3f4fd957548cb64acf2d9b ] ||
+     [ "$(git hash-object "$matrix_source/validate-titus-institution-signed-local.py")" != fb101b49d921251a875661de8c585ad8adf47a0b ] ||
+     [ "$(git hash-object "$matrix_source/run_institution_scenario.mjs")" != 262b0cf721c7a8ef4f4fac36d9f0e4392c200ad5 ] ||
+     [ "$(git hash-object "$matrix_source/signed_participation_probe.mjs")" != 4eba52e0ce7ac4f6396247d60992013331bad9a7 ] ||
+     [ "$(git hash-object "$matrix_source/signed_institution_setup.mjs")" != 3c9d2af1aee30a0d428cae5eeb78bc6d389c14ed ] ||
+     [ "$(git hash-object "$matrix_source/signed_rights_probe.mjs")" != 8aa046c83718bb9aea6d1bfadb9d27a5c8b4cc38 ] ||
+     [ "$(git hash-object "$matrix_source/ledger_correspondence.sql")" != 1539c9c88ab02adce39dcf702a7bdda8ab043a7c ] ||
+     [ "$(git hash-object "$matrix_source/candidate.sql")" != ae82efb2b34b382fcfb1f42d995cdd404c495ad1 ] ||
+     [ "$(git hash-object "$matrix_source/receipt_discovery.sql")" != 048ea570782ad8d36b3d8f380eb2534101c9f335 ] ||
+     [ "$(git hash-object "$matrix_source/offering_binding.sql")" != 102268602de91b1ce21596702fde0a61d079d770 ] ||
+     [ "$(git hash-object "$matrix_source/offering_lifecycle.sql")" != edee197604a0ebd77a8b1960a7f1888c1fb35b90 ] ||
+     [ "$(git hash-object "$matrix_source/classroom_discovery.sql")" != 16c31a5674c5c54ebed87bf217e7858d8dd66c88 ] ||
+     [ "$(git hash-object "$matrix_source/classroom_issuance.sql")" != 4a9648b0983b929e5123a7b3e56b6c5276f26c25 ] ||
+     [ "$(git hash-object "$matrix_source/participation.sql")" != 670fdec6730f469580f7abef2fdbc9ecd4af1da6 ] ||
+     [ "$(git hash-object "$matrix_source/postconditions.sql")" != b5bf3a3c1c7bc19343e938e511228574a54ba6d5 ] ||
+     [ "$(git hash-object "$matrix_source/validate-titus-institution-signed-local.py")" != fb101b49d921251a875661de8c585ad8adf47a0b ] ||
+     [ "$(git hash-object "$matrix_source/run_institution_scenario.mjs")" != 262b0cf721c7a8ef4f4fac36d9f0e4392c200ad5 ] ||
+     [ "$(git hash-object "$matrix_source/signed_participation_probe.mjs")" != 4eba52e0ce7ac4f6396247d60992013331bad9a7 ] ||
+     [ "$(git hash-object "$matrix_source/signed_institution_setup.mjs")" != 3c9d2af1aee30a0d428cae5eeb78bc6d389c14ed ] ||
+     [ "$(git hash-object "$matrix_source/signed_rights_probe.mjs")" != 8aa046c83718bb9aea6d1bfadb9d27a5c8b4cc38 ] ||
+     [ -z "$titus_institutional_classroom_matrix_root" ] ||
+     [ "$(git hash-object "$titus_institutional_classroom_matrix_root/candidates/shared-titus-institution-delivery-rights-v1/run_institution_scenario.mjs")" != df46c72817f5e741efd5b724c044049a83f51d72 ] ||
+     [ "$(git hash-object "$titus_institutional_classroom_matrix_root/candidates/shared-titus-institution-delivery-rights-v1/validate-titus-institution-signed-local.py")" != fb101b49d921251a875661de8c585ad8adf47a0b ] ||
+     [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ]; then
+    echo 'Refuse unpinned or privileged institutional classroom matrix proof.' >&2
+    exit 2
+  fi
+  signed_titus_institutional_classroom_matrix=true
 fi
 
 # Released baseline: use the production schema snapshot and no candidate DDL.
@@ -2386,6 +2425,17 @@ if [ "$signed_titus_institution_foundation" = true ]; then
     --candidate-dir "$foundation" --output "$artifacts_dir/titus-institution-foundation-receipt.txt" \
     >"$artifacts_dir/titus-institution-foundation-local.log" 2>&1
   test "$(cat "$artifacts_dir/titus-institution-foundation-receipt.txt")" = 'PASS signed institutional edition rights and Offering lifecycle'
+fi
+
+if [ "$signed_titus_institutional_classroom_matrix" = true ]; then
+  phase="signed Titus institutional classroom matrix on disposable clone"
+  [[ "$database_url" =~ ^postgresql://postgres:postgres@127[.]0[.]0[.]1:[0-9]+/postgres$ ]]
+  matrix_candidate_dir="$titus_institutional_classroom_matrix_root/candidates/shared-titus-institution-delivery-rights-v1"
+  node --check "$matrix_candidate_dir/run_institution_scenario.mjs"
+  python3 "$matrix_candidate_dir/validate-titus-institution-signed-local.py" --db-url "$database_url" \
+    --candidate-dir "$matrix_candidate_dir" --output "$artifacts_dir/titus-institutional-classroom-matrix-receipt.txt" \
+    >"$artifacts_dir/titus-institutional-classroom-matrix-local.log" 2>&1
+  test "$(cat "$artifacts_dir/titus-institutional-classroom-matrix-receipt.txt")" = 'PASS signed institutional rights, personal compatibility, two-Offering isolation, issuance, private writing, submission discovery, feedback, withdrawal and competing issue/withdrawal'
 fi
 
 if [ "$signed_sk101_standing_management_probe" = true ]; then

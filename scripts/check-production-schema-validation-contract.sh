@@ -1104,6 +1104,104 @@ if not (
 ):
     errors.append('Legacy Task trigger deletion must use original protected C1, signed and all-Atlas-row no-loss machinery')
 
+# Exact held Titus classroom matrix amendment and temp-only valid-cursor overlay.
+overlay = Path('scripts/prepare-titus-classroom-matrix-overlay.py').read_text()
+matrix_pins = (
+    '4e0585e1db414365db3f4fd957548cb64acf2d9b',
+    'ab14549bd82b87e909357095ca79010194cea3d2',
+    '262b0cf721c7a8ef4f4fac36d9f0e4392c200ad5',
+    '4eba52e0ce7ac4f6396247d60992013331bad9a7',
+    'fb101b49d921251a875661de8c585ad8adf47a0b',
+    'shared_titus_institutional_classroom_matrix_clone_only_v1',
+    'Production schema validation request: Shared Titus institutional classroom matrix',
+)
+for fragment in matrix_pins:
+    if fragment not in workflow and fragment not in overlay:
+        errors.append('Exact Titus classroom matrix carrier pin missing: ' + fragment)
+for fragment in (
+    'FIXTURE_PROVENANCE',
+    'git", "-C", str(root), "cat-file", "blob"',
+    'previous.replace(prior_stage, current_stage, 1).replace(prior_receipt, current_receipt, 1) != validator',
+    'DERIVED_RUNNER = "df46c72817f5e741efd5b724c044049a83f51d72"',
+    'crossCursor.status,403',
+    'crossCursor.data?.code,"42501"',
+    'second.submissionId',
+    'first.submissionId',
+    'shutil.copytree(source',
+    'temp_runner.write_text',
+    'output.exists()',
+):
+    if fragment not in overlay:
+        errors.append('Titus temp-only overlay contract missing: ' + fragment)
+# Cleanup authority is allocated before any fallible matrix source checks,
+# and its always-step is constrained to the exact mktemp child of RUNNER_TEMP.
+for fragment in (
+    'matrix_run_root="$(mktemp -d "$RUNNER_TEMP/titus-institutional-classroom-matrix.XXXXXX")"',
+    'echo "matrix_run_root=$matrix_run_root"',
+    'echo "matrix_overlay_root=$overlay"',
+    'scratch="$matrix_run_root/scratch"',
+    'if: always()',
+    'MATRIX_RUN_ROOT: ${{ steps.migration.outputs.matrix_run_root }}',
+    'runner_temp_real="$(realpath -e -- "$RUNNER_TEMP")"',
+    '[[ ! -L "$MATRIX_RUN_ROOT" ]]',
+    '[[ "$(dirname "$matrix_run_real")" == "$runner_temp_real" ]]',
+    '[[ "$(basename "$matrix_run_real")" =~ ^titus-institutional-classroom-matrix[.][A-Za-z0-9]{6}$ ]]',
+    'rm -rf -- "$matrix_run_real"',
+):
+    if fragment not in workflow:
+        errors.append('Titus matrix run-root cleanup guarantee missing: ' + fragment)
+if workflow.index('echo "matrix_run_root=$matrix_run_root"') > workflow.index('expected_head="4e0585e1db414365db3f4fd957548cb64acf2d9b"'):
+    errors.append('Titus matrix cleanup path must be published before fallible pin checks')
+if 'rm -rf -- "$MATRIX_OVERLAY_ROOT"' in workflow or 'rm -rf -- "$MATRIX_SCRATCH_ROOT"' in workflow:
+    errors.append('Titus matrix cleanup must remove only the validated run-owned root')
+
+# Verify the pinned receipt validator enforces a private-stdin / sanitized-output
+# boundary before the disposable signed scenario runs.
+for fragment in (
+    '"input=json.dumps(payload)"',
+    '"capture_output=True"',
+    'pattern=r"TITUS_DIAGNOSTIC stage=',
+    'raise RuntimeError(diagnostic or "signed child failed without a sanitized diagnostic")',
+    'check(run.stdout.strip()==expected',
+):
+    if fragment not in overlay:
+        errors.append('Titus matrix diagnostic sanitization pin missing: ' + fragment)
+for fragment in ('for forbidden in', 'if forbidden in validator:',
+                 'REFUSE validator contains an unsanitized payload output path'):
+    if fragment not in overlay:
+        errors.append('Titus matrix output leak guard missing: ' + fragment)
+
+for fragment in (
+    '83fb741a4f15f9f95d4e573738e91ce04975a831',
+):
+    if fragment in harness:
+        errors.append('Obsolete matrix assembly/receipt value remains in harness: ' + fragment)
+for fragment in (
+    'b850cb271d8f71860a1f5e002a342d07050467eb',
+    'matrix_run_root=$matrix_run_root',
+    'echo "matrix_overlay_root=$overlay"',
+    'scratch="$matrix_run_root/scratch"',
+    'MATRIX_RUN_ROOT',
+    'realpath -e -- "$RUNNER_TEMP"',
+    '[[ ! -L "$MATRIX_RUN_ROOT" ]]',
+    '[[ "$(dirname "$matrix_run_real")" == "$runner_temp_real" ]]',
+    'titus-institutional-classroom-matrix[.][A-Za-z0-9]{6}',
+    'rm -rf -- "$matrix_run_real"',
+    'Clean Titus matrix temporary overlay',
+    '--titus-institutional-classroom-matrix-root "$MATRIX_OVERLAY_ROOT"',
+):
+    if fragment not in workflow:
+        errors.append('Titus matrix workflow/cleanup contract missing: ' + fragment)
+for fragment in (
+    'b850cb271d8f71860a1f5e002a342d07050467eb',
+    'df46c72817f5e741efd5b724c044049a83f51d72',
+    'signed_titus_institutional_classroom_matrix=true',
+    'titus-institutional-classroom-matrix-local.log',
+    'validate-titus-institution-signed-local.py',
+):
+    if fragment not in harness:
+        errors.append('Titus matrix harness execution contract missing: ' + fragment)
+
 if errors:
     print('Production schema validation contract FAILED:')
     for error in errors:
