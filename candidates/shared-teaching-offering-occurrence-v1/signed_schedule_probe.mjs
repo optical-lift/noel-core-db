@@ -33,13 +33,14 @@ const idsForSessions=(sessions,units)=>{
   assert(Number.isInteger(index),"fixture Class mapping exists");
   return {...session,...units[index]};
  });
-});
+};
 
 export async function verifySignedSchedule({
  request,publicRpc,fixture,offering,teacherOffer,learnerOffer,otherOffering,
  otherTeacherOffer,otherLearnerOffer,sessions,readClassText,setCalendarBindingState
 }){
  const actors=fixture;
+ const scheduler=actors.scheduler??actors.manager??actors.administrator;
  assert(scheduler?.accessToken&&actors.teacher?.accessToken&&actors.learner?.accessToken,
   "genuine distinct signed actors required");
  assert.equal(typeof setCalendarBindingState,"function","loopback disposable fixture mutator required");
@@ -140,7 +141,7 @@ export async function verifySignedSchedule({
  assertOk(afterInactive,"schedule read after inactive binding");
  assert.equal(afterInactive.data.sessions.length,14,"inactive occurrence is removed from disclosure");
  return {seriesId:created.data.seriesId,occurrenceIds:occurrences.map(x=>x.occurrenceId),
-  sessionCount:scheduled.length,mediaDelivery:"unavailable"};
+  firstBindArgs,sessionCount:scheduled.length,mediaDelivery:"unavailable"};
 }
 
 export async function verifyWithdrawnSchedule({publicRpc,fixture,offering,teacherOffer,learnerOffer}){
