@@ -79,7 +79,11 @@ $post$;
 -- Schema-clone-only behavioral proof. All synthetic records are rolled back.
 -- No actual animals, founder language, or private research data.
 -- Execute only on the disposable loopback clone, never on a remote database.
-SELECT (:'HOST' = '127.0.0.1' AND :'PORT' = '54322' AND :'DBNAME' = 'postgres') AS run_living_clone_proof \gset
+SELECT (:'HOST' = '127.0.0.1'
+    AND CASE WHEN :'PORT' ~ '^[0-9]+$'
+             THEN :'PORT'::integer BETWEEN 38000 AND 60999
+             ELSE false END
+    AND :'DBNAME' = 'postgres') AS run_living_clone_proof \gset
 \if :run_living_clone_proof
 BEGIN;
 DO $proof$
@@ -271,5 +275,6 @@ $proof$;
 ROLLBACK;
 \echo PASS living-subject behavioral proof executed and rolled back
 \else
-\echo SKIP living-subject behavioral proof outside disposable clone endpoint
+\echo ERROR: living-subject behavioral proof refused outside disposable loopback clone
+\quit 3
 \endif
