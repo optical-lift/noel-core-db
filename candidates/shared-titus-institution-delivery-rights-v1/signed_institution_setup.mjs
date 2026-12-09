@@ -85,7 +85,7 @@ export async function prepareInstitutionScenario({
   const original=await create("Fictional plant observation",12),foreign=await create("Fictional different Course");
   const originalWitness=await captureOriginal(original,foreign);
   const assertOriginsUnchanged=()=>assertOriginal(originalWitness,original,foreign);
-  return {author,administrator,teacher,learner,outsider,unadmittedRoot,
+  return {manager,author,administrator,teacher,learner,outsider,unadmittedRoot,
     courseId:original.courseId,courseVersionId:original.courseVersionId,
     foreignVersionId:foreign.courseVersionId,ledgerId:atlasLedgerId,
     canonicalLedgerId,institutionId,original,foreign,assertOriginsUnchanged};
