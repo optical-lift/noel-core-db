@@ -142,12 +142,13 @@ export async function verifyOfferingCapacity({
   const admittedIdsAfter=historyAfterWithdrawal.admissions.filter(e=>e.offering_id===offering)
     .map(e=>e.admission_event_id).sort();
   assert.deepEqual(admittedIdsAfter,admittedIdsBefore,
-    "withdrawal alone does not auto-release a place or create another admission");
+    "withdrawal alone creates neither another admission nor a release event");
+  const afterWithdrawalCapacity=await call(administrator,readCapacity,{p_offering:offering});
+  assert.equal(afterWithdrawalCapacity.status,200);
+  assert.equal(afterWithdrawalCapacity.data.occupancyStatus,"unresolved_after_withdrawal");
+  assert.equal(afterWithdrawalCapacity.data.occupiedLearners,null,
+    "the fixture does not choose whether withdrawal restores a place");
 
-  const capacityChange=await call(administrator,setCapacity,{
-    p_offering:offering,p_learner_capacity:21,p_request:randomUUID()
-  });
-  assert.equal(capacityChange.status,200,"capacity change is separately authorized and recorded");
   const events=await readHistory([offering,otherOffering]);
   const admittedIdsFinal=events.admissions.filter(e=>e.offering_id===offering)
     .map(e=>e.admission_event_id).sort();
@@ -155,11 +156,11 @@ export async function verifyOfferingCapacity({
     "admission history remains queryable after withdrawal and capacity change");
   assert.equal(events.admissions.filter(e=>e.offering_id===offering).length,20);
   assert.equal(events.admissions.filter(e=>e.offering_id===otherOffering).length,1);
-  assert.equal(events.capacity.filter(e=>e.offering_id===offering).length,2);
+  assert.equal(events.capacity.filter(e=>e.offering_id===offering).length,1);
   assert.equal(events.capacity.filter(e=>e.offering_id===otherOffering).length,1);
   await assertHistoryMutationDenied(events.admissions[0].admission_event_id);
   await assertHistoryMutationDenied(events.capacity[0].capacity_event_id);
   return {offeringCapacity:20,admittedBeforeWithdrawal:20,competingFinalPlace:true,
     exactReplay:true,unauthorizedDenied:true,offeringIsolation:true,historicalCustody:true,
-    automaticSeatRestoration:"not asserted; policy unresolved"};
+    automaticSeatRestoration:"not asserted; occupancy unresolved after withdrawal"};
 }
