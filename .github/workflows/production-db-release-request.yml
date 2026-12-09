@@ -22,60 +22,7 @@ jobs:
         env:
           ISSUE_TITLE: ${{ github.event.issue.title }}
           ISSUE_BODY: ${{ github.event.issue.body }}
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import os
-          import re
-          from pathlib import Path
-
-          title = os.environ.get('ISSUE_TITLE', '')
-          body = os.environ.get('ISSUE_BODY', '')
-          fields = {}
-          for raw in body.splitlines():
-              match = re.fullmatch(r'([a-z_]+):\s*([^\s]+)\s*', raw)
-              if match:
-                  key, value = match.groups()
-                  if key in fields and fields[key] != value:
-                      raise SystemExit(f'duplicate conflicting field: {key}')
-                  fields[key] = value
-
-          required = ('migration_version', 'release_lane', 'production_target', 'source_branch')
-          missing = [key for key in required if key not in fields]
-          if missing:
-              raise SystemExit('missing required release-request field(s): ' + ', '.join(missing))
-
-          version = fields['migration_version']
-          lane = fields['release_lane']
-          target = fields['production_target']
-          source_branch = fields['source_branch']
-
-          if not re.fullmatch(r'\d{14}', version):
-              raise SystemExit('migration_version must be exactly 14 digits')
-          if lane not in {'atlas', 'wnph', 'titus', 'shared'}:
-              raise SystemExit('release_lane must be atlas, wnph, titus, or shared')
-          if target != 'zirqkouammpwxlqfbsvf':
-              raise SystemExit('production_target does not match noel-core production')
-          if source_branch != 'main':
-              raise SystemExit('source_branch must be main')
-
-          title_lane = {'atlas': 'Atlas', 'wnph': 'WNPH', 'titus': 'Titus', 'shared': 'Shared'}[lane]
-          expected_title = f'Production release request: {title_lane} {version}'
-          if title != expected_title:
-              raise SystemExit(f'issue title must be exactly: {expected_title}')
-
-          output = Path(os.environ['GITHUB_OUTPUT'])
-          with output.open('a', encoding='utf-8') as handle:
-              handle.write(f'migration_version={version}\n')
-              handle.write(f'release_lane={lane}\n')
-              handle.write(f'production_target={target}\n')
-          PY
-
-      - name: Checkout canonical main
-        uses: actions/checkout@v4
-        with:
-          ref: main
-          persist-credentials: false
+        run: python3 scripts/production-db-release-request.py
 
       - name: Verify request against canonical source
         shell: bash
