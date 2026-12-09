@@ -46,6 +46,16 @@ test("signed fixture prepares separate self-consented learners only on loopback"
   assert.match(setup,/shared_teaching_institution_participation_self_api_v1/);
 });
 
+
+test("every SQL function has balanced dollar-quoted body delimiters",()=>{
+  const functionCount=(sql.match(/\\bCREATE FUNCTION\\b/g)||[]).length;
+  const openingCount=(sql.match(/\\bAS \\$\\$/g)||[]).length;
+  const closingCount=(sql.match(/\\bEND \\$\\$;/g)||[]).length;
+  assert.equal(openingCount,functionCount);
+  assert.equal(closingCount,functionCount);
+  assert.doesNotMatch(sql,/\\bAS \\$\\s*\\n/);
+});
+
 test("fictional fixture model admits one competitor for the last place",async()=>{
   let occupied=19,capacity=20,tail=Promise.resolve();
   const admit=()=>{const next=tail.then(()=>{if(occupied>=capacity)return false;occupied++;return true;});tail=next.catch(()=>{});return next;};
