@@ -25,6 +25,21 @@ const scheduleArgs=(fixture,plan,seriesStableKey)=>({
  p_template_payload:{fixtureOnly:true,delivery:"teaching"},
  p_metadata:{fixtureOnly:true,weekdaysAndClockTimeAreNotProgrammeSelections:true}
 });
+export function assertQnaFixtureAnchors(sessions){
+ const byNumber=new Map(sessions.map(session=>[session.sessionNumber,session]));
+ const qas=sessions.filter(session=>session.deliveryKind==="live_qa");
+ assert.equal(qas.length,3,"three configured live Q&A sessions required");
+ for(const qa of qas){
+  assert(Number.isInteger(qa.anchorSessionNumber)&&qa.anchorSessionNumber<qa.sessionNumber,
+   "Q&A must declare an earlier lecture anchor");
+  const anchor=byNumber.get(qa.anchorSessionNumber);
+  assert(anchor,"configured Q&A anchor session exists");
+  assert.equal(anchor.deliveryKind,"recorded_lecture","Q&A anchor must be a lecture");
+  for(const field of ["classIndex","unitId","unitRevisionId","snapshotId"])
+   assert.equal(qa[field],anchor[field],field+" must reuse configured anchor session "+qa.anchorSessionNumber);
+ }
+}
+
 const idsForSessions=(sessions,units,snapshotId)=>{
  assert.equal(units.length,12,"exactly 12 independently sealed lecture Classes required");
  return sessions.map(session=>{
@@ -89,6 +104,7 @@ export async function verifySignedSchedule({
  assertOk(materialized,"signed occurrence materialization");
  const occurrences=materialized.data.materialized;
  assert.equal(occurrences.length,15,"five-week fixture materializes 15 occurrences");
+ assertQnaFixtureAnchors(scheduleFixture.sessions);
  const mapped=idsForSessions(scheduleFixture.sessions,fixture.original.scheduleUnits,fixture.original.snapshotId);
  const scheduled=mapped.map((session,index)=>({...session,occurrenceId:occurrences[index].occurrenceId,
   offeringId:offering,offeringLedgerId:fixture.ledgerId,ledgerId:fixture.canonicalLedgerId}));
