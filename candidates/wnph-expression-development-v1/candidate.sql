@@ -702,6 +702,12 @@ BEGIN
               USING ERRCODE = '22023';
           END IF;
         END LOOP;
+        IF jsonb_array_length(v_payload->'dependencies') <>
+          (SELECT count(DISTINCT (dep.value->>'event_kind',dep.value->>'record_key'))
+           FROM jsonb_array_elements(v_payload->'dependencies') dep(value)) THEN
+          RAISE EXCEPTION 'Expression Development: decision dependencies must not repeat a record identity'
+            USING ERRCODE='22023';
+        END IF;
       WHEN 'continuity_entity' THEN
         IF coalesce(btrim(v_payload->>'entity_type'), '') = ''
            OR coalesce(btrim(v_payload->>'label'), '') = ''
@@ -1122,7 +1128,10 @@ BEGIN
       'block_page',jsonb_build_object('limit',p_block_page_size,'has_more',v_block_has_more,
         'next_after_ordinal',CASE WHEN v_block_has_more THEN v_next_block_ordinal ELSE NULL END,
         'next_after_record_key',CASE WHEN v_block_has_more THEN v_next_block_key ELSE NULL END),
-      'complete_for_selected_keys',NOT v_block_has_more AND cardinality(coalesce(v_unresolved_block_keys,'{}'::text[]))=0),
+      'complete_for_selected_keys',p_block_after_ordinal=-1 AND NOT v_block_has_more
+        AND cardinality(coalesce(v_unresolved_block_keys,'{}'::text[]))=0,
+      'final_page_for_selected_context',NOT v_block_has_more
+        AND cardinality(coalesce(v_unresolved_block_keys,'{}'::text[]))=0),
     'governing_profiles',v_profiles,
     'global_editorial_constraints',coalesce((SELECT jsonb_agg(jsonb_build_object('event_id',e.id,'record_key',e.record_key,'payload',e.payload) ORDER BY o.revision DESC,e.event_ordinal)
       FROM wnph.expression_development_events e JOIN wnph.expression_development_operations o ON o.id=e.operation_id
@@ -1133,7 +1142,7 @@ BEGIN
     'support_page',jsonb_build_object('limit',p_support_page_size,'has_more',v_support_has_more,
       'next_after_revision',CASE WHEN v_support_has_more THEN v_next_revision ELSE NULL END,
       'next_after_event_ordinal',CASE WHEN v_support_has_more THEN v_next_ordinal ELSE NULL END,
-      'must_fetch_remaining_pages_before_claiming_complete_context',v_support_has_more,
+      'final_page_for_support_history',NOT v_support_has_more,
       'restart_all_pages_if_workspace_revision_changes',v_workspace.current_revision),
     'reconsideration_queue',v_reconsideration,
     'reconsideration_page',jsonb_build_object('limit',p_reconsideration_page_size,'has_more',v_reconsideration_has_more,
