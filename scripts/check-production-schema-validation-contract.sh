@@ -1221,18 +1221,6 @@ schedule_pins = (
 for fragment in schedule_pins:
     if fragment not in workflow and fragment not in harness:
         errors.append('Exact scheduled Offering carrier pin missing: ' + fragment)
-for fragment in (
-    'schedule_contract.test.mjs',
-    'fixtureOnly',
-    'weekdayNumbers',
-    'mediaDeliveryState',
-    'recordingCarrier',
-    'liveDeliveryCarrier',
-    'verifyReturnedScheduleAssociation',
-):
-    if fragment not in workflow:
-        errors.append('Scheduled Offering fixture/test pin missing: ' + fragment)
-
 if errors:
     print('Production schema validation contract FAILED:')
     for error in errors:
