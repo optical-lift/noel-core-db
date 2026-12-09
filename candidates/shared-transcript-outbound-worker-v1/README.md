@@ -140,3 +140,31 @@ review evidence construction, resume after independently verified exact
 selection, completion fence, admission renewal policy, concurrency and
 client journal integration remain gates. No live mutation, credentials,
 voice authorization, or publication.
+
+## B4c-3b-4c — exact selection admission, resume and completion fence (held)
+
+Prior exact 19649d2480c35df7a64dffb8b77fa92c76fe112e isolated 48217679404
+and custody 48217679403 passed. Add private one-per-job selection admission,
+bound to input/review evidence/attempt and immutable selected table timeline,
+paused revision, master SHA, human reviewer membership/session and authority
+evidence. No runtime or writer table access, issuer or genuine human
+approval. Current selection requires current human owner/editor membership
+revision/session and expiry/revocation check, as well as existing source,
+producer, assignment and dispatch admission. Reuse normal render claim
+poll; awaiting_review resumes under server-generated new lease without
+incrementing attempt, captures immutable selection evidence on same job.
+Subsequent retry increments normally; no repeated review hold/resume.
+Historical hold recovery still works after resume, without a new lease.
+Every reviewed active lease needs current selection. Crucially, render
+completion now requires completed review resumption and exact selected
+master/timeline/paused revision at both existing native completion fences;
+legacy selected-export unchanged. Prior render-only direct completion now
+denied. Existing rollback-only recovery proof extended for missing/wrong/
+expired/revoked selection, resume, heartbeat, old lease, changed output,
+no duplicate resume, and final atomic completion under resumed lease.
+No workflow changes. Exact proof pending. Actual signed human selection
+issuer, review evidence construction, dispatch/selection renewal policy
+(current immutable expiry can block long waits), cross-language wire,
+concurrency, client journal, guarded receiver and protected host tests
+remain. The stored selection admission is not proof of human authorization
+until a separately authorized carrier exists; no production or live data.

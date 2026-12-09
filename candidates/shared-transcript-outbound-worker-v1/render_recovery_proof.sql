@@ -167,7 +167,7 @@ CREATE FUNCTION pg_temp.render_complete(p_lease uuid,p_patch jsonb DEFAULT '{}',
  SELECT transcript_core.complete_verified_listening_with_output_internal_v1(
  (d->>'productionId')::uuid,(d->>'manuscriptRevisionId')::uuid,1,(d->>'profileId')::uuid,
  'native_private_mp3_v1',d#>'{input,delivery}',
- jsonb_build_object('grouping_sha256',d#>>'{input,local,groupingSha256}','audio_sha256',repeat('a',64),'release_approved',false),
+ jsonb_build_object('grouping_sha256',d#>>'{input,local,groupingSha256}','audio_sha256',repeat('a',64),'paused_revision',repeat('5',64),'release_approved',false),
  pg_temp.render_evidence()||p_ev,current_setting('test.render_intent_id')::uuid,p_attempt,p_lease,
  pg_temp.render_proposal()||p_patch)
  FROM (SELECT current_setting('test.render_descriptor')::jsonb d) x
@@ -339,6 +339,106 @@ BEGIN
 END $terminal$;
 RESET SESSION AUTHORIZATION;
 ROLLBACK TO SAVEPOINT terminal_failure;
+-- Closing the prior render-only bypass; legacy selected-export unchanged.
+SELECT pg_temp.intent_deny('SELECT pg_temp.render_complete(current_setting(''test.render_lease'')::uuid)',
+ '42501','OUTBOUND_REVIEW_SELECTION_REQUIRED');
+DO $review_selection_acl$
+DECLARE a text;
+BEGIN
+ FOREACH a IN ARRAY ARRAY['anon','authenticated','service_role','transcript_core_private_callback_runtime_v1',
+ 'transcript_core_private_callback_executor_v1','transcript_core_moonwell_job_runtime_v1','transcript_core_outbound_job_writer_v1'] LOOP
+ IF has_table_privilege(a,'transcript_core.outbound_render_review_selections_v1','SELECT')
+ OR has_table_privilege(a,'transcript_core.outbound_render_review_selections_v1','INSERT')
+ OR has_table_privilege(a,'transcript_core.outbound_render_review_selections_v1','UPDATE')
+ OR has_table_privilege(a,'transcript_core.outbound_render_review_selections_v1','DELETE')
+ THEN RAISE EXCEPTION 'UNEXPECTED_REVIEW_SELECTION_ACCESS: %',a; END IF;
+ END LOOP;
+END $review_selection_acl$;
+SELECT set_config('test.surrendered_review_lease',current_setting('test.render_lease'),true);
+SET LOCAL SESSION AUTHORIZATION transcript_core_moonwell_job_runtime_v1;
+SELECT pg_temp.review_hold();
+RESET SESSION AUTHORIZATION;
+-- Only this rollback-only fictional fixture supplies the admission. It
+-- represents an independently submitted human selection, not a real signer.
+CREATE FUNCTION pg_temp.fixture_review_selection(p_review text,p_expires timestamptz)
+ RETURNS void LANGUAGE sql AS $fixture$
+ INSERT INTO transcript_core.outbound_render_review_selections_v1
+ (job_id,input_sha256,review_evidence_sha256,review_attempt,reviewer_id,reviewer_session_id,reviewer_membership_revision,
+ authority_evidence_sha256,table_revision_sha256,paused_revision_sha256,master_sha256,expires_at)
+ SELECT j.id,j.outbound_render_input_sha256,p_review,j.outbound_review_attempt,j.outbound_producer_id,
+ j.outbound_session_id,j.outbound_producer_membership_revision,repeat('6',64),repeat('4',64),repeat('5',64),repeat('a',64),p_expires
+ FROM transcript_core.processing_jobs j WHERE j.id=current_setting('test.render_intent_id')::uuid
+$fixture$;
+SAVEPOINT wrong_review_selection;
+SELECT pg_temp.fixture_review_selection(repeat('0',64),clock_timestamp()+interval '1 hour');
+SET LOCAL SESSION AUTHORIZATION transcript_core_moonwell_job_runtime_v1;
+DO $wrong$
+BEGIN
+ IF transcript_core_worker_v1.claim_render_next_v1('32000000-0000-4000-8000-000000000001') IS NOT NULL
+ THEN RAISE EXCEPTION 'WRONG_REVIEW_SELECTION_RESUMED'; END IF;
+END $wrong$;
+RESET SESSION AUTHORIZATION;
+ROLLBACK TO SAVEPOINT wrong_review_selection;
+SAVEPOINT short_review_selection;
+SELECT pg_temp.fixture_review_selection(repeat('7',64),clock_timestamp()+interval '30 seconds');
+SET LOCAL SESSION AUTHORIZATION transcript_core_moonwell_job_runtime_v1;
+DO $short$
+BEGIN
+ IF transcript_core_worker_v1.claim_render_next_v1('32000000-0000-4000-8000-000000000001') IS NOT NULL
+ THEN RAISE EXCEPTION 'SHORT_REVIEW_SELECTION_RESUMED'; END IF;
+END $short$;
+RESET SESSION AUTHORIZATION;
+ROLLBACK TO SAVEPOINT short_review_selection;
+SELECT pg_temp.fixture_review_selection(repeat('7',64),clock_timestamp()+interval '1 hour');
+SAVEPOINT revoked_review_selection;
+UPDATE transcript_core.outbound_render_review_selections_v1 SET revoked_at=clock_timestamp()
+ WHERE job_id=current_setting('test.render_intent_id')::uuid;
+SET LOCAL SESSION AUTHORIZATION transcript_core_moonwell_job_runtime_v1;
+DO $revoked$
+BEGIN
+ IF transcript_core_worker_v1.claim_render_next_v1('32000000-0000-4000-8000-000000000001') IS NOT NULL
+ THEN RAISE EXCEPTION 'REVOKED_REVIEW_SELECTION_RESUMED'; END IF;
+END $revoked$;
+RESET SESSION AUTHORIZATION;
+ROLLBACK TO SAVEPOINT revoked_review_selection;
+SET LOCAL SESSION AUTHORIZATION transcript_core_moonwell_job_runtime_v1;
+DO $resume$
+DECLARE c jsonb; h jsonb; r jsonb; w uuid:='32000000-0000-4000-8000-000000000001';
+BEGIN
+ c:=transcript_core_worker_v1.claim_render_next_v1(w);
+ IF c IS NULL OR c->>'jobId' IS DISTINCT FROM current_setting('test.render_intent_id')
+ OR c->'attempt' IS DISTINCT FROM '1'::jsonb OR c->>'leaseId' IS NULL
+ OR c->>'leaseId'=current_setting('test.surrendered_review_lease')
+ OR c->'inputDescriptor' IS DISTINCT FROM current_setting('test.render_descriptor')::jsonb
+ OR c->>'status' IS DISTINCT FROM 'processing' OR c->'publication_approved' IS DISTINCT FROM 'false'::jsonb
+ THEN RAISE EXCEPTION 'REVIEW_RESUMPTION_MISMATCH'; END IF;
+ PERFORM set_config('test.render_lease',c->>'leaseId',true);
+ h:=transcript_core_worker_v1.heartbeat_render_v1(w,(c->>'jobId')::uuid,1,(c->>'leaseId')::uuid,c->>'inputSha256');
+ IF h->>'leaseId' IS DISTINCT FROM c->>'leaseId' THEN RAISE EXCEPTION 'REVIEW_HEARTBEAT_MISMATCH'; END IF;
+ r:=pg_temp.review_recover(current_setting('test.surrendered_review_lease')::uuid);
+ IF r->>'state' IS DISTINCT FROM 'committed' OR r->>'currentStatus' IS DISTINCT FROM 'processing'
+ THEN RAISE EXCEPTION 'HISTORICAL_REVIEW_RECOVERY_MISMATCH'; END IF;
+ IF transcript_core_worker_v1.claim_render_next_v1(w) IS NOT NULL THEN RAISE EXCEPTION 'DUPLICATE_REVIEW_RESUME'; END IF;
+END $resume$;
+SELECT pg_temp.intent_deny('SELECT pg_temp.review_hold()','42501','OUTBOUND_REVIEW_UNAVAILABLE');
+SELECT pg_temp.intent_deny('SELECT pg_temp.render_fail(true,current_setting(''test.surrendered_review_lease'')::uuid)','22023','OUTBOUND_LEASE_DENIED');
+RESET SESSION AUTHORIZATION;
+SELECT pg_temp.intent_deny('SELECT pg_temp.render_complete(current_setting(''test.surrendered_review_lease'')::uuid)','22023','OUTBOUND_LEASE_DENIED');
+SELECT pg_temp.intent_deny('SELECT pg_temp.render_complete(current_setting(''test.render_lease'')::uuid,jsonb_build_object(''timelineSha256'',repeat(''0'',64)))',
+ '42501','OUTBOUND_REVIEW_SELECTED_OUTPUT_MISMATCH');
+SAVEPOINT selection_revoked_after_resume;
+UPDATE transcript_core.outbound_render_review_selections_v1 SET revoked_at=clock_timestamp()
+ WHERE job_id=current_setting('test.render_intent_id')::uuid;
+SET LOCAL SESSION AUTHORIZATION transcript_core_moonwell_job_runtime_v1;
+SELECT pg_temp.intent_deny(format('SELECT transcript_core_worker_v1.heartbeat_render_v1(%L,%L,1,%L,%L)',
+ '32000000-0000-4000-8000-000000000001',current_setting('test.render_intent_id'),current_setting('test.render_lease'),
+ current_setting('test.render_intent_hash')),'42501','OUTBOUND_REVIEW_SELECTION_NOT_CURRENT');
+RESET SESSION AUTHORIZATION;
+SELECT pg_temp.intent_deny('SELECT pg_temp.render_complete(current_setting(''test.render_lease'')::uuid)',
+ '42501','OUTBOUND_REVIEW_SELECTION_NOT_CURRENT');
+ROLLBACK TO SAVEPOINT selection_revoked_after_resume;
+SELECT 'OUTBOUND_RENDER_REVIEW_RESUME_PASS: exact admitted selection, same attempt, fresh lease, historical hold, no direct completion bypass, revocation, ACLs' AS result;
+
 SELECT pg_temp.intent_deny('SELECT pg_temp.render_complete(gen_random_uuid())','22023','OUTBOUND_LEASE_DENIED');
 SELECT pg_temp.intent_deny('SELECT pg_temp.render_complete(current_setting(''test.render_lease'')::uuid,p_attempt=>2)','22023','OUTBOUND_LEASE_DENIED');
 SELECT pg_temp.intent_deny('SELECT pg_temp.render_complete(current_setting(''test.render_lease'')::uuid,''{"publication_approved":true}'')','22023','EXACT_RENDER_OUTPUT_REQUIRED');
