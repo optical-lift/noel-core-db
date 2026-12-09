@@ -60,6 +60,11 @@ jobs:
                           'probe_blob':'0150e5bf742c85ee3a5f00e1a09ac26d8cf7b0c3',
                           'test_blob':'c6550155134b135581703717dde1a1f536afc4ae',
                           'signed_runner_blob':'c0009cff32cab4fc39b36964bc8a952a19b811ae',
+                          'signed_setup_blob':'d5d5fe944f42085a3c4d3acfd9e7f88a4d935aae',
+                          'signed_participation_blob':'9f84a64023b019c85d07926b838bc730139d9333',
+                          'derived_runner_blob':'650e590489d6a5e2a7b81be654cde96b05fb486d',
+                          'derived_setup_blob':'a96dff6c1bb5932abbb66a89c5d6cb76be470307',
+                          'class_outline_helper_blob':'795dbf7d72ac7cf9e64e047cab2bf3e4eebbb0ef',
                           'receipt_validator_blob':'edcc59a84890c0708bc5617c6996503c6fbab0f9'}
               if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
                   raise SystemExit('Exact owner-held Titus scheduled Offering delivery authorization required')
@@ -864,9 +869,9 @@ jobs:
             test "$(git hash-object "$matrix/participation.sql")" = 670fdec6730f469580f7abef2fdbc9ecd4af1da6
             test "$(git hash-object "$matrix/postconditions.sql")" = b5bf3a3c1c7bc19343e938e511228574a54ba6d5
             test "$(git hash-object "$matrix/run_institution_scenario.mjs")" = c0009cff32cab4fc39b36964bc8a952a19b811ae
-            test "$(git hash-object "$matrix/signed_participation_probe.mjs")" = 4eba52e0ce7ac4f6396247d60992013331bad9a7
+            test "$(git hash-object "$matrix/signed_participation_probe.mjs")" = 9f84a64023b019c85d07926b838bc730139d9333
             test "$(git hash-object "$matrix/validate-titus-institution-signed-local.py")" = edcc59a84890c0708bc5617c6996503c6fbab0f9
-            test "$(git hash-object "$matrix/signed_institution_setup.mjs")" = 3c9d2af1aee30a0d428cae5eeb78bc6d389c14ed
+            test "$(git hash-object "$matrix/signed_institution_setup.mjs")" = d5d5fe944f42085a3c4d3acfd9e7f88a4d935aae
             test "$(git hash-object "$matrix/signed_rights_probe.mjs")" = 8aa046c83718bb9aea6d1bfadb9d27a5c8b4cc38
             test "$(git hash-object candidate/scripts/validate-atlas-c1-signed-http.py)" = 1b82e698705e473280f1fc55b0e762bce243effb
             test "$(git hash-object "$schedule/candidate.sql")" = 6f530d5ad125d074a69eaf6b9dcd411bc586da2b
@@ -874,10 +879,15 @@ jobs:
             test "$(git hash-object "$schedule/signed_schedule_probe.mjs")" = 0150e5bf742c85ee3a5f00e1a09ac26d8cf7b0c3
             test "$(git hash-object "$schedule/schedule_contract.test.mjs")" = c6550155134b135581703717dde1a1f536afc4ae
             test "$(git hash-object candidate/scripts/validate-atlas-c1-signed-http.py)" = 1b82e698705e473280f1fc55b0e762bce243effb
-            mkdir -p "$overlay/candidates" "$overlay/scripts"
-            cp -a "$matrix" "$overlay/candidates/"
-            cp -a "$schedule" "$overlay/candidates/"
-            cp candidate/scripts/validate-atlas-c1-signed-http.py "$overlay/scripts/"
+            python3 scripts/prepare-titus-scheduled-offering-overlay.py \
+              --candidate-matrix-dir "$matrix" \
+              --candidate-schedule-dir "$schedule" \
+              --candidate-root candidate \
+              --output-root "$overlay"
+            test "$(git hash-object "$overlay/candidates/shared-titus-institution-delivery-rights-v1/run_institution_scenario.mjs")" = 650e590489d6a5e2a7b81be654cde96b05fb486d
+            test "$(git hash-object "$overlay/candidates/shared-titus-institution-delivery-rights-v1/signed_institution_setup.mjs")" = a96dff6c1bb5932abbb66a89c5d6cb76be470307
+            test "$(git hash-object "$overlay/scripts/titus-schedule-class-outline.mjs")" = 795dbf7d72ac7cf9e64e047cab2bf3e4eebbb0ef
+            test "$(git hash-object "$overlay/scripts/validate-atlas-c1-signed-http.py")" = 1b82e698705e473280f1fc55b0e762bce243effb
             (cd "$scratch"; supabase init --force; supabase migration new shared_titus_scheduled_offering_delivery_clone_only_v1)
             mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_shared_titus_scheduled_offering_delivery_clone_only_v1.sql')
             test "${#scratch_files[@]}" = 1

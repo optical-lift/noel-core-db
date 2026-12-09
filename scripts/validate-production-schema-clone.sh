@@ -673,7 +673,7 @@ if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_titus_institutio
      [ "$(git hash-object "$matrix_source/signed_institution_setup.mjs")" != 3c9d2af1aee30a0d428cae5eeb78bc6d389c14ed ] ||
      [ "$(git hash-object "$matrix_source/signed_rights_probe.mjs")" != 8aa046c83718bb9aea6d1bfadb9d27a5c8b4cc38 ] ||
      [ -z "$titus_institutional_classroom_matrix_root" ] ||
-     [ "$(git hash-object "$titus_institutional_classroom_matrix_root/candidates/shared-titus-institution-delivery-rights-v1/run_institution_scenario.mjs")" != df46c72817f5e741efd5b724c044049a83f51d72 ] ||
+     [ "$(git hash-object "$titus_institutional_classroom_matrix_root/candidates/shared-titus-institution-delivery-rights-v1/run_institution_scenario.mjs")" != db8368b29966cc6d8251925b2522e8daa52de4a6 ] ||
      [ "$(git hash-object "$titus_institutional_classroom_matrix_root/candidates/shared-titus-institution-delivery-rights-v1/validate-titus-institution-signed-local.py")" != fb101b49d921251a875661de8c585ad8adf47a0b ] ||
      [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ]; then
     echo 'Refuse unpinned or privileged institutional classroom matrix proof.' >&2
@@ -695,18 +695,19 @@ if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_titus_scheduled_
      [ "$(git hash-object "$matrix_source/postconditions.sql")" != b5bf3a3c1c7bc19343e938e511228574a54ba6d5 ] ||
      [ "$(git hash-object "$matrix_source/run_institution_scenario.mjs")" != c0009cff32cab4fc39b36964bc8a952a19b811ae ] ||
      [ "$(git hash-object "$matrix_source/validate-titus-institution-signed-local.py")" != edcc59a84890c0708bc5617c6996503c6fbab0f9 ] ||
-     [ "$(git hash-object "$matrix_source/signed_participation_probe.mjs")" != 4eba52e0ce7ac4f6396247d60992013331bad9a7 ] ||
-     [ "$(git hash-object "$matrix_source/signed_institution_setup.mjs")" != 3c9d2af1aee30a0d428cae5eeb78bc6d389c14ed ] ||
+     [ "$(git hash-object "$matrix_source/signed_participation_probe.mjs")" != 9f84a64023b019c85d07926b838bc730139d9333 ] ||
+     [ "$(git hash-object "$matrix_source/signed_institution_setup.mjs")" != d5d5fe944f42085a3c4d3acfd9e7f88a4d935aae ] ||
      [ "$(git hash-object "$matrix_source/signed_rights_probe.mjs")" != 8aa046c83718bb9aea6d1bfadb9d27a5c8b4cc38 ] ||
      [ "$(git hash-object "$repo_root/candidate/scripts/validate-atlas-c1-signed-http.py")" != 1b82e698705e473280f1fc55b0e762bce243effb ] ||
-     [ "$(git hash-object "$runtime_root/shared-titus-institution-delivery-rights-v1/signed_institution_setup.mjs")" != 3c9d2af1aee30a0d428cae5eeb78bc6d389c14ed ] ||
+     [ "$(git hash-object "$runtime_root/shared-titus-institution-delivery-rights-v1/signed_institution_setup.mjs")" != a96dff6c1bb5932abbb66a89c5d6cb76be470307 ] ||
      [ "$(git hash-object "$runtime_root/shared-titus-institution-delivery-rights-v1/signed_rights_probe.mjs")" != 8aa046c83718bb9aea6d1bfadb9d27a5c8b4cc38 ] ||
      [ "$(git hash-object "$titus_institutional_classroom_matrix_root/scripts/validate-atlas-c1-signed-http.py")" != 1b82e698705e473280f1fc55b0e762bce243effb ] ||
+     [ "$(git hash-object "$titus_institutional_classroom_matrix_root/scripts/titus-schedule-class-outline.mjs")" != 795dbf7d72ac7cf9e64e047cab2bf3e4eebbb0ef ] ||
      [ "$(git hash-object "$schedule_source/candidate.sql")" != 6f530d5ad125d074a69eaf6b9dcd411bc586da2b ] ||
      [ "$(git hash-object "$schedule_source/fixture.json")" != 0b6124ee5aaba39dfce8c34e98f4af51d5b4db47 ] ||
      [ "$(git hash-object "$schedule_source/signed_schedule_probe.mjs")" != 0150e5bf742c85ee3a5f00e1a09ac26d8cf7b0c3 ] ||
      [ "$(git hash-object "$schedule_source/schedule_contract.test.mjs")" != c6550155134b135581703717dde1a1f536afc4ae ] ||
-     [ "$(git hash-object "$runtime_root/shared-titus-institution-delivery-rights-v1/run_institution_scenario.mjs")" != c0009cff32cab4fc39b36964bc8a952a19b811ae ] ||
+     [ "$(git hash-object "$runtime_root/shared-titus-institution-delivery-rights-v1/run_institution_scenario.mjs")" != 650e590489d6a5e2a7b81be654cde96b05fb486d ] ||
      [ "$(git hash-object "$runtime_root/shared-titus-institution-delivery-rights-v1/validate-titus-institution-signed-local.py")" != edcc59a84890c0708bc5617c6996503c6fbab0f9 ] ||
      [ "$(git hash-object "$runtime_root/shared-teaching-offering-occurrence-v1/candidate.sql")" != 6f530d5ad125d074a69eaf6b9dcd411bc586da2b ] ||
      [ "$(git hash-object "$runtime_root/shared-teaching-offering-occurrence-v1/fixture.json")" != 0b6124ee5aaba39dfce8c34e98f4af51d5b4db47 ] ||

@@ -63,7 +63,7 @@ def source_order():
         "839b36dc9dfcfb6aab47998875ceb0ba295d1bad",
         "965dbecfcc3010e4e0c933b229fefbae25b2fee1",
         "262b0cf721c7a8ef4f4fac36d9f0e4392c200ad5",
-        "df46c72817f5e741efd5b724c044049a83f51d72",
+        "db8368b29966cc6d8251925b2522e8daa52de4a6",
         "fb101b49d921251a875661de8c585ad8adf47a0b",
     ):
         assert pin in HARNESS
