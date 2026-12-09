@@ -263,4 +263,99 @@ GRANT EXECUTE ON FUNCTION public.shared_teaching_institution_offering_capacity_s
   public.shared_teaching_institution_participant_admit_self_api_v1(uuid,uuid,uuid,uuid)
   TO authenticated;
 
+
+-- Every institutional material operation is downstream of a current, exact
+-- Offering admission receipt. The admission API above deliberately uses the
+-- consent/appointment guard directly to create that first receipt.
+CREATE FUNCTION atlas.require_titus_offering_admitted_participation_v1(
+ p_offering uuid,p_teacher_offer uuid,p_learner_offer uuid)
+RETURNS TABLE(teacher_person_id uuid,learner_person_id uuid,course_id uuid,course_version_id uuid)
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE scope record; account_admission uuid;
+BEGIN
+ SELECT * INTO STRICT scope
+ FROM atlas.require_titus_offering_participation_v1(p_offering,p_teacher_offer,p_learner_offer);
+ account_admission:=atlas.current_titus_offering_admission_v1(p_offering,scope.learner_person_id);
+ IF account_admission IS NULL OR NOT EXISTS(
+   SELECT 1 FROM atlas.teaching_course_offering_admission_events_v1 a
+   WHERE a.offering_id=p_offering
+     AND a.learner_offer_id=p_learner_offer
+     AND a.teacher_offer_id=p_teacher_offer
+     AND a.learner_person_id=scope.learner_person_id
+     AND a.institutional_account_admission_id=account_admission
+ ) THEN
+   RAISE EXCEPTION 'Current capacity-governed Offering admission required for institutional teaching material.'
+     USING ERRCODE='42501';
+ END IF;
+ RETURN QUERY SELECT scope.teacher_person_id,scope.learner_person_id,
+                     scope.course_id,scope.course_version_id;
+END $$;
+REVOKE ALL ON FUNCTION atlas.require_titus_offering_admitted_participation_v1(uuid,uuid,uuid)
+ FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION atlas.require_institution_study_invitation_v1(
+ i atlas.teaching_course_private_study_invitations)
+RETURNS void LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE e atlas.teaching_institution_participation_events_v1%ROWTYPE; scope record;
+BEGIN
+ SELECT * INTO e FROM atlas.teaching_institution_participation_events_v1
+ WHERE request_id=i.institution_learner_offer_id AND action='offer' AND role='learner';
+ IF e.request_id IS NULL THEN
+  RAISE EXCEPTION 'Institutional study scope required' USING ERRCODE='42501';
+ END IF;
+ SELECT * INTO STRICT scope FROM atlas.require_titus_offering_admitted_participation_v1(e.offering_id,e.teacher_offer_id,e.request_id);
+ IF (scope.teacher_person_id,scope.learner_person_id,scope.course_id)
+ IS DISTINCT FROM (i.invited_by_person_entity_id,i.learner_person_entity_id,i.course_id) THEN
+  RAISE EXCEPTION 'Institutional study scope changed' USING ERRCODE='42501';
+ END IF;
+END $$;
+CREATE OR REPLACE FUNCTION public.shared_teaching_institution_unit_issue_self_api_v1(
+ p_offering uuid,p_teacher_offer uuid,p_learner_offer uuid,p_unit uuid,p_request uuid)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE scope record; actor uuid; snap uuid; invitation atlas.teaching_course_private_study_invitations%ROWTYPE;
+ existing atlas.teaching_course_private_study_unit_decisions%ROWTYPE;
+BEGIN
+ IF p_unit IS NULL OR p_request IS NULL THEN
+  RAISE EXCEPTION 'Exact Unit and request required' USING ERRCODE='22023';
+ END IF;
+ actor:=atlas.current_person_for_private_course_v1();
+ SELECT * INTO STRICT scope FROM atlas.require_titus_offering_admitted_participation_v1(
+  p_offering,p_teacher_offer,p_learner_offer);
+ IF actor IS DISTINCT FROM scope.teacher_person_id THEN
+  RAISE EXCEPTION 'Exact appointed teacher required' USING ERRCODE='42501';
+ END IF;
+
+ SELECT s.snapshot_id INTO snap FROM atlas.teaching_course_version_curriculum_snapshots s
+ WHERE s.course_id=scope.course_id AND s.course_version_id=scope.course_version_id
+ AND EXISTS(SELECT 1 FROM jsonb_array_elements(s.curriculum_payload->'units') u
+  WHERE u->>'unitId'=p_unit::text AND u->>'revisionId' IS NOT NULL AND u->>'text' IS NOT NULL);
+ IF snap IS NULL THEN
+  RAISE EXCEPTION 'Exact sealed Unit required' USING ERRCODE='42501';
+ END IF;
+
+ INSERT INTO atlas.teaching_course_private_study_invitations(
+  course_id,learner_person_entity_id,invited_by_person_entity_id,request_id,institution_learner_offer_id)
+ VALUES(scope.course_id,scope.learner_person_id,actor,p_learner_offer,p_learner_offer)
+ ON CONFLICT(institution_learner_offer_id) DO NOTHING;
+ SELECT * INTO STRICT invitation FROM atlas.teaching_course_private_study_invitations
+ WHERE institution_learner_offer_id=p_learner_offer;
+ IF (invitation.course_id,invitation.learner_person_entity_id,invitation.invited_by_person_entity_id)
+    IS DISTINCT FROM (scope.course_id,scope.learner_person_id,actor) THEN
+  RAISE EXCEPTION 'Institutional invitation scope changed' USING ERRCODE='42501';
+ END IF;
+
+ INSERT INTO atlas.teaching_course_private_study_unit_decisions(
+  invitation_id,unit_id,request_id,decision,course_version_id,snapshot_id,decided_by_person_entity_id)
+ VALUES(invitation.invitation_id,p_unit,p_request,'allow',scope.course_version_id,snap,actor)
+ ON CONFLICT(decided_by_person_entity_id,request_id) DO NOTHING;
+ SELECT * INTO STRICT existing FROM atlas.teaching_course_private_study_unit_decisions
+ WHERE decided_by_person_entity_id=actor AND request_id=p_request;
+ IF (existing.invitation_id,existing.unit_id,existing.decision,existing.snapshot_id)
+ IS DISTINCT FROM (invitation.invitation_id,p_unit,'allow',snap) THEN
+  RAISE EXCEPTION 'Changed institutional Unit issue replay' USING ERRCODE='23505';
+ END IF;
+ RETURN jsonb_build_object('invitationId',invitation.invitation_id,'unitId',p_unit,
+  'courseVersionId',scope.course_version_id,'snapshotId',snap,'eventSequence',existing.event_seq);
+END $$;
+
 COMMIT;
