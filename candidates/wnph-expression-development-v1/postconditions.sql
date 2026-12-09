@@ -123,6 +123,17 @@ BEGIN
   v_workspace := public.wnph_create_expression_development_workspace_v1(
     v_workspace_key,v_work_key,v_expr_key,'functional_translation','functional_translation');
   v_expr_id := (v_workspace->>'expression_id')::uuid;
+  v_replay := public.wnph_create_expression_development_workspace_v1(
+    v_workspace_key,v_work_key,v_expr_key,'functional_translation','functional_translation');
+  IF coalesce((v_replay->>'idempotent_replay')::boolean,false) IS NOT TRUE THEN
+    RAISE EXCEPTION 'acceptance: exact workspace-create replay was not recognized';
+  END IF;
+  v_expected_failure := false;
+  BEGIN
+    PERFORM public.wnph_create_expression_development_workspace_v1(
+      v_workspace_key,v_work_key,v_expr_key,'functional_translation','functional_translation','synthetic:missing-recovery-case');
+  EXCEPTION WHEN SQLSTATE '23505' THEN v_expected_failure := true; END;
+  IF NOT v_expected_failure THEN RAISE EXCEPTION 'acceptance: workspace-create replay with a different recovery-case identity was accepted'; END IF;
   IF (SELECT status FROM wnph.expressions WHERE id=v_expr_id)<>'private_developing' THEN
     RAISE EXCEPTION 'acceptance: developing Expression is not private';
   END IF;
