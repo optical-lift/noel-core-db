@@ -655,6 +655,29 @@ if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_sk101_released_d
   signed_sk101_draft_fence_probe=true
 fi
 
+# Independent operational anchor: same local Auth/REST footprint, exact held packet.
+if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_atlas_operational_connection_clone_only_v1[.]sql$ ]]; then
+  operational_dir="$repo_root/candidate/candidates/atlas-operational-discovery-v1"
+  sk101_standing_management_probe="$operational_dir/validate-independent-connection.py"
+  if [ "$lane" != shared ] || [ -n "$candidate_fixture" ] || [ -z "$candidate_validation" ] ||
+     [ "$(git -C "$repo_root/candidate" rev-parse HEAD)" != d8193f866374da7ebf8ee84b1e11565cbf7e3cd2 ] ||
+     [ "$(git hash-object "$operational_dir/ledger_scope_held.sql")" != ca4808ee8c3a2d434bdf455758d283f4f3537020 ] ||
+     [ "$(git hash-object "$operational_dir/coexistence_held.sql")" != 391d660a37fdc0564de4a4e8854e22d9f7bb659d ] ||
+     [ "$(git hash-object "$operational_dir/connection_anchor_held.sql")" != f3a1b6b767689c3456a78ddd7303b52a0263924c ] ||
+     [ "$(git hash-object "$operational_dir/postconditions_held.sql")" != 3d9422cbf5e203cd46ce07024cdfba0c7a767106 ] ||
+     [ "$(git hash-object "$operational_dir/coexistence_postconditions_held.sql")" != 4968272975b6f19455b54fe189387cd5ab604b5a ] ||
+     [ "$(git hash-object "$operational_dir/connection_anchor_postconditions_held.sql")" != b1691d1459a2bbe71409f5f30f9c6906b043c0aa ] ||
+     [ "$(git hash-object "$operational_dir/validate-independent-connection.py")" != e513235e64dbcf9ea8fe851b75c93146ebadc43f ] ||
+     [ "$(git hash-object "$repo_root/scripts/validate-atlas-c1-signed-http.py")" != 1b82e698705e473280f1fc55b0e762bce243effb ] ||
+     [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ]; then
+    echo 'Refuse operational connection proof without exact isolated inputs.' >&2
+    exit 2
+  fi
+  cmp "$candidate_migration" <(cat "$operational_dir/ledger_scope_held.sql" "$operational_dir/coexistence_held.sql" "$operational_dir/connection_anchor_held.sql")
+  cmp "$candidate_validation" <(cat "$operational_dir/postconditions_held.sql" "$operational_dir/coexistence_postconditions_held.sql" "$operational_dir/connection_anchor_postconditions_held.sql")
+  signed_sk101_standing_management_probe=true
+fi
+
 # Standing management: admit only immutable clone candidate inputs.
 if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_sk101_standing_management_clone_only_v1[.]sql$ ]]; then
   sk101_standing_management_probe="$repo_root/candidate/candidates/shared-sk101-standing-management-v1/validate-standing-management.py"
@@ -2423,6 +2446,8 @@ if [ "$signed_sk101_standing_management_probe" = true ]; then
     >"$artifacts_dir/sk101-standing-management-signed-local.log" 2>&1
   if [[ "$(basename "$candidate_migration")" = 20261203021156_shared_sk101_standing_management_v1.sql ]]; then
     test "$(cat "$artifacts_dir/sk101-standing-management-signed-receipt.txt")" = 'PASS numbered SK101 standing management, ordering history, private ACLs and reviewed subsequent edition'
+  elif [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_atlas_operational_connection_clone_only_v1[.]sql$ ]]; then
+    test "$(cat "$artifacts_dir/sk101-standing-management-signed-receipt.txt")" = 'PASS signed independent operational anchor and unchanged SK101 baseline, reviewed edition and revocation isolation'
   else
     test "$(cat "$artifacts_dir/sk101-standing-management-signed-receipt.txt")" = 'PASS signed SK101 standing management and reviewed subsequent edition'
   fi
