@@ -29,7 +29,8 @@ def invoke(title, fields, valid):
         if valid:
             assert p.returncode == 0, p.stderr
             value = output.read_text()
-            assert f"release_lane=titus\n" in value
+            expected_lane = re.search(r"^release_lane: (\S+)$", fields, re.M).group(1)
+            assert f"release_lane={expected_lane}\n" in value
             assert f"migration_version={VERSION}\n" in value
             assert f"production_target={PROJECT}\n" in value
         else:
