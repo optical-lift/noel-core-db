@@ -68,6 +68,16 @@ export async function verifyInstitutionParticipation({rpc,fixture,offering,readE
  const issued=await rpcOk(teacher,issue,exact);
  assert.equal(issued.snapshotId,fixture.original.snapshotId);
  assert.deepEqual(await rpcOk(teacher,issue,exact),issued);
+ const scheduledIssues=[];
+ for(const classFixture of fixture.original.scheduleUnits??[fixture.original]){
+  const exactIssue=classFixture.unitId===fixture.original.unitId?exact:{
+   ...exact,p_unit:classFixture.unitId,p_request:randomUUID()
+  };
+  const exactIssued=classFixture.unitId===fixture.original.unitId?issued:await rpcOk(teacher,issue,exactIssue);
+  assert.equal(exactIssued.invitationId,issued.invitationId,"one exact Offering invitation authorizes each separately issued Class");
+  assert.equal(exactIssued.snapshotId,issued.snapshotId,"all scheduled Classes retain the sealed Offering edition");
+  scheduledIssues.push({classFixture,issued:exactIssued});
+ }
  const delivery="shared_teaching_institution_delivery_self_api_v1";
  const inbox="shared_teaching_institution_review_inbox_self_api_v1";
  const offeringArgs={p_offering:offering,p_teacher_offer:teacherOffer.p_request};
@@ -82,6 +92,10 @@ export async function verifyInstitutionParticipation({rpc,fixture,offering,readE
  const readUnit="shared_teaching_private_study_sealed_unit_read_self_api_v1";
  const unitArgs={p_invitation_id:issued.invitationId,p_unit_id:fixture.original.unitId};
  assert.equal((await rpcOk(learner,readUnit,unitArgs)).unit.text,fixture.original.body);
+ for(const {classFixture} of scheduledIssues){
+  const read=await rpcOk(learner,readUnit,{p_invitation_id:issued.invitationId,p_unit_id:classFixture.unitId});
+  assert.equal(read.unit.text,classFixture.body,"each issued scheduled Class is retrievable at its exact sealed revision");
+ }
  await rpcDenied(teacher,readUnit,unitArgs);
  const answerArgs={p_invitation:issued.invitationId,p_unit:fixture.original.unitId,p_snapshot:issued.snapshotId,
   p_unit_revision:fixture.original.revisionId,p_activity:fixture.original.activityId};
