@@ -150,6 +150,20 @@ DECLARE
   v_identity uuid;
   v_class text;
 BEGIN
+  IF TG_OP = 'UPDATE' THEN
+    IF NEW.study_id IS DISTINCT FROM OLD.study_id OR NEW.is_fixture IS DISTINCT FROM OLD.is_fixture THEN
+      RAISE EXCEPTION 'Recorded Observatory study and fixture classification cannot be rewritten';
+    END IF;
+    IF TG_TABLE_NAME = 'condition_first_observatory_subjects' THEN
+      IF NEW.living_identity_id IS DISTINCT FROM OLD.living_identity_id THEN
+        RAISE EXCEPTION 'Recorded subject identity cannot be rewritten';
+      END IF;
+    ELSIF TG_TABLE_NAME = 'condition_first_observatory_condition_observations' THEN
+      IF NEW.subject_id IS DISTINCT FROM OLD.subject_id THEN
+        RAISE EXCEPTION 'Recorded observation subject cannot be rewritten';
+      END IF;
+    END IF;
+  END IF;
   IF COALESCE(NEW.is_fixture, true) THEN
     IF EXISTS (
       SELECT 1 FROM draft.condition_first_observatory_studies st
@@ -273,7 +287,7 @@ CREATE TRIGGER guard_condition_first_living_evidence_v1
 
 -- The inherited draft objects currently have broad anon/authenticated grants
 -- and no RLS. Close those paths BEFORE admitting real animal observations.
--- Preserve privileged server-side access; no new browser/user surface.
+-- Initial custody is owner-only; no direct service-role or browser access.
 DO $body$
 DECLARE item record;
 BEGIN
@@ -286,7 +300,7 @@ BEGIN
     EXECUTE format('ALTER TABLE %I.%I ENABLE ROW LEVEL SECURITY',
       item.schema_name,item.table_name);
     EXECUTE format(
-      'REVOKE ALL ON TABLE %I.%I FROM PUBLIC, anon, authenticated',
+      'REVOKE ALL ON TABLE %I.%I FROM PUBLIC, anon, authenticated, service_role',
       item.schema_name,item.table_name);
   END LOOP;
   FOR item IN
@@ -296,7 +310,7 @@ BEGIN
       AND c.relname LIKE 'condition_first_observatory_%'
   LOOP
     EXECUTE format(
-      'REVOKE ALL ON SEQUENCE %I.%I FROM PUBLIC, anon, authenticated',
+      'REVOKE ALL ON SEQUENCE %I.%I FROM PUBLIC, anon, authenticated, service_role',
       item.schema_name,item.sequence_name);
   END LOOP;
 END;
@@ -307,7 +321,7 @@ $body$;
 ALTER VIEW draft.v_condition_first_observatory_episode_state
   SET (security_invoker = true);
 REVOKE ALL ON TABLE draft.v_condition_first_observatory_episode_state
-  FROM PUBLIC, anon, authenticated;
+  FROM PUBLIC, anon, authenticated, service_role;
 
 ALTER TABLE draft.condition_first_living_identities_v1 ENABLE ROW LEVEL SECURITY;
 ALTER TABLE draft.condition_first_living_study_admissions_v1 ENABLE ROW LEVEL SECURITY;
