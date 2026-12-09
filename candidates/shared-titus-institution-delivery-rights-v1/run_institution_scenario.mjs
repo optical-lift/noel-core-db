@@ -88,7 +88,7 @@ if(process.env.RUN_SIGNED_SCHEDULE_PROBE==="1"){
  scheduleProbeResult=await verifySignedSchedule({request,publicRpc:rpc,fixture,offering,
   teacherOffer:first.teacherOffer.p_request,learnerOffer:first.learnerOffer.p_request,
   otherOffering:secondOffering.offering,otherTeacherOffer:second.teacherOffer.p_request,
-  otherLearnerOffer:second.learnerOffer.p_request,sessions:scheduleFixture.sessions,
+  otherLearnerOffer:second.learnerOffer.p_request,scheduleFixture,
   readClassText:async unitId=>{
    const item=fixture.original.scheduleUnits.find(x=>x.unitId===unitId);
    assert(item,"sealed Class source fixture exists");
