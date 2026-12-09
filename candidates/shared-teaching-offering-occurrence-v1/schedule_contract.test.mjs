@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {verifyReturnedScheduleAssociation} from "./signed_schedule_probe.mjs";
+import {assertQnaFixtureAnchors,verifyReturnedScheduleAssociation} from "./signed_schedule_probe.mjs";
 const dir=new URL(".",import.meta.url);
 const fixture=JSON.parse(readFileSync(new URL("./fixture.json",dir),"utf8"));
 const sql=readFileSync(new URL("./candidate.sql",dir),"utf8");
@@ -33,7 +33,26 @@ test("fictional five-week schedule has ordered dates and exact session shape",()
  assert.equal(fixture.cohortCapacity.source,"fictional_fixture_only");
  assert.equal(fixture.cohortCapacity.enforcedByCurrentOfferingContract,false);
 });
-test("Q&A rows reuse the exact fixture Class and sealed revision",()=>{
+test("Q&A rows match their configured lecture anchor session",()=>{
+ const sessions=fixture.sessions;
+ const expectedAnchorByQnaSession=new Map([[6,3],[12,8],[15,14]]);
+ for(const qa of sessions.filter(x=>x.deliveryKind==="live_qa")){
+  assert.equal(qa.anchorSessionNumber,expectedAnchorByQnaSession.get(qa.sessionNumber),
+   "fixture declares the intended earlier lecture anchor");
+  const anchor=sessions.find(x=>x.sessionNumber===qa.anchorSessionNumber);
+  assert(anchor);
+  assert.equal(anchor.deliveryKind,"recorded_lecture");
+  assert.equal(qa.classIndex,anchor.classIndex);
+  assert.equal(qa.unitId,anchor.unitId);
+  assert.equal(qa.unitRevisionId,anchor.unitRevisionId);
+  assert.equal(qa.snapshotId,anchor.snapshotId);
+ }
+ assert.doesNotThrow(()=>assertQnaFixtureAnchors(sessions));
+ const wrongAnchor=sessions.map(x=>({...x}));
+ wrongAnchor.find(x=>x.sessionNumber===12).classIndex=8;
+ assert.throws(()=>assertQnaFixtureAnchors(wrongAnchor),/classIndex/);
+});
+test("lecture reuse across sessions preserves exact sealed revisions",()=>{
  const sessions=fixture.sessions;
  const lectureClasses=new Map();
  for(const s of sessions.filter(x=>x.deliveryKind==="recorded_lecture")){
