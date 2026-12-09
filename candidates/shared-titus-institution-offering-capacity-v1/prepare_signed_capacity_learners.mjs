@@ -54,3 +54,31 @@ export async function prepareSignedCapacityLearners({
   assert.equal(new Set(learners.map(x=>x.actor.personId)).size,21);
   return learners;
 }
+
+
+// Run this phase against the exact institutional foundation before applying
+// capacity.sql. These invitations let the post-overlay signed probe verify
+// that an existing disclosure path cannot bypass capacity admission.
+export async function preparePreCapacityStudyInvitations({
+  rpc,teacher,offering,teacherOfferId,participants,sealedUnit,assertLocalLoopback
+}) {
+  assert.equal(typeof assertLocalLoopback,"function","loopback-only database guard required");
+  assert.equal(await assertLocalLoopback(),true,
+    "pre-capacity invitation fixture may run only against disposable loopback Supabase");
+  assert(teacher?.sub&&teacher?.accessToken&&teacher?.personId,
+    "actual signed teacher required");
+  assert.equal(participants.length,21,"exactly 21 independently signed participants required");
+  const invitations = new Map();
+  for (const participant of participants) {
+    assert(participant?.accepted===true&&participant?.actor?.personId&&participant?.learnerOfferId,
+      "current consented learner required before creating a pre-capacity fixture invitation");
+    const result=await rpc(teacher,"shared_teaching_institution_unit_issue_self_api_v1",{
+      p_offering:offering,p_teacher_offer:teacherOfferId,
+      p_learner_offer:participant.learnerOfferId,p_unit:sealedUnit,p_request:randomUUID()
+    });
+    assert.equal(result.status,200,"pre-capacity fictional Class invitation must be issued");
+    assert(result.data?.invitationId,"canonical issue contract must return its invitation id");
+    invitations.set(participant.actor.personId,result.data.invitationId);
+  }
+  return invitations;
+}
