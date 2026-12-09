@@ -16,6 +16,12 @@ jobs:
       startsWith(github.event.issue.title, 'Production release request:')
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout canonical main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+
       - name: Resolve governed release request
         id: request
         shell: bash
