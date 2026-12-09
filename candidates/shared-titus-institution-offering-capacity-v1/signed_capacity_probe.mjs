@@ -100,6 +100,9 @@ export async function verifyOfferingCapacity({
     p_learner_offer:loser.learnerOfferId,p_unit:sealedUnit,p_request:randomUUID()
   });
   denied(unadmittedIssue,"consented but non-admitted learner Class issuance");
+  denied(await call(loser.actor,"shared_teaching_scheduled_class_discovery_self_api_v1",{
+    p_offering_id:offering,p_teacher_offer_id:teacherOffer,p_learner_offer_id:loser.learnerOfferId
+  }),"consented but non-admitted learner schedule discovery");
   const priorInvitationId=await existingInvitationForLearner(loser.actor.personId);
   assert(priorInvitationId,"fixture must carry this learner's pre-capacity invitation");
   denied(await call(loser.actor,"shared_teaching_private_study_sealed_unit_read_self_api_v1",{
@@ -158,6 +161,14 @@ export async function verifyOfferingCapacity({
     p_teacher_offer:winner.teacherOfferId,p_explicit_consent:false
   });
   assert.equal(withdrawal.status,200,"participant withdraws through existing signed consent contract");
+  const winnerInvitationId=await existingInvitationForLearner(winner.actor.personId);
+  assert(winnerInvitationId,"withdrawn learner retains an exact historical invitation for the denial check");
+  denied(await call(winner.actor,"shared_teaching_private_study_sealed_unit_read_self_api_v1",{
+    p_invitation_id:winnerInvitationId,p_unit_id:sealedUnit
+  }),"withdrawal immediately ends current Class access");
+  denied(await call(winner.actor,"shared_teaching_scheduled_class_discovery_self_api_v1",{
+    p_offering_id:offering,p_teacher_offer_id:teacherOffer,p_learner_offer_id:winner.learnerOfferId
+  }),"withdrawal immediately ends current schedule access");
   const historyAfterWithdrawal=await readHistory([offering,otherOffering]);
   const admittedIdsAfter=historyAfterWithdrawal.admissions.filter(e=>e.offering_id===offering)
     .map(e=>e.admission_event_id).sort();
