@@ -181,7 +181,7 @@ begin
     )
   );
 end;
-$function$
+$function$;
 
 REVOKE ALL ON FUNCTION atlas.principal_capacity_day_calculation_internal_v1(uuid,date) FROM PUBLIC,anon,authenticated,service_role;
 -- Keep existing entrypoint OID, exact signature, owner, ACL, volatility and
