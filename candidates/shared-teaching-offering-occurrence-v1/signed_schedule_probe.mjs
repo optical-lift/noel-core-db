@@ -66,7 +66,7 @@ export async function verifySignedSchedule({
  for(const occurrence of occurrences){
   const bound=await request(scheduler,calendarBind,{
    p_ledger_id:fixture.ledgerId,p_occurrence_id:occurrence.occurrenceId,
-   p_role_keys:["teaching"],p_metadata:{fixtureOnly:true},p_provenance:{source:"signed_schedule_probe"}
+   p_role_keys:[],p_metadata:{fixtureOnly:true},p_provenance:{source:"signed_schedule_probe"}
   },"atlas");
   assertOk(bound,"signed Ledger calendar binding");
  }
