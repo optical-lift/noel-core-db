@@ -5,6 +5,7 @@ import {readFileSync} from "node:fs";
 const sql=readFileSync(new URL("./capacity.sql",import.meta.url),"utf8");
 const probe=readFileSync(new URL("./signed_capacity_probe.mjs",import.meta.url),"utf8");
 const setup=readFileSync(new URL("./prepare_signed_capacity_learners.mjs",import.meta.url),"utf8");
+const runner=readFileSync(new URL("./run_signed_capacity_clone.mjs",import.meta.url),"utf8");
 
 test("capacity belongs to each Teaching Offering and is not a universal default",()=>{
   assert.match(sql,/ADD COLUMN learner_capacity integer NULL/);
@@ -48,7 +49,7 @@ test("consented non-admitted learner cannot retrieve a previously issued sealed 
   assert.match(setup,/shared_teaching_institution_unit_issue_self_api_v1/);
   assert.match(probe,/existingInvitationForLearner/);
   assert.match(probe,/shared_teaching_private_study_sealed_unit_read_self_api_v1/);
-  assert.match(probe,/consented but non-admitted learner retrieval through an existing invitation/);
+  assert.match(probe,/consented but non-admitted learner retrieval through an existing invitation/);\n  assert.match(probe,/consented but non-admitted learner schedule discovery/);\n  assert.match(probe,/withdrawal immediately ends current Class access/);\n  assert.match(probe,/withdrawal immediately ends current schedule access/);
 });
 
 test("signed fixture prepares separate self-consented learners only on loopback",()=>{
@@ -71,6 +72,21 @@ test("every SQL function has balanced dollar-quoted body delimiters",()=>{
   assert.doesNotMatch(sql,/\bAS \$\s*\n/);
 });
 
+test("two-phase disposable clone runner guards identity, pins bytes, and orders setup before overlay",()=>{
+  assert.match(runner,/assertLoopbackDatabase\(dbUrl\)/);
+  assert.match(runner,/supabase",\["status","-o","env"\]/);
+  assert.match(runner,/assert\.equal\(cliDb,dbUrl/);
+  assert.match(runner,/actualSqlSha256,expectedCapacitySqlSha256/);
+  const phaseOne=runner.indexOf("prepareSignedCapacityLearners");
+  const preInvite=runner.indexOf("preparePreCapacityStudyInvitations");
+  const apply=runner.indexOf('"psql",[dbUrl,"-X","-v","ON_ERROR_STOP=1","-f",sqlPath]');
+  const probe=runner.indexOf("verifyOfferingCapacity({");
+  assert(phaseOne>0&&preInvite>phaseOne&&apply>preInvite&&probe>apply,
+    "signed fixture/invitations precede the capacity overlay, and signed proof follows it");
+  assert.match(runner,/NOTIFY pgrst, 'reload schema'/);
+  assert.match(runner,/capacity SQL bytes must match their admitted pin/);
+});
+
 test("fictional fixture model admits one competitor for the last place",async()=>{
   let occupied=19,capacity=20,tail=Promise.resolve();
   const admit=()=>{const next=tail.then(()=>{if(occupied>=capacity)return false;occupied++;return true;});tail=next.catch(()=>{});return next;};
@@ -81,7 +97,7 @@ test("fictional fixture model admits one competitor for the last place",async()=
 
 
 test("schedule discovery also requires current capacity admission",()=>{
-  assert.match(sql,/CREATE OR REPLACE FUNCTION public\.shared_teaching_scheduled_class_discovery_self_api_v1/);
+  assert.match(sql,/CREATE OR REPLACE FUNCTION public\\.shared_teaching_scheduled_class_discovery_self_api_v1/);
   const start=sql.indexOf("CREATE OR REPLACE FUNCTION public.shared_teaching_scheduled_class_discovery_self_api_v1");
   const end=sql.indexOf("$capacity_schedule$;",start);
   const body=sql.slice(start,end);
