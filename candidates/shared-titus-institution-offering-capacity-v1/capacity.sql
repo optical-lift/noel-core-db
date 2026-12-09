@@ -123,7 +123,7 @@ END $$;
 CREATE FUNCTION public.shared_teaching_institution_offering_capacity_read_self_api_v1(
   p_offering uuid
 ) RETURNS jsonb
-LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE o atlas.teaching_course_offerings%ROWTYPE; occupied integer;
 BEGIN
   SELECT * INTO o FROM atlas.teaching_course_offerings WHERE id=p_offering;
