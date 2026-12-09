@@ -128,15 +128,24 @@ def main():
       VALUES('{person(105)}','titus_institution_account_management','Fictional account manager','active',
         'entity','{entity}',jsonb_build_object('ledgerId','{canonical}'),ARRAY['invite','withdraw','cancel'],
         'clone_validation_fixture','{{"cloneFixture":true}}');
+      INSERT INTO ledger.seats(ledger_id,person_entity_id,seat_state,seat_basis)
+      VALUES('{canonical}','{person(105)}','active',
+        jsonb_build_object('cloneFixture',true,'fixtureRole','fictional schedule administrator'));
+      INSERT INTO reality.responsibility_relations(carrier_person_entity_id,responsibility_key,title,relation_state,
+        jurisdiction_kind,jurisdiction_entity_id,scope,permitted_operations,establishment_kind,establishment_basis)
+      VALUES('{person(105)}','institutional_schedule_operations','Fictional schedule administrator','active',
+        'entity','{entity}',jsonb_build_object('ledgerIds',jsonb_build_array('{canonical}'::text)),
+        ARRAY['recurrence.write','calendar.write'],'clone_validation_fixture',
+        jsonb_build_object('cloneFixture',true,'fixture','signed_titus_scheduling_acceptance','ledgerId','{canonical}'));
       COMMIT;
     """)
     assert_person_correspondence(sql)
     # Tokens flow once over private stdin to a loopback-only process. No stdout or file.
-    payload=dict(api=api,key=key,db=a.db_url,actors=tokens,canonicalLedgerId=canonical,atlasLedgerId=atlas,institutionId=entity)
+    payload=dict(api=api,key=key,db=a.db_url,actors=tokens,canonicalLedgerId=canonical,atlasLedgerId=atlas,foreignLedgerId=person(306),institutionId=entity)
     child=Path(a.candidate_dir).resolve() / "run_institution_scenario.mjs"
     run=subprocess.run(["node",str(child)],input=json.dumps(payload),text=True,capture_output=True,timeout=180)
     if run.returncode != 0:
-        pattern=r"TITUS_DIAGNOSTIC stage=(startup|setup|rights|offering|participation|offering2|participation2|isolation|personal|ending|offering3|race) operation=[a-z0-9_]{1,100} status=[0-9]{1,3} code=(none|[A-Z0-9]{5,8}) site=(none|[A-Za-z0-9_.-]+\.mjs:[0-9]+)"
+        pattern=r"TITUS_DIAGNOSTIC stage=(startup|setup|rights|offering|participation|offering2|participation2|scheduled-teaching|isolation|personal|ending|offering3|race|withdrawn-schedule|revoked-schedule-right) operation=[a-z0-9_]{1,100} status=[0-9]{1,3} code=(none|[A-Z0-9]{5,8}) site=(none|[A-Za-z0-9_.-]+\.mjs:[0-9]+)"
         diagnostic=next((line for line in reversed(run.stderr.splitlines()) if re.fullmatch(pattern,line)),None)
         raise RuntimeError(diagnostic or "signed child failed without a sanitized diagnostic")
     expected="PASS signed institutional rights, personal compatibility, two-Offering isolation, issuance, private writing, submission discovery, feedback, withdrawal and competing issue/withdrawal"
