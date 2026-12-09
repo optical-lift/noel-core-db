@@ -39,12 +39,12 @@ AS $shape$
    (p).ledger_id IS NOT NULL AND (p).delegating_seat_id IS NULL
    AND (p).max_execution_class='read'
    AND cardinality((p).allowed_command_keys)=1
-   AND (p).allowed_command_keys[1] IN ('operational.ledger.discover','teaching.institution.course.discover')
+   AND ((p).allowed_command_keys)[1] IN ('operational.ledger.discover','teaching.institution.course.discover')
    AND (p).denied_command_keys=ARRAY[]::text[]
    AND (p).scope=jsonb_build_object('targetKinds',jsonb_build_array('ledger'),
                          'targetIds',jsonb_build_array((p).ledger_id::text))
    AND (p).confirmation_policy='{"forceAllCommits":false}'::jsonb
-   AND (p).purpose='Owner-approved private ChatGPT operational discovery '||(p).allowed_command_keys[1]
+   AND (p).purpose='Owner-approved private ChatGPT operational discovery '||((p).allowed_command_keys)[1]
    AND (p).created_by_user_id IS NOT NULL
    AND (p).basis->>'establishedBy'='principal_self_api'
    AND (p).basis->>'userId'=(p).created_by_user_id::text,
