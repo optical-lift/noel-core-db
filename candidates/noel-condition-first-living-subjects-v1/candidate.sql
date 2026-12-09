@@ -58,32 +58,33 @@ ALTER TABLE draft.condition_first_observatory_condition_observations
 
 CREATE TABLE draft.condition_first_living_relationships_v1 (
   relationship_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  subject_identity_id uuid NOT NULL
-    REFERENCES draft.condition_first_living_identities_v1(living_identity_id)
-    ON DELETE RESTRICT,
-  related_identity_id uuid NOT NULL
-    REFERENCES draft.condition_first_living_identities_v1(living_identity_id)
-    ON DELETE RESTRICT,
+  study_id bigint NOT NULL REFERENCES draft.condition_first_observatory_studies(study_id) ON DELETE RESTRICT,
+  subject_identity_id uuid NOT NULL REFERENCES draft.condition_first_living_identities_v1(living_identity_id) ON DELETE RESTRICT,
+  related_identity_id uuid REFERENCES draft.condition_first_living_identities_v1(living_identity_id) ON DELETE RESTRICT,
+  related_party_reference text,
   relationship_kind text NOT NULL CHECK (relationship_kind IN
-    ('biological_mother','biological_father','maternal_caregiver',
-     'group_member','observed_association','other')),
+    ('biological_mother','biological_father','maternal_caregiver','group_member',
+     'observed_association','ownership','stewardship','other')),
   evidence_basis text NOT NULL CHECK (evidence_basis IN
-    ('direct_observation','original_record','custodian_report',
-     'seller_report','inference')),
+    ('direct_observation','original_record','custodian_report','seller_report','inference')),
   evidence_reference text NOT NULL CHECK (length(btrim(evidence_reference)) > 0),
   asserted_state text NOT NULL DEFAULT 'reported'
-    CHECK (asserted_state IN ('reported','observed','corroborated',
-                              'contested','retracted')),
+    CHECK (asserted_state IN ('reported','observed','corroborated','contested','retracted')),
   observed_at timestamptz,
+  effective_from timestamptz,
+  effective_to timestamptz,
+  supersedes_relationship_id bigint REFERENCES draft.condition_first_living_relationships_v1(relationship_id) ON DELETE RESTRICT,
   recorded_at timestamptz NOT NULL DEFAULT now(),
-  CHECK (subject_identity_id <> related_identity_id)
+  CHECK (subject_identity_id <> related_identity_id),
+  CHECK (effective_to IS NULL OR effective_from IS NULL OR effective_to >= effective_from),
+  CHECK ((relationship_kind IN ('ownership','stewardship') AND related_identity_id IS NULL AND related_party_reference IS NOT NULL AND length(btrim(related_party_reference))>0)
+      OR (relationship_kind NOT IN ('ownership','stewardship') AND related_identity_id IS NOT NULL AND related_party_reference IS NULL))
 );
-CREATE INDEX condition_first_living_relationship_subject_v1_idx
-  ON draft.condition_first_living_relationships_v1(subject_identity_id, relationship_kind);
-CREATE INDEX condition_first_living_relationship_related_v1_idx
-  ON draft.condition_first_living_relationships_v1(related_identity_id);
+CREATE INDEX condition_first_living_relationship_subject_v1_idx ON draft.condition_first_living_relationships_v1(subject_identity_id, relationship_kind, recorded_at);
+CREATE INDEX condition_first_living_relationship_related_v1_idx ON draft.condition_first_living_relationships_v1(related_identity_id) WHERE related_identity_id IS NOT NULL;
+CREATE INDEX condition_first_living_relationship_study_v1_idx ON draft.condition_first_living_relationships_v1(study_id, recorded_at);
 COMMENT ON TABLE draft.condition_first_living_relationships_v1 IS
-  'Evidence-bearing relationship assertions, including competing ancestry claims; reporting a relationship does not certify it.';
+  'Append-only, evidence-bearing ancestry, ownership and stewardship assertions; correction is a linked assertion, never an overwrite.';
 
 CREATE TABLE draft.condition_first_living_evidence_v1 (
   evidence_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -108,6 +109,7 @@ CREATE TABLE draft.condition_first_living_evidence_v1 (
   evidence_state text NOT NULL DEFAULT 'reported'
     CHECK (evidence_state IN ('reported','observed','corroborated',
                               'contested','retracted')),
+  supersedes_evidence_id bigint REFERENCES draft.condition_first_living_evidence_v1(evidence_id) ON DELETE RESTRICT,
   recorded_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX condition_first_living_evidence_identity_v1_idx
@@ -123,6 +125,9 @@ RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER
 SET search_path = pg_catalog, draft
 AS $body$
 BEGIN
+  IF TG_OP = 'DELETE' THEN
+    RAISE EXCEPTION 'Permanent living identities cannot be deleted';
+  END IF;
   IF NEW.living_identity_id IS DISTINCT FROM OLD.living_identity_id
      OR NEW.identity_key IS DISTINCT FROM OLD.identity_key
      OR NEW.subject_class IS DISTINCT FROM OLD.subject_class THEN
@@ -132,7 +137,7 @@ BEGIN
 END;
 $body$;
 CREATE TRIGGER guard_condition_first_living_identity_constancy_v1
-  BEFORE UPDATE ON draft.condition_first_living_identities_v1
+  BEFORE UPDATE OR DELETE ON draft.condition_first_living_identities_v1
   FOR EACH ROW
   EXECUTE FUNCTION draft.guard_condition_first_living_identity_constancy_v1();
 
@@ -161,6 +166,11 @@ BEGIN
     ELSIF TG_TABLE_NAME = 'condition_first_observatory_condition_observations' THEN
       IF NEW.subject_id IS DISTINCT FROM OLD.subject_id THEN
         RAISE EXCEPTION 'Recorded observation subject cannot be rewritten';
+      END IF;
+      IF NEW.evidence_source_type IS DISTINCT FROM OLD.evidence_source_type
+         OR NEW.condition_domain IS DISTINCT FROM OLD.condition_domain
+         OR NEW.evidence_temporality IS DISTINCT FROM OLD.evidence_temporality THEN
+        RAISE EXCEPTION 'Recorded observation evidence classification cannot be rewritten';
       END IF;
     END IF;
   END IF;
@@ -282,8 +292,83 @@ END;
 $body$;
 
 CREATE TRIGGER guard_condition_first_living_evidence_v1
-  BEFORE INSERT OR UPDATE ON draft.condition_first_living_evidence_v1
+  BEFORE INSERT ON draft.condition_first_living_evidence_v1
   FOR EACH ROW EXECUTE FUNCTION draft.guard_condition_first_living_evidence_v1();
+
+CREATE FUNCTION draft.guard_condition_first_living_history_v1()
+RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER
+SET search_path = pg_catalog, draft
+AS $body$
+DECLARE prior record;
+BEGIN
+  IF TG_OP <> 'INSERT' THEN
+    RAISE EXCEPTION 'Research history is immutable; append a superseding record';
+  END IF;
+  IF TG_TABLE_NAME = 'condition_first_living_evidence_v1'
+     AND NEW.supersedes_evidence_id IS NOT NULL THEN
+    SELECT study_id,living_identity_id,observation_id INTO prior
+    FROM draft.condition_first_living_evidence_v1
+    WHERE evidence_id=NEW.supersedes_evidence_id;
+    IF NOT FOUND OR prior.study_id IS DISTINCT FROM NEW.study_id
+       OR prior.living_identity_id IS DISTINCT FROM NEW.living_identity_id
+       OR prior.observation_id IS DISTINCT FROM NEW.observation_id THEN
+      RAISE EXCEPTION 'Superseding evidence must retain study, identity and observation';
+    END IF;
+  ELSIF TG_TABLE_NAME = 'condition_first_living_relationships_v1' THEN
+    IF NOT EXISTS (
+      SELECT 1 FROM draft.condition_first_observatory_studies st
+      JOIN draft.condition_first_living_study_admissions_v1 a ON a.study_id=st.study_id
+      JOIN draft.condition_first_observatory_subjects s ON s.study_id=st.study_id
+      WHERE st.study_id=NEW.study_id AND st.status='active_nonhuman_observation'
+        AND st.real_human_data_authorized=false AND a.revoked_at IS NULL
+        AND a.admission_scope='observation_only' AND a.nonhuman_only
+        AND s.living_identity_id=NEW.subject_identity_id AND s.is_fixture=false
+    ) THEN
+      RAISE EXCEPTION 'Relationship assertions require an admitted nonhuman subject/study';
+    END IF;
+    IF NEW.supersedes_relationship_id IS NOT NULL THEN
+      SELECT study_id,subject_identity_id,relationship_kind INTO prior
+      FROM draft.condition_first_living_relationships_v1
+      WHERE relationship_id=NEW.supersedes_relationship_id;
+      IF NOT FOUND OR prior.study_id IS DISTINCT FROM NEW.study_id
+         OR prior.subject_identity_id IS DISTINCT FROM NEW.subject_identity_id
+         OR prior.relationship_kind IS DISTINCT FROM NEW.relationship_kind THEN
+        RAISE EXCEPTION 'Superseding relationship must retain study, subject and kind';
+      END IF;
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$body$;
+CREATE TRIGGER guard_condition_first_living_evidence_history_v1
+  BEFORE INSERT OR UPDATE OR DELETE ON draft.condition_first_living_evidence_v1
+  FOR EACH ROW EXECUTE FUNCTION draft.guard_condition_first_living_history_v1();
+CREATE TRIGGER guard_condition_first_living_relationship_history_v1
+  BEFORE INSERT OR UPDATE OR DELETE ON draft.condition_first_living_relationships_v1
+  FOR EACH ROW EXECUTE FUNCTION draft.guard_condition_first_living_history_v1();
+
+CREATE FUNCTION draft.guard_condition_first_living_admission_history_v1()
+RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER
+SET search_path = pg_catalog, draft
+AS $body$
+BEGIN
+  IF TG_OP = 'DELETE' THEN RAISE EXCEPTION 'Admission history cannot be deleted'; END IF;
+  IF NEW.study_id IS DISTINCT FROM OLD.study_id
+     OR NEW.admission_scope IS DISTINCT FROM OLD.admission_scope
+     OR NEW.nonhuman_only IS DISTINCT FROM OLD.nonhuman_only
+     OR NEW.authorized_by IS DISTINCT FROM OLD.authorized_by
+     OR NEW.authorization_reference IS DISTINCT FROM OLD.authorization_reference
+     OR NEW.authorized_at IS DISTINCT FROM OLD.authorized_at
+     OR OLD.revoked_at IS NOT NULL OR NEW.revoked_at IS NULL
+     OR NEW.revocation_reference IS NULL OR length(btrim(NEW.revocation_reference))=0 THEN
+    RAISE EXCEPTION 'Admission changes must be one-way referenced revocation; authorization history is immutable';
+  END IF;
+  RETURN NEW;
+END;
+$body$;
+CREATE TRIGGER guard_condition_first_living_admission_history_v1
+  BEFORE UPDATE OR DELETE ON draft.condition_first_living_study_admissions_v1
+  FOR EACH ROW EXECUTE FUNCTION draft.guard_condition_first_living_admission_history_v1();
 
 -- The inherited draft objects currently have broad anon/authenticated grants
 -- and no RLS. Close those paths BEFORE admitting real animal observations.
