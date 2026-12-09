@@ -11,7 +11,7 @@ import {randomUUID} from "node:crypto";
 
 export async function prepareInstitutionScenario({
   rpc, manager, author, administrator, teacher, learner, outsider,
-  unadmittedRoot, canonicalLedgerId, atlasLedgerId, institutionId,
+  unadmittedRoot, canonicalLedgerId, atlasLedgerId, foreignLedgerId, institutionId,
   activateTeaching, captureOriginal, assertOriginal
 }){
   const actors=[manager,author,administrator,teacher,learner,outsider,unadmittedRoot];
@@ -88,7 +88,7 @@ export async function prepareInstitutionScenario({
   return {manager,author,administrator,teacher,learner,outsider,unadmittedRoot,
     courseId:original.courseId,courseVersionId:original.courseVersionId,
     foreignVersionId:foreign.courseVersionId,ledgerId:atlasLedgerId,
-    canonicalLedgerId,institutionId,original,foreign,assertOriginsUnchanged};
+    canonicalLedgerId,atlasLedgerId,foreignLedgerId,institutionId,original,foreign,assertOriginsUnchanged};
 }
 
 export async function verifyInstitutionOffering({rpc,fixture,readOffering}){
