@@ -220,6 +220,95 @@ BEGIN
  IF (SELECT to_jsonb(j) FROM transcript_core.processing_jobs j WHERE id=current_setting('test.render_intent_id')::uuid)
  IS DISTINCT FROM current_setting('test.pending_row')::jsonb THEN RAISE EXCEPTION 'PENDING_RECOVERY_MUTATED_ROW'; END IF;
 END $pending_unchanged$;
+-- B4c-3b-4b: rollback-only hold, exact recovery and existing job exclusion.
+DO $review_acl$
+DECLARE a text;
+BEGIN
+ FOREACH a IN ARRAY ARRAY['anon','authenticated','service_role','transcript_core_private_callback_runtime_v1',
+ 'transcript_core_private_callback_executor_v1','transcript_core_moonwell_job_runtime_v1'] LOOP
+ IF has_function_privilege(a,'transcript_core_worker_v1.hold_render_review_v1(uuid,uuid,integer,uuid,text,text)','EXECUTE')
+ OR has_function_privilege(a,'transcript_core_worker_v1.recover_render_review_v1(uuid,uuid,integer,uuid,text,text)','EXECUTE')
+ THEN RAISE EXCEPTION 'UNEXPECTED_RENDER_REVIEW_ACCESS: %',a; END IF;
+ END LOOP;
+END $review_acl$;
+GRANT EXECUTE ON FUNCTION transcript_core_worker_v1.hold_render_review_v1(uuid,uuid,integer,uuid,text,text),
+ transcript_core_worker_v1.recover_render_review_v1(uuid,uuid,integer,uuid,text,text)
+ TO transcript_core_moonwell_job_runtime_v1;
+CREATE FUNCTION pg_temp.review_hold(p_lease uuid DEFAULT current_setting('test.render_lease')::uuid,
+ p_sha text DEFAULT repeat('7',64),p_attempt integer DEFAULT 1) RETURNS jsonb LANGUAGE sql AS $hold$
+ SELECT transcript_core_worker_v1.hold_render_review_v1('32000000-0000-4000-8000-000000000001',
+ current_setting('test.render_intent_id')::uuid,p_attempt,p_lease,current_setting('test.render_intent_hash'),p_sha)
+$hold$;
+CREATE FUNCTION pg_temp.review_recover(p_lease uuid DEFAULT current_setting('test.render_lease')::uuid,
+ p_sha text DEFAULT repeat('7',64),p_attempt integer DEFAULT 1) RETURNS jsonb LANGUAGE sql AS $recover$
+ SELECT transcript_core_worker_v1.recover_render_review_v1('32000000-0000-4000-8000-000000000001',
+ current_setting('test.render_intent_id')::uuid,p_attempt,p_lease,current_setting('test.render_intent_hash'),p_sha)
+$recover$;
+SAVEPOINT review_hold;
+SET LOCAL SESSION AUTHORIZATION transcript_core_moonwell_job_runtime_v1;
+DO $wait$
+DECLARE r jsonb; h jsonb;
+BEGIN
+ r:=pg_temp.review_recover();
+ IF r->>'state' IS DISTINCT FROM 'not_committed' OR r->'receipt' IS DISTINCT FROM 'null'::jsonb
+ THEN RAISE EXCEPTION 'REVIEW_PENDING_RECOVERY_MISMATCH'; END IF;
+END $wait$;
+SELECT pg_temp.intent_deny('SELECT pg_temp.review_hold(gen_random_uuid())','22023','OUTBOUND_LEASE_DENIED');
+SELECT pg_temp.intent_deny('SELECT pg_temp.review_hold(p_attempt=>2)','42501','OUTBOUND_REVIEW_UNAVAILABLE');
+SELECT pg_temp.intent_deny('SELECT pg_temp.review_hold(p_sha=>''invalid'')','22023','EXACT_RENDER_REVIEW_REQUIRED');
+DO $hold$
+DECLARE h jsonb; r jsonb;
+BEGIN
+ h:=pg_temp.review_hold();
+ IF h->>'status' IS DISTINCT FROM 'awaiting_review' OR h->'attempt' IS DISTINCT FROM '1'::jsonb
+ OR h->>'reviewEvidenceSha256' IS DISTINCT FROM repeat('7',64)
+ OR h->'leaseId' IS DISTINCT FROM 'null'::jsonb OR h->'leaseExpiresAt' IS DISTINCT FROM 'null'::jsonb
+ OR h->'retryAt' IS DISTINCT FROM 'null'::jsonb OR h->'reason' IS DISTINCT FROM 'null'::jsonb
+ OR h->'dispatch_approved' IS DISTINCT FROM 'false'::jsonb OR h->'publication_approved' IS DISTINCT FROM 'false'::jsonb
+ THEN RAISE EXCEPTION 'REVIEW_HOLD_RECEIPT_MISMATCH'; END IF;
+ r:=pg_temp.review_recover();
+ IF r->>'state' IS DISTINCT FROM 'committed' OR r->'receipt' IS DISTINCT FROM h
+ OR r->>'currentStatus' IS DISTINCT FROM 'awaiting_review' THEN RAISE EXCEPTION 'REVIEW_RECOVERY_MISMATCH'; END IF;
+ IF transcript_core_worker_v1.claim_render_next_v1('32000000-0000-4000-8000-000000000001') IS NOT NULL
+ OR transcript_core_worker_v1.claim_next_v1('32000000-0000-4000-8000-000000000001') IS NOT NULL
+ OR transcript_core_worker_v1.reap_next_exhausted_v1('32000000-0000-4000-8000-000000000001') IS NOT NULL
+ THEN RAISE EXCEPTION 'WAITING_JOB_ACQUIRED_OR_REAPED'; END IF;
+END $hold$;
+SELECT pg_temp.intent_deny('SELECT pg_temp.review_hold()','42501','OUTBOUND_REVIEW_UNAVAILABLE');
+SELECT pg_temp.intent_deny('SELECT pg_temp.review_recover(gen_random_uuid())','42501','OUTBOUND_REVIEW_UNAVAILABLE');
+SELECT pg_temp.intent_deny('SELECT pg_temp.review_recover(p_sha=>repeat(''8'',64))','42501','OUTBOUND_REVIEW_UNAVAILABLE');
+SELECT pg_temp.intent_deny('SELECT pg_temp.render_fail(true)','22023','OUTBOUND_LEASE_DENIED');
+SELECT pg_temp.intent_deny('SELECT pg_temp.render_recover(current_setting(''test.render_lease'')::uuid)','42501','OUTBOUND_RENDER_RECOVERY_UNAVAILABLE');
+RESET SESSION AUTHORIZATION;
+DO $held_row$
+BEGIN
+ IF NOT EXISTS(SELECT 1 FROM transcript_core.processing_jobs WHERE id=current_setting('test.render_intent_id')::uuid
+ AND status='partially_processed' AND attempt=1 AND outbound_review_attempt=1
+ AND outbound_lease_id IS NULL AND outbound_lease_expires_at IS NULL AND outbound_retry_at IS NULL AND error_code IS NULL
+ AND outbound_review_evidence_sha256=repeat('7',64)
+ AND outbound_review_lease_sha256=encode(sha256(convert_to(current_setting('test.render_lease'),'UTF8')),'hex')
+ AND outbound_render_output_proposal IS NULL AND outbound_completion_receipt IS NULL)
+ THEN RAISE EXCEPTION 'REVIEW_ROW_MISMATCH'; END IF;
+END $held_row$;
+SELECT pg_temp.intent_deny('SELECT pg_temp.render_complete(current_setting(''test.render_lease'')::uuid)','22023','OUTBOUND_LEASE_DENIED');
+SET LOCAL ROLE transcript_core_outbound_job_writer_v1;
+SELECT pg_temp.intent_deny(format('UPDATE transcript_core.processing_jobs SET outbound_review_evidence_sha256=repeat(''8'',64) WHERE id=%L',
+ current_setting('test.render_intent_id')),'42501','OUTBOUND_REVIEW_CHECKPOINT_IMMUTABLE');
+SELECT pg_temp.intent_deny(format('SELECT transcript_core.apply_outbound_job_lease_v1(%L,%L,%L,1,NULL)',
+ current_setting('test.render_intent_id'),'resume_review','31000000-0000-4000-8000-000000000009'),'22023','OUTBOUND_OPERATION_UNSUPPORTED');
+SELECT transcript_core.apply_outbound_job_lease_v1(current_setting('test.render_intent_id')::uuid,'cancel',NULL,1,NULL);
+RESET ROLE;
+SET LOCAL SESSION AUTHORIZATION transcript_core_moonwell_job_runtime_v1;
+DO $cancelled$
+DECLARE r jsonb;
+BEGIN
+ r:=pg_temp.review_recover();
+ IF r->>'state' IS DISTINCT FROM 'committed' OR r->>'currentStatus' IS DISTINCT FROM 'cancelled'
+ OR r#>>'{receipt,status}' IS DISTINCT FROM 'awaiting_review' THEN RAISE EXCEPTION 'REVIEW_CANCEL_RECOVERY_MISMATCH'; END IF;
+END $cancelled$;
+RESET SESSION AUTHORIZATION;
+ROLLBACK TO SAVEPOINT review_hold;
+SELECT 'OUTBOUND_RENDER_REVIEW_HOLD_PASS: same row, exact recovery, no claim/reap, immutable checkpoint, cancellation, ACLs' AS result;
 SAVEPOINT retry_failure;
 SET LOCAL SESSION AUTHORIZATION transcript_core_moonwell_job_runtime_v1;
 DO $retry$

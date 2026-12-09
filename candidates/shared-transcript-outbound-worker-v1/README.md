@@ -116,3 +116,27 @@ full consumers/constraints census before DDL; no generic status change
 in this tranche. Signed selection, expiry/revocation and cancel/review
 races, journal recovery, and non-table master support still outstanding.
 No source or consent data, production, host, or credentials touched.
+
+## B4c-3b-4b — durable review hold and exact recovery (held)
+
+Prior logical kernel 6ed050f7f75befd4309a4f99da868cb8c50fd33b isolated
+48215933634 and custody 48215933655 passed, including 4 positive/15 negative
+review cases and existing proofs. Same-row checkpoint stores only review
+evidence SHA, surrendered lease SHA, attempt and server request time.
+The existing physical partially_processed enum is mapped to logical
+awaiting_review only for render jobs by the outbound constraint; old generic
+job types retain existing behavior. Exact source/assignment/producer/admission
+and live lease required to hold. No attempt increment; no active lease,
+retry or completion. Normal claim/reap exclude held jobs. Generic primitive
+cannot hold/resume; internal cancellation preserves checkpoint. Historical
+recovery matches exact input, attempt, lease digest, review evidence and
+current producer/assignment; distinguishes committed hold (including later
+cancellation) from still-active not-committed. No voice or dispatch grant
+from receipt. Worker-supplied evidence digest is a commitment, NOT actual
+media verification or human approval. New endpoints remain ungranted.
+Proof is included in already selected render recovery source/proof; no
+workflow changes. Full installed-schema and application consumer census,
+review evidence construction, resume after independently verified exact
+selection, completion fence, admission renewal policy, concurrency and
+client journal integration remain gates. No live mutation, credentials,
+voice authorization, or publication.
