@@ -731,3 +731,27 @@ REVOKE ALL ON FUNCTION transcript_core_worker_v1.read_render_stage_v1(uuid,uuid,
  FROM PUBLIC,anon,authenticated,service_role,transcript_core_private_callback_runtime_v1,
  transcript_core_private_callback_executor_v1,transcript_core_moonwell_job_runtime_v1;
 COMMIT;
+
+
+-- HELD B4c-3b-4h: fixed managed completion in the existing private callback
+-- namespace. NO EXECUTE grant: extending the released two-operation executor
+-- requires a separate owner decision and protected authority proof.
+BEGIN;
+CREATE FUNCTION transcript_core_callback_v1.private_complete_outbound_listening_v1(
+ p_production_id uuid,p_manuscript_revision_id uuid,p_master_ordinal integer,
+ p_delivery_profile_id uuid,p_profile_rule_version text,p_profile_configuration jsonb,
+ p_timeline_manifest jsonb,p_evidence jsonb,p_job uuid,p_attempt integer,p_lease uuid,p_output jsonb
+) RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $callback$
+BEGIN
+ IF p_job IS NULL OR p_attempt IS NULL OR p_attempt NOT BETWEEN 1 AND 3 OR p_lease IS NULL
+ THEN RAISE EXCEPTION USING ERRCODE='22023',MESSAGE='EXACT_OUTBOUND_COMPLETION_JOB_REQUIRED'; END IF;
+ RETURN transcript_core.complete_verified_listening_with_output_internal_v1(
+ p_production_id,p_manuscript_revision_id,p_master_ordinal,p_delivery_profile_id,
+ p_profile_rule_version,p_profile_configuration,p_timeline_manifest,p_evidence,
+ p_job,p_attempt,p_lease,p_output);
+END $callback$;
+ALTER FUNCTION transcript_core_callback_v1.private_complete_outbound_listening_v1(uuid,uuid,integer,uuid,text,jsonb,jsonb,jsonb,uuid,integer,uuid,jsonb) OWNER TO postgres;
+REVOKE ALL ON FUNCTION transcript_core_callback_v1.private_complete_outbound_listening_v1(uuid,uuid,integer,uuid,text,jsonb,jsonb,jsonb,uuid,integer,uuid,jsonb)
+ FROM PUBLIC,anon,authenticated,service_role,transcript_core_private_callback_runtime_v1,
+ transcript_core_private_callback_executor_v1,transcript_core_moonwell_job_runtime_v1,transcript_core_outbound_job_writer_v1;
+COMMIT;

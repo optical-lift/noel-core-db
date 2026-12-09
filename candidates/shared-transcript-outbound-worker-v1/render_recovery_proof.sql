@@ -162,13 +162,13 @@ CREATE FUNCTION pg_temp.render_proposal() RETURNS jsonb LANGUAGE sql AS $proposa
  'timelineSha256',repeat('4',64),'artifactByteSize',50,'dispatch_approved',false,'publication_approved',false)
  FROM (SELECT current_setting('test.render_descriptor')::jsonb d) x
 $proposal$;
-CREATE FUNCTION pg_temp.render_complete(p_lease uuid,p_patch jsonb DEFAULT '{}',p_ev jsonb DEFAULT '{}',p_attempt integer DEFAULT 1)
+CREATE FUNCTION pg_temp.render_complete(p_lease uuid,p_patch jsonb DEFAULT '{}',p_ev jsonb DEFAULT '{}',p_attempt integer DEFAULT 1,p_job uuid DEFAULT current_setting('test.render_intent_id')::uuid)
  RETURNS jsonb LANGUAGE sql AS $finish$
- SELECT transcript_core.complete_verified_listening_with_output_internal_v1(
+ SELECT transcript_core_callback_v1.private_complete_outbound_listening_v1(
  (d->>'productionId')::uuid,(d->>'manuscriptRevisionId')::uuid,1,(d->>'profileId')::uuid,
  'native_private_mp3_v1',d#>'{input,delivery}',
  jsonb_build_object('grouping_sha256',d#>>'{input,local,groupingSha256}','audio_sha256',repeat('a',64),'paused_revision',repeat('5',64),'release_approved',false),
- pg_temp.render_evidence()||p_ev,current_setting('test.render_intent_id')::uuid,p_attempt,p_lease,
+ pg_temp.render_evidence()||p_ev,p_job,p_attempt,p_lease,
  pg_temp.render_proposal()||p_patch)
  FROM (SELECT current_setting('test.render_descriptor')::jsonb d) x
 $finish$;
@@ -527,6 +527,34 @@ BEGIN
  THEN RAISE EXCEPTION 'RENDER_NATIVE_WRITES_SURVIVED_FAILED_JOB_UPDATE'; END IF;
 END $rollback$;
 DROP TRIGGER zz_fixture_render_ready ON transcript_core.processing_jobs;
+-- The new fixed wrapper is inaccessible to every existing runtime.
+DO $callback_acl$
+DECLARE actor text;
+BEGIN
+ FOREACH actor IN ARRAY ARRAY['anon','authenticated','service_role','transcript_core_private_callback_runtime_v1',
+ 'transcript_core_private_callback_executor_v1','transcript_core_moonwell_job_runtime_v1','transcript_core_outbound_job_writer_v1'] LOOP
+  IF has_function_privilege(actor,'transcript_core_callback_v1.private_complete_outbound_listening_v1(uuid,uuid,integer,uuid,text,jsonb,jsonb,jsonb,uuid,integer,uuid,jsonb)','EXECUTE')
+  THEN RAISE EXCEPTION 'UNEXPECTED_MANAGED_CALLBACK_ACCESS: %',actor; END IF;
+ END LOOP;
+END $callback_acl$;
+SELECT pg_temp.intent_deny('SELECT pg_temp.render_complete(current_setting(''test.render_lease'')::uuid,p_job=>NULL)',
+ '22023','EXACT_OUTBOUND_COMPLETION_JOB_REQUIRED');
+SAVEPOINT fictional_callback_grant;
+-- Proof-only privilege, discarded together with all fictional writes.
+GRANT EXECUTE ON FUNCTION transcript_core_callback_v1.private_complete_outbound_listening_v1(uuid,uuid,integer,uuid,text,jsonb,jsonb,jsonb,uuid,integer,uuid,jsonb) TO transcript_core_private_callback_executor_v1;
+SET LOCAL ROLE transcript_core_private_callback_executor_v1;
+SELECT pg_temp.intent_deny('SELECT pg_temp.render_complete(gen_random_uuid())','22023','OUTBOUND_LEASE_DENIED');
+SELECT set_config('test.callback_receipt',pg_temp.render_complete(current_setting('test.render_lease')::uuid)::text,true);
+RESET ROLE;
+DO $callback_result$
+BEGIN
+ IF NOT EXISTS(SELECT 1 FROM transcript_core.processing_jobs WHERE id=current_setting('test.render_intent_id')::uuid
+ AND status='ready' AND outbound_completion_receipt=current_setting('test.callback_receipt')::jsonb
+ AND outbound_completion_receipt->'publication_approved'='false'::jsonb)
+ THEN RAISE EXCEPTION 'MANAGED_CALLBACK_NOT_ATOMIC'; END IF;
+END $callback_result$;
+ROLLBACK TO SAVEPOINT fictional_callback_grant;
+SELECT 'OUTBOUND_MANAGED_CALLBACK_PASS: existing fixed namespace, exact lease, no default runtime grant, rollback-only executor proof' AS result;
 DO $success$
 DECLARE r jsonb; j transcript_core.processing_jobs%ROWTYPE; actor text;
 BEGIN
