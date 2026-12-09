@@ -40,7 +40,7 @@ export async function verifySignedSchedule({
  otherTeacherOffer,otherLearnerOffer,sessions,readClassText,setCalendarBindingState
 }){
  const actors=fixture;
- assert(actors.administrator?.accessToken&&actors.teacher?.accessToken&&actors.learner?.accessToken,
+ assert(scheduler?.accessToken&&actors.teacher?.accessToken&&actors.learner?.accessToken,
   "genuine distinct signed actors required");
  assert.equal(typeof setCalendarBindingState,"function","loopback disposable fixture mutator required");
  assert.equal(typeof readClassText,"function","sealed source text witness required");
@@ -86,7 +86,7 @@ export async function verifySignedSchedule({
    const conflict=await publicRpc(scheduler,classBind,{...args,p_request_id:args.p_request_id,
     p_session_number:99,p_occurrence_id:occurrences[1].occurrenceId});
    assertDenied(conflict,"conflicting replay must be denied");
-   const wrongRevision=await publicRpc(actors.administrator,classBind,{...args,p_request_id:randomUUID(),
+   const wrongRevision=await publicRpc(scheduler,classBind,{...args,p_request_id:randomUUID(),
     p_unit_revision_id:randomUUID()});
    assertDenied(wrongRevision,"incorrect sealed revision must be denied");
   }
@@ -95,7 +95,7 @@ export async function verifySignedSchedule({
   p_offering_id:otherOffering,p_teacher_offer_id:teacherOffer,p_learner_offer_id:learnerOffer
  });
  assertDenied(crossOffer,"cross-Offering schedule discovery must be denied");
- const crossLedger=await publicRpc(actors.administrator,classBind,{
+ const crossLedger=await publicRpc(scheduler,classBind,{
   p_ledger_id:fixture.canonicalLedgerId,p_offering_id:offering,p_session_number:98,
   p_delivery_kind:"recorded_lecture",p_unit_id:scheduled[0].unitId,
   p_unit_revision_id:scheduled[0].revisionId,p_snapshot_id:fixture.original.snapshotId,
@@ -125,7 +125,7 @@ export async function verifySignedSchedule({
  }
  const inactive=occurrences[0].occurrenceId;
  await setCalendarBindingState(fixture.ledgerId,inactive,"inactive");
- const inactiveBind=await publicRpc(actors.administrator,classBind,{
+ const inactiveBind=await publicRpc(scheduler,classBind,{
   p_ledger_id:fixture.ledgerId,p_offering_id:offering,p_session_number:97,
   p_delivery_kind:"recorded_lecture",p_unit_id:scheduled[0].unitId,
   p_unit_revision_id:scheduled[0].revisionId,p_snapshot_id:fixture.original.snapshotId,
