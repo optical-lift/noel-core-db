@@ -35,21 +35,22 @@ test("fictional five-week schedule has ordered dates and exact session shape",()
 });
 test("Q&A rows match their configured lecture anchor session",()=>{
  const sessions=fixture.sessions;
- const expectedAnchorByQnaSession=new Map([[6,3],[12,8],[15,14]]);
+ const anchors=fixture.qnaAnchorSessionNumbers;
+ assert.deepEqual(Object.keys(anchors).map(Number).sort((a,b)=>a-b),
+  sessions.filter(x=>x.deliveryKind==="live_qa").map(x=>x.sessionNumber).sort((a,b)=>a-b));
  for(const qa of sessions.filter(x=>x.deliveryKind==="live_qa")){
-  assert.equal(qa.anchorSessionNumber,expectedAnchorByQnaSession.get(qa.sessionNumber),
-   "fixture declares the intended earlier lecture anchor");
-  const anchor=sessions.find(x=>x.sessionNumber===qa.anchorSessionNumber);
-  assert(anchor);
+  const anchorSessionNumber=anchors[String(qa.sessionNumber)];
+  const anchor=sessions.find(x=>x.sessionNumber===anchorSessionNumber);
+  assert(anchor,"fixture anchor session exists");
   assert.equal(anchor.deliveryKind,"recorded_lecture");
   assert.equal(qa.classIndex,anchor.classIndex);
   assert.equal(qa.unitId,anchor.unitId);
   assert.equal(qa.unitRevisionId,anchor.unitRevisionId);
   assert.equal(qa.snapshotId,anchor.snapshotId);
  }
- assert.doesNotThrow(()=>assertQnaFixtureAnchors(sessions));
- const wrongAnchor=sessions.map(x=>({...x}));
- wrongAnchor.find(x=>x.sessionNumber===12).classIndex=8;
+ assert.doesNotThrow(()=>assertQnaFixtureAnchors(fixture));
+ const wrongAnchor={...fixture,sessions:fixture.sessions.map(x=>({...x})),
+  qnaAnchorSessionNumbers:{...anchors,"12":9}};
  assert.throws(()=>assertQnaFixtureAnchors(wrongAnchor),/classIndex/);
 });
 test("lecture reuse across sessions preserves exact sealed revisions",()=>{
