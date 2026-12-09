@@ -66,12 +66,26 @@ def main() -> None:
     ):
         if required not in validator:
             raise SystemExit("REFUSE fixture provenance assertions missing")
-    if FIXTURE_PROVENANCE != "ab14549bd82b87e909357095ca79010194cea3d2":
-        raise SystemExit("REFUSE changed fixture-correction provenance pin")
+    prior = subprocess.run(
+        ["git", "-C", str(root), "cat-file", "blob", FIXTURE_PROVENANCE],
+        check=True, capture_output=True,
+    ).stdout
+    if hashlib.sha1(b"blob " + str(len(prior)).encode() + b"\\0" + prior).hexdigest() != FIXTURE_PROVENANCE:
+        raise SystemExit("REFUSE fixture-correction blob provenance mismatch")
+    previous = prior.decode("utf-8")
+    prior_stage = 'pattern=r"TITUS_DIAGNOSTIC stage=(startup|setup|rights|offering|participation) operation='
+    current_stage = 'pattern=r"TITUS_DIAGNOSTIC stage=(startup|setup|rights|offering|participation|offering2|participation2|isolation|personal|ending|offering3|race) operation='
+    prior_receipt = 'expected="PASS signed institutional edition rights, Offering and classroom scenario"'
+    current_receipt = 'expected="PASS signed institutional rights, personal compatibility, two-Offering isolation, issuance, private writing, submission discovery, feedback, withdrawal and competing issue/withdrawal"'
+    if previous.count(prior_stage) != 1 or previous.count(prior_receipt) != 1:
+        raise SystemExit("REFUSE unexpected fixture-correction validator provenance")
+    if previous.replace(prior_stage, current_stage, 1).replace(prior_receipt, current_receipt, 1) != validator:
+        raise SystemExit("REFUSE validator differs beyond the approved diagnostic/receipt expansion")
     shutil.copytree(source, output / "candidates/shared-titus-institution-delivery-rights-v1")
     scripts = root / "scripts"
-    if not (scripts / "validate-atlas-c1-signed-http.py").is_file():
-        raise SystemExit("REFUSE missing pinned local signed-auth helper")
+    c1 = scripts / "validate-atlas-c1-signed-http.py"
+    if not c1.is_file() or git_blob_sha(c1) != "1b82e698705e473280f1fc55b0e762bce243effb":
+        raise SystemExit("REFUSE missing or unpinned local signed-auth helper")
     (output / "scripts").mkdir(parents=True)
     shutil.copy2(scripts / "validate-atlas-c1-signed-http.py",
                  output / "scripts/validate-atlas-c1-signed-http.py")
