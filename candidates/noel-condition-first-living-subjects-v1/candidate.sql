@@ -125,6 +125,9 @@ RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER
 SET search_path = pg_catalog, draft
 AS $body$
 BEGIN
+  IF TG_OP = 'DELETE' THEN
+    RAISE EXCEPTION 'Permanent living identities cannot be deleted';
+  END IF;
   IF NEW.living_identity_id IS DISTINCT FROM OLD.living_identity_id
      OR NEW.identity_key IS DISTINCT FROM OLD.identity_key
      OR NEW.subject_class IS DISTINCT FROM OLD.subject_class THEN
@@ -134,7 +137,7 @@ BEGIN
 END;
 $body$;
 CREATE TRIGGER guard_condition_first_living_identity_constancy_v1
-  BEFORE UPDATE ON draft.condition_first_living_identities_v1
+  BEFORE UPDATE OR DELETE ON draft.condition_first_living_identities_v1
   FOR EACH ROW
   EXECUTE FUNCTION draft.guard_condition_first_living_identity_constancy_v1();
 
