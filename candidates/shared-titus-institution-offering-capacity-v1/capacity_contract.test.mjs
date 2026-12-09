@@ -28,6 +28,9 @@ test("history is append-only and request replay cannot change its subject",()=>{
   assert.match(sql,/UNIQUE \(offering_id,learner_person_id\)/);
   assert.match(sql,/Admission request changed on replay/);
   assert.match(probe,/twenty-first learner after final-place race/);
+  assert.match(probe,/losing final-place request remains denied on exact retry/);
+  assert.match(probe,/withdrawal alone does not auto-release a place or create another admission/);
+  assert.match(probe,/automaticSeatRestoration:"not asserted; policy unresolved"/);
   assert.match(probe,/assertHistoryMutationDenied/);
   assert.doesNotMatch(sql,/resource_claim|booking_request_holds/);
 });
