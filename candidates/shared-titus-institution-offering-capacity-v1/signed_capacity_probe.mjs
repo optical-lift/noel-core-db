@@ -7,6 +7,7 @@ import {randomUUID} from "node:crypto";
 const setCapacity="shared_teaching_institution_offering_capacity_set_self_api_v1";
 const readCapacity="shared_teaching_institution_offering_capacity_read_self_api_v1";
 const admit="shared_teaching_institution_participant_admit_self_api_v1";
+const releaseSeat="shared_teaching_institution_participant_release_seat_self_api_v1";
 
 function assertDistinctSignedActors(actors,label){
   assert(actors.length>0,label+" required");
@@ -160,22 +161,70 @@ export async function verifyOfferingCapacity({
     "withdrawal alone creates neither another admission nor a release event");
   const afterWithdrawalCapacity=await call(administrator,readCapacity,{p_offering:offering});
   assert.equal(afterWithdrawalCapacity.status,200);
-  assert.equal(afterWithdrawalCapacity.data.occupancyStatus,"unresolved_after_withdrawal");
-  assert.equal(afterWithdrawalCapacity.data.occupiedLearners,null,
-    "the fixture does not choose whether withdrawal restores a place");
+  assert.equal(afterWithdrawalCapacity.data.occupancyStatus,"known");
+  assert.equal(afterWithdrawalCapacity.data.occupiedLearners,20,"withdrawal keeps its seat occupied");
+  assert.equal(afterWithdrawalCapacity.data.remainingPlaces,0);
+  const capacityAfterWithdrawal=await call(administrator,setCapacity,{
+    p_offering:offering,p_learner_capacity:21,p_request:randomUUID()
+  });
+  assert.equal(capacityAfterWithdrawal.status,200,"capacity operations remain usable after withdrawal");
+  assert.equal(capacityAfterWithdrawal.data.occupiedLearners,20);
+  const capacityRestored=await call(administrator,setCapacity,{
+    p_offering:offering,p_learner_capacity:20,p_request:randomUUID()
+  });
+  assert.equal(capacityRestored.status,200);
+
+  const winnerAdmissionId=raced[winnerIndex].data.admissionEventId;
+  denied(await call(administrator,releaseSeat,{p_offering:offering,p_admission_event:winnerAdmissionId,p_request:randomUUID()}),
+    "release before the exact learner withdrawal");
+  denied(await call(teacher,releaseSeat,{p_offering:offering,p_admission_event:winnerAdmissionId,p_request:randomUUID()}),
+    "teacher cannot release an Offering seat");
+  denied(await call(administrator,releaseSeat,{
+    p_offering:offering,p_admission_event:otherAdmission.data.admissionEventId,p_request:randomUUID()
+  }),"cross-Offering seat release");
+  const releaseRequest=randomUUID();
+  const released=await call(administrator,releaseSeat,{
+    p_offering:offering,p_admission_event:winnerAdmissionId,p_request:releaseRequest
+  });
+  assert.equal(released.status,200);
+  assert.equal(released.data.occupiedLearners,19);
+  const releaseReplay=await call(administrator,releaseSeat,{
+    p_offering:offering,p_admission_event:winnerAdmissionId,p_request:releaseRequest
+  });
+  assert.equal(releaseReplay.status,200);
+  assert.equal(releaseReplay.data.seatReleaseEventId,released.data.seatReleaseEventId);
+  assert.equal(releaseReplay.data.alreadyExists,true);
+  denied(await call(administrator,releaseSeat,{
+    p_offering:offering,p_admission_event:winnerAdmissionId,p_request:randomUUID()
+  }),"conflicting duplicate release");
+  denied(await call(administrator,admit,{
+    p_offering:offering,p_teacher_offer:teacherOffer,
+    p_learner_offer:winner.learnerOfferId,p_request:winnerRequest
+  }),"original admission replay cannot restore withdrawn access");
+  const deliberateAdmission=await call(administrator,admit,{
+    p_offering:offering,p_teacher_offer:teacherOffer,
+    p_learner_offer:loser.learnerOfferId,p_request:randomUUID()
+  });
+  assert.equal(deliberateAdmission.status,200,"later admission is a separate deliberate operation");
+  const finalCapacity=await call(administrator,readCapacity,{p_offering:offering});
+  assert.equal(finalCapacity.status,200);
+  assert.equal(finalCapacity.data.occupancyStatus,"known");
+  assert.equal(finalCapacity.data.occupiedLearners,20);
+  assert.equal(finalCapacity.data.remainingPlaces,0);
 
   const events=await readHistory([offering,otherOffering]);
   const admittedIdsFinal=events.admissions.filter(e=>e.offering_id===offering)
     .map(e=>e.admission_event_id).sort();
-  assert.deepEqual(admittedIdsFinal,admittedIdsBefore,
-    "admission history remains queryable after withdrawal and capacity change");
-  assert.equal(events.admissions.filter(e=>e.offering_id===offering).length,20);
+  assert.deepEqual(admittedIdsFinal,[...admittedIdsBefore,deliberateAdmission.data.admissionEventId].sort());
+  assert.equal(events.admissions.filter(e=>e.offering_id===offering).length,21);
   assert.equal(events.admissions.filter(e=>e.offering_id===otherOffering).length,1);
-  assert.equal(events.capacity.filter(e=>e.offering_id===offering).length,1);
+  assert.equal(events.capacity.filter(e=>e.offering_id===offering).length,3);
   assert.equal(events.capacity.filter(e=>e.offering_id===otherOffering).length,1);
+  assert.equal(events.releases.filter(e=>e.offering_id===offering).length,1);
   await assertHistoryMutationDenied(events.admissions[0].admission_event_id);
   await assertHistoryMutationDenied(events.capacity[0].capacity_event_id);
+  await assertHistoryMutationDenied(events.releases[0].seat_release_event_id);
   return {offeringCapacity:20,admittedBeforeWithdrawal:20,competingFinalPlace:true,
-    exactReplay:true,unauthorizedDenied:true,offeringIsolation:true,historicalCustody:true,
-    automaticSeatRestoration:"not asserted; occupancy unresolved after withdrawal"};
+    explicitSeatRelease:true,laterAdmissionIsSeparate:true,oldReplayDenied:true,
+    unauthorizedDenied:true,offeringIsolation:true,historicalCustody:true};
 }

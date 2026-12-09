@@ -24,6 +24,7 @@ REVOKE ALL ON atlas.teaching_course_offering_capacity_events_v1 FROM PUBLIC,anon
 
 CREATE TABLE atlas.teaching_course_offering_admission_events_v1 (
   admission_event_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  UNIQUE (admission_event_id,offering_id),
   offering_id uuid NOT NULL REFERENCES atlas.teaching_course_offerings(id) ON DELETE RESTRICT,
   learner_person_id uuid NOT NULL REFERENCES reality.entities(id) ON DELETE RESTRICT,
   learner_offer_id uuid NOT NULL REFERENCES atlas.teaching_institution_participation_events_v1(request_id) ON DELETE RESTRICT,
@@ -35,7 +36,6 @@ CREATE TABLE atlas.teaching_course_offering_admission_events_v1 (
   capacity_at_admission integer NOT NULL CHECK (capacity_at_admission > 0),
   admitted_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   UNIQUE (offering_id,request_id),
-  UNIQUE (offering_id,learner_person_id),
   UNIQUE (offering_id,learner_offer_id),
   CHECK (occupied_before < capacity_at_admission)
 );
@@ -43,6 +43,22 @@ ALTER TABLE atlas.teaching_course_offering_admission_events_v1 ENABLE ROW LEVEL 
 REVOKE ALL ON atlas.teaching_course_offering_admission_events_v1 FROM PUBLIC,anon,authenticated,service_role;
 CREATE INDEX teaching_course_offering_admission_events_person_idx
   ON atlas.teaching_course_offering_admission_events_v1(offering_id,learner_person_id);
+
+CREATE TABLE atlas.teaching_course_offering_seat_release_events_v1 (
+  seat_release_event_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  offering_id uuid NOT NULL,
+  admission_event_id uuid NOT NULL,
+  actor_person_id uuid NOT NULL REFERENCES reality.entities(id) ON DELETE RESTRICT,
+  request_id uuid NOT NULL,
+  released_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  UNIQUE (offering_id,request_id),
+  UNIQUE (admission_event_id),
+  FOREIGN KEY (admission_event_id,offering_id)
+    REFERENCES atlas.teaching_course_offering_admission_events_v1(admission_event_id,offering_id)
+    ON DELETE RESTRICT
+);
+ALTER TABLE atlas.teaching_course_offering_seat_release_events_v1 ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON atlas.teaching_course_offering_seat_release_events_v1 FROM PUBLIC,anon,authenticated,service_role;
 
 CREATE FUNCTION atlas.reject_teaching_offering_capacity_history_mutation_v1()
 RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog AS $$
@@ -57,6 +73,9 @@ CREATE TRIGGER teaching_course_offering_capacity_events_append_only
   FOR EACH ROW EXECUTE FUNCTION atlas.reject_teaching_offering_capacity_history_mutation_v1();
 CREATE TRIGGER teaching_course_offering_admission_events_append_only
   BEFORE UPDATE OR DELETE ON atlas.teaching_course_offering_admission_events_v1
+  FOR EACH ROW EXECUTE FUNCTION atlas.reject_teaching_offering_capacity_history_mutation_v1();
+CREATE TRIGGER teaching_course_offering_seat_release_events_append_only
+  BEFORE UPDATE OR DELETE ON atlas.teaching_course_offering_seat_release_events_v1
   FOR EACH ROW EXECUTE FUNCTION atlas.reject_teaching_offering_capacity_history_mutation_v1();
 
 CREATE FUNCTION public.shared_teaching_institution_offering_capacity_set_self_api_v1(
@@ -97,18 +116,13 @@ BEGIN
       'alreadyExists',true);
   END IF;
 
-  IF EXISTS (
-    SELECT 1 FROM atlas.teaching_course_offering_admission_events_v1 a
-    JOIN atlas.teaching_institution_participation_events_v1 ended
-      ON ended.offer_id=a.learner_offer_id AND ended.action='withdraw'
-    WHERE a.offering_id=o.id
-  ) THEN
-    RAISE EXCEPTION 'Offering occupancy after participant withdrawal requires an explicit seat policy.'
-      USING ERRCODE='55000';
-  END IF;
   SELECT count(*)::integer INTO occupied
     FROM atlas.teaching_course_offering_admission_events_v1 a
-    WHERE a.offering_id=o.id;
+    WHERE a.offering_id=o.id
+      AND NOT EXISTS (
+        SELECT 1 FROM atlas.teaching_course_offering_seat_release_events_v1 r
+        WHERE r.admission_event_id=a.admission_event_id
+      );
   IF p_learner_capacity<occupied THEN
     RAISE EXCEPTION 'Capacity cannot be reduced below occupied places.'
       USING ERRCODE='23514';
@@ -141,21 +155,13 @@ BEGIN
   END IF;
   PERFORM 1 FROM atlas.require_titus_delivery_ledger_self_v1(o.ledger_id);
   PERFORM atlas.require_current_titus_delivery_right_v1(o.institution_delivery_right_id);
-  IF EXISTS (
-    SELECT 1 FROM atlas.teaching_course_offering_admission_events_v1 a
-    JOIN atlas.teaching_institution_participation_events_v1 ended
-      ON ended.offer_id=a.learner_offer_id AND ended.action='withdraw'
-    WHERE a.offering_id=o.id
-  ) THEN
-    RETURN jsonb_build_object(
-      'contractVersion','shared_teaching_institution_offering_capacity_v1',
-      'offeringId',o.id,'learnerCapacity',o.learner_capacity,
-      'occupiedLearners',NULL,'remainingPlaces',NULL,
-      'occupancyStatus','unresolved_after_withdrawal');
-  END IF;
   SELECT count(*)::integer INTO occupied
     FROM atlas.teaching_course_offering_admission_events_v1 a
-    WHERE a.offering_id=o.id;
+    WHERE a.offering_id=o.id
+      AND NOT EXISTS (
+        SELECT 1 FROM atlas.teaching_course_offering_seat_release_events_v1 r
+        WHERE r.admission_event_id=a.admission_event_id
+      );
   RETURN jsonb_build_object(
     'contractVersion','shared_teaching_institution_offering_capacity_v1',
     'offeringId',o.id,'learnerCapacity',o.learner_capacity,
@@ -218,22 +224,17 @@ BEGIN
       'occupiedLearners',prior_event.occupied_before+1,'alreadyExists',true);
   END IF;
 
-  IF EXISTS (
-    SELECT 1 FROM atlas.teaching_course_offering_admission_events_v1 a
-    JOIN atlas.teaching_institution_participation_events_v1 ended
-      ON ended.offer_id=a.learner_offer_id AND ended.action='withdraw'
-    WHERE a.offering_id=o.id
-  ) THEN
-    RAISE EXCEPTION 'Offering occupancy after participant withdrawal requires an explicit seat policy.'
-      USING ERRCODE='55000';
-  END IF;
   IF o.learner_capacity IS NULL THEN
     RAISE EXCEPTION 'Offering learner capacity must be configured before admission.'
       USING ERRCODE='23514';
   END IF;
   SELECT count(*)::integer INTO occupied
     FROM atlas.teaching_course_offering_admission_events_v1 a
-    WHERE a.offering_id=o.id;
+    WHERE a.offering_id=o.id
+      AND NOT EXISTS (
+        SELECT 1 FROM atlas.teaching_course_offering_seat_release_events_v1 r
+        WHERE r.admission_event_id=a.admission_event_id
+      );
   IF occupied>=o.learner_capacity THEN
     RAISE EXCEPTION 'Offering learner capacity is full.'
       USING ERRCODE='23514';
@@ -254,13 +255,85 @@ BEGIN
     'occupiedLearners',occupied+1,'alreadyExists',false);
 END $$;
 
+CREATE FUNCTION public.shared_teaching_institution_participant_release_seat_self_api_v1(
+  p_offering uuid,p_admission_event uuid,p_request uuid
+) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $
+DECLARE
+  o atlas.teaching_course_offerings%ROWTYPE;
+  prior_release atlas.teaching_course_offering_seat_release_events_v1%ROWTYPE;
+  admission atlas.teaching_course_offering_admission_events_v1%ROWTYPE;
+  actor uuid;
+  occupied integer;
+BEGIN
+  IF p_offering IS NULL OR p_admission_event IS NULL OR p_request IS NULL THEN
+    RAISE EXCEPTION 'Exact Offering, historical admission, and release request are required.'
+      USING ERRCODE='22023';
+  END IF;
+
+  SELECT * INTO o FROM atlas.teaching_course_offerings WHERE id=p_offering FOR UPDATE;
+  IF NOT FOUND OR o.institution_delivery_right_id IS NULL OR o.state='retired' THEN
+    RAISE EXCEPTION 'Current institutional Offering required.' USING ERRCODE='42501';
+  END IF;
+  PERFORM 1 FROM atlas.require_titus_delivery_ledger_self_v1(o.ledger_id);
+  PERFORM atlas.require_current_titus_delivery_right_v1(o.institution_delivery_right_id);
+  actor:=atlas.current_person_for_private_course_v1();
+
+  SELECT * INTO prior_release FROM atlas.teaching_course_offering_seat_release_events_v1
+    WHERE offering_id=o.id AND request_id=p_request;
+  IF FOUND THEN
+    IF (prior_release.actor_person_id,prior_release.admission_event_id)
+       IS DISTINCT FROM (actor,p_admission_event) THEN
+      RAISE EXCEPTION 'Seat release request changed on replay.' USING ERRCODE='23505';
+    END IF;
+    SELECT count(*)::integer INTO occupied FROM atlas.teaching_course_offering_admission_events_v1 a
+      WHERE a.offering_id=o.id AND NOT EXISTS (
+        SELECT 1 FROM atlas.teaching_course_offering_seat_release_events_v1 r
+        WHERE r.admission_event_id=a.admission_event_id
+      );
+    RETURN jsonb_build_object('contractVersion','shared_teaching_institution_offering_seat_release_v1',
+      'offeringId',o.id,'seatReleaseEventId',prior_release.seat_release_event_id,
+      'admissionEventId',prior_release.admission_event_id,'occupiedLearners',occupied,'alreadyExists',true);
+  END IF;
+
+  SELECT * INTO admission FROM atlas.teaching_course_offering_admission_events_v1
+    WHERE offering_id=o.id AND admission_event_id=p_admission_event;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Historical admission must belong to the exact Offering.' USING ERRCODE='42501';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM atlas.teaching_institution_participation_events_v1 ended
+    WHERE ended.offer_id=admission.learner_offer_id AND ended.action='withdraw') THEN
+    RAISE EXCEPTION 'Seat release requires the exact admitted learner withdrawal.' USING ERRCODE='42501';
+  END IF;
+  IF EXISTS (SELECT 1 FROM atlas.teaching_course_offering_seat_release_events_v1 r
+    WHERE r.admission_event_id=admission.admission_event_id) THEN
+    RAISE EXCEPTION 'Historical admission already has an explicit seat release.' USING ERRCODE='23505';
+  END IF;
+
+  INSERT INTO atlas.teaching_course_offering_seat_release_events_v1(
+    offering_id,admission_event_id,actor_person_id,request_id)
+  VALUES(o.id,admission.admission_event_id,actor,p_request)
+  RETURNING * INTO prior_release;
+
+  SELECT count(*)::integer INTO occupied FROM atlas.teaching_course_offering_admission_events_v1 a
+    WHERE a.offering_id=o.id AND NOT EXISTS (
+      SELECT 1 FROM atlas.teaching_course_offering_seat_release_events_v1 r
+      WHERE r.admission_event_id=a.admission_event_id
+    );
+  RETURN jsonb_build_object('contractVersion','shared_teaching_institution_offering_seat_release_v1',
+    'offeringId',o.id,'seatReleaseEventId',prior_release.seat_release_event_id,
+    'admissionEventId',prior_release.admission_event_id,'occupiedLearners',occupied,'alreadyExists',false);
+END $;
+
 REVOKE ALL ON FUNCTION public.shared_teaching_institution_offering_capacity_set_self_api_v1(uuid,integer,uuid),
   public.shared_teaching_institution_offering_capacity_read_self_api_v1(uuid),
-  public.shared_teaching_institution_participant_admit_self_api_v1(uuid,uuid,uuid,uuid)
+  public.shared_teaching_institution_participant_admit_self_api_v1(uuid,uuid,uuid,uuid),
+  public.shared_teaching_institution_participant_release_seat_self_api_v1(uuid,uuid,uuid)
   FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.shared_teaching_institution_offering_capacity_set_self_api_v1(uuid,integer,uuid),
   public.shared_teaching_institution_offering_capacity_read_self_api_v1(uuid),
-  public.shared_teaching_institution_participant_admit_self_api_v1(uuid,uuid,uuid,uuid)
+  public.shared_teaching_institution_participant_admit_self_api_v1(uuid,uuid,uuid,uuid),
+  public.shared_teaching_institution_participant_release_seat_self_api_v1(uuid,uuid,uuid)
   TO authenticated;
 
 
@@ -283,6 +356,10 @@ BEGIN
      AND a.teacher_offer_id=p_teacher_offer
      AND a.learner_person_id=scope.learner_person_id
      AND a.institutional_account_admission_id=account_admission
+     AND NOT EXISTS (
+       SELECT 1 FROM atlas.teaching_course_offering_seat_release_events_v1 r
+       WHERE r.admission_event_id=a.admission_event_id
+     )
  ) THEN
    RAISE EXCEPTION 'Current capacity-governed Offering admission required for institutional teaching material.'
      USING ERRCODE='42501';

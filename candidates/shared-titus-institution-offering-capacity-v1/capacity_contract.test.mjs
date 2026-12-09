@@ -32,9 +32,12 @@ test("history is append-only and request replay cannot change its subject",()=>{
   assert.match(probe,/losing final-place request remains denied on exact retry/);
   assert.match(probe,/withdrawal alone creates neither another admission nor a release event/);
   assert.match(probe,/unresolved_after_withdrawal/);
-  assert.match(sql,/occupancy after participant withdrawal requires an explicit seat policy/);
-  assert.doesNotMatch(probe,/p_learner_capacity:21/);
-  assert.match(probe,/automaticSeatRestoration:"not asserted; occupancy unresolved after withdrawal"/);
+  assert.match(sql,/teaching_course_offering_seat_release_events_v1/);
+  assert.match(sql,/Historical admission already has an explicit seat release/);
+  assert.match(sql,/UNIQUE \\(admission_event_id\\)/);
+  assert.match(probe,/withdrawal keeps its seat occupied/);
+  assert.match(probe,/later admission is a separate deliberate operation/);
+  assert.match(probe,/original admission replay cannot restore withdrawn access/);
   assert.match(probe,/assertHistoryMutationDenied/);
   assert.doesNotMatch(sql,/resource_claim|booking_request_holds/);
 });
@@ -80,6 +83,7 @@ test("institutional Class issuance and learner disclosure require current capaci
   assert.match(sql,/CREATE FUNCTION atlas\.require_titus_offering_admitted_participation_v1/);
   assert.match(sql,/a\.learner_offer_id=p_learner_offer/);
   assert.match(sql,/a\.institutional_account_admission_id=account_admission/);
+  assert.match(sql,/NOT EXISTS \\(\\s*SELECT 1 FROM atlas\\.teaching_course_offering_seat_release_events_v1 r\\s*WHERE r\\.admission_event_id=a\\.admission_event_id/);
   assert.match(sql,/Current capacity-governed Offering admission required/);
   assert.match(sql,/CREATE OR REPLACE FUNCTION public\.shared_teaching_institution_unit_issue_self_api_v1/);
   assert.match(sql,/CREATE OR REPLACE FUNCTION atlas\.require_institution_study_invitation_v1/);
