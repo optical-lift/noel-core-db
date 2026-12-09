@@ -66,3 +66,17 @@ test("fictional fixture model admits one competitor for the last place",async()=
   assert.equal(results.filter(Boolean).length,1);
   assert.equal(occupied,20);
 });
+
+
+test("institutional Class issuance and learner disclosure require current capacity admission",()=>{
+  assert.match(sql,/CREATE FUNCTION atlas\.require_titus_offering_admitted_participation_v1/);
+  assert.match(sql,/a\.learner_offer_id=p_learner_offer/);
+  assert.match(sql,/a\.institutional_account_admission_id=account_admission/);
+  assert.match(sql,/Current capacity-governed Offering admission required/);
+  assert.match(sql,/CREATE OR REPLACE FUNCTION public\.shared_teaching_institution_unit_issue_self_api_v1/);
+  assert.match(sql,/CREATE OR REPLACE FUNCTION atlas\.require_institution_study_invitation_v1/);
+  assert.match(sql,/require_titus_offering_admitted_participation_v1/);
+  const admission=sql.slice(sql.indexOf("CREATE FUNCTION public.shared_teaching_institution_participant_admit_self_api_v1"),sql.lastIndexOf("COMMIT;"));
+  assert.match(admission,/require_titus_offering_participation_v1/);
+  assert.doesNotMatch(admission,/require_titus_offering_admitted_participation_v1/);
+});
