@@ -105,4 +105,6 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/render_atomic_completion_candidate.sql
           psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/render_atomic_completion_proof.sql
           psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/native_completion_fence_proof.sql
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/render_recovery_candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/render_recovery_proof.sql
           echo "Synthetic isolated PostgreSQL only; no production clone, real signed Auth, media, publication or release."
