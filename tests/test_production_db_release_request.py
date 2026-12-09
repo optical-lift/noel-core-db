@@ -11,10 +11,10 @@ SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "production-db-releas
 
 def body(lane="noel", version="20261209050711", target="zirqkouammpwxlqfbsvf", branch="main"):
     return (
-        f"migration_version: {version}\\n"
-        f"release_lane: {lane}\\n"
-        f"production_target: {target}\\n"
-        f"source_branch: {branch}\\n"
+        f"migration_version: {version}\n"
+        f"release_lane: {lane}\n"
+        f"production_target: {target}\n"
+        f"source_branch: {branch}\n"
     )
 
 
@@ -39,9 +39,9 @@ class ReleaseRequestContractTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(
             contents,
-            "migration_version=20261209050711\\n"
-            "release_lane=noel\\n"
-            "production_target=zirqkouammpwxlqfbsvf\\n",
+            "migration_version=20261209050711\n"
+            "release_lane=noel\n"
+            "production_target=zirqkouammpwxlqfbsvf\n",
         )
 
     def test_all_governed_lanes_have_exact_titles(self):
