@@ -25,18 +25,25 @@ const scheduleArgs=(fixture,plan,seriesStableKey)=>({
  p_template_payload:{fixtureOnly:true,delivery:"teaching"},
  p_metadata:{fixtureOnly:true,weekdaysAndClockTimeAreNotProgrammeSelections:true}
 });
-export function assertQnaFixtureAnchors(sessions){
+export function assertQnaFixtureAnchors(scheduleFixture){
+ const {sessions,qnaAnchorSessionNumbers}=scheduleFixture;
+ assert(qnaAnchorSessionNumbers&&typeof qnaAnchorSessionNumbers==="object",
+  "single fixture-level Q&A anchor map required");
  const byNumber=new Map(sessions.map(session=>[session.sessionNumber,session]));
  const qas=sessions.filter(session=>session.deliveryKind==="live_qa");
+ const configured=Object.keys(qnaAnchorSessionNumbers).map(Number).sort((a,b)=>a-b);
  assert.equal(qas.length,3,"three configured live Q&A sessions required");
+ assert.deepEqual(configured,qas.map(qa=>qa.sessionNumber).sort((a,b)=>a-b),
+  "fixture Q&A anchor map covers each and only each Q&A");
  for(const qa of qas){
-  assert(Number.isInteger(qa.anchorSessionNumber)&&qa.anchorSessionNumber<qa.sessionNumber,
-   "Q&A must declare an earlier lecture anchor");
-  const anchor=byNumber.get(qa.anchorSessionNumber);
+  const anchorSessionNumber=qnaAnchorSessionNumbers[String(qa.sessionNumber)];
+  assert(Number.isInteger(anchorSessionNumber)&&anchorSessionNumber<qa.sessionNumber,
+   "Q&A anchor map must identify an earlier lecture");
+  const anchor=byNumber.get(anchorSessionNumber);
   assert(anchor,"configured Q&A anchor session exists");
   assert.equal(anchor.deliveryKind,"recorded_lecture","Q&A anchor must be a lecture");
   for(const field of ["classIndex","unitId","unitRevisionId","snapshotId"])
-   assert.equal(qa[field],anchor[field],field+" must reuse configured anchor session "+qa.anchorSessionNumber);
+   assert.equal(qa[field],anchor[field],field+" must reuse configured anchor session "+anchorSessionNumber);
  }
 }
 
@@ -104,7 +111,7 @@ export async function verifySignedSchedule({
  assertOk(materialized,"signed occurrence materialization");
  const occurrences=materialized.data.materialized;
  assert.equal(occurrences.length,15,"five-week fixture materializes 15 occurrences");
- assertQnaFixtureAnchors(scheduleFixture.sessions);
+ assertQnaFixtureAnchors(scheduleFixture);
  const mapped=idsForSessions(scheduleFixture.sessions,fixture.original.scheduleUnits,fixture.original.snapshotId);
  const scheduled=mapped.map((session,index)=>({...session,occurrenceId:occurrences[index].occurrenceId,
   offeringId:offering,offeringLedgerId:fixture.ledgerId,ledgerId:fixture.canonicalLedgerId}));
