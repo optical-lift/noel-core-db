@@ -125,11 +125,12 @@ if(process.env.RUN_SIGNED_SCHEDULE_PROBE==="1"){
  await verifyWithdrawnSchedule({publicRpc:rpc,fixture,offering,
   teacherOffer:first.teacherOffer.p_request,learnerOffer:first.learnerOffer.p_request});
  stage="revoked-schedule-right";
- const firstBind=scheduleProbeResult?.firstBindArgs;
+ const firstBind=scheduleProbeResult?.revokeBindArgs;
  assert(firstBind,"signed schedule probe returns a candidate bind request for revoked-right check");
  await verifyRevokedDeliveryRightSchedule({request,publicRpc:rpc,fixture,
   deliveryRightId:firstOfferingResult.right,offering,
   teacherOffer:first.teacherOffer.p_request,learnerOffer:first.learnerOffer.p_request,
   bindArgs:{...firstBind,p_request_id:randomUUID()}});
 }
-console.log("PASS signed institutional rights, personal compatibility, two-Offering isolation, issuance, private writing, submission discovery, feedback, withdrawal and competing issue/withdrawal");
+const baseReceipt="PASS signed institutional rights, personal compatibility, two-Offering isolation, issuance, private writing, submission discovery, feedback, withdrawal and competing issue/withdrawal";
+console.log(process.env.RUN_SIGNED_SCHEDULE_PROBE==="1"?baseReceipt+"; signed scheduling acceptance passed":baseReceipt);
