@@ -39,6 +39,14 @@ test("history is append-only and request replay cannot change its subject",()=>{
   assert.doesNotMatch(sql,/resource_claim|booking_request_holds/);
 });
 
+test("consented non-admitted learner cannot retrieve a previously issued sealed Class",()=>{
+  assert.match(setup,/preparePreCapacityStudyInvitations/);
+  assert.match(setup,/shared_teaching_institution_unit_issue_self_api_v1/);
+  assert.match(probe,/existingInvitationForLearner/);
+  assert.match(probe,/shared_teaching_private_study_sealed_unit_read_self_api_v1/);
+  assert.match(probe,/consented but non-admitted learner retrieval through an existing invitation/);
+});
+
 test("signed fixture prepares separate self-consented learners only on loopback",()=>{
   assert.match(setup,/assertLocalLoopback/);
   assert.match(setup,/index<=21/);
