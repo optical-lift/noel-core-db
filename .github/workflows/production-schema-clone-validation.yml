@@ -765,13 +765,14 @@ jobs:
               printf '\n'; cat "$matrix/classroom_issuance.sql"
               printf '\n'; cat "$matrix/participation.sql"
             } > "$candidate_migration"
-            test "$(git hash-object "$candidate_migration")" = 83fb741a4f15f9f95d4e573738e91ce04975a831
+            test "$(git hash-object "$candidate_migration")" = bf1ec04953808c232db6eded44e7a7a4d56a62e5
             bash scripts/check-migration-release-lane.sh "$version" shared "$candidate_migration"
             {
               echo "path=$candidate_migration"
               echo "actual_version=$version"
               echo "validation_path=$matrix/postconditions.sql"
               echo "matrix_overlay_root=$overlay"
+              echo "matrix_scratch_root=$scratch"
             } >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -2288,6 +2289,7 @@ jobs:
           CANDIDATE_FIXTURE: ${{ steps.migration.outputs.fixture_path }}
           CANDIDATE_VALIDATION: ${{ steps.migration.outputs.validation_path }}
           MATRIX_OVERLAY_ROOT: ${{ steps.migration.outputs.matrix_overlay_root }}
+          MATRIX_SCRATCH_ROOT: ${{ steps.migration.outputs.matrix_scratch_root }}
         run: |
           set -euo pipefail
           args=(
@@ -2308,6 +2310,21 @@ jobs:
             args+=(--titus-institutional-classroom-matrix-root "$MATRIX_OVERLAY_ROOT")
           fi
           bash scripts/validate-production-schema-clone.sh "${args[@]}"
+
+      - name: Clean Titus matrix temporary overlay
+        if: always()
+        shell: bash
+        env:
+          MATRIX_OVERLAY_ROOT: ${{ steps.migration.outputs.matrix_overlay_root }}
+          MATRIX_SCRATCH_ROOT: ${{ steps.migration.outputs.matrix_scratch_root }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${MATRIX_OVERLAY_ROOT:-}" ]]; then
+            rm -rf -- "$MATRIX_OVERLAY_ROOT"
+          fi
+          if [[ -n "${MATRIX_SCRATCH_ROOT:-}" ]]; then
+            rm -rf -- "$MATRIX_SCRATCH_ROOT"
+          fi
 
       - name: Publish validation summary
         if: always()
