@@ -1,0 +1,23 @@
+name: Held Titus Offering capacity source contract
+on:
+  pull_request:
+    paths:
+      - 'candidates/shared-titus-institution-offering-capacity-v1/**'
+      - '.github/workflows/titus-offering-capacity-source.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check held capacity source and fictional concurrency contract
+        run: |
+          set -euo pipefail
+          node --version
+          node --check candidates/shared-titus-institution-offering-capacity-v1/prepare_signed_capacity_learners.mjs
+          node --check candidates/shared-titus-institution-offering-capacity-v1/signed_capacity_probe.mjs
+          node --test candidates/shared-titus-institution-offering-capacity-v1/capacity_contract.test.mjs
