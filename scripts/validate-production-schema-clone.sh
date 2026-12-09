@@ -649,7 +649,7 @@ fi
 if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_titus_institutional_classroom_matrix_clone_only_v1[.]sql$ ]]; then
   matrix_source="$repo_root/candidate/candidates/shared-titus-institution-delivery-rights-v1"
   if [ "$lane" != shared ] ||
-     [ "$(git hash-object "$candidate_migration")" != b850cb271d8f71860a1f5e002a342d07050467eb ] ||
+     [ "$(git hash-object "$candidate_migration")" != 7c7752a723decaf870ae56350f6fa8aa75aa39e7 ] ||
      [ "${candidate_validation:-}" != "$matrix_source/postconditions.sql" ] ||
      [ -n "${candidate_fixture:-}" ] ||
      [ "$(git -C "$repo_root/candidate" rev-parse HEAD)" != 4e0585e1db414365db3f4fd957548cb64acf2d9b ] ||
@@ -687,7 +687,7 @@ if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_titus_scheduled_
   schedule_source="$repo_root/candidate/candidates/shared-teaching-offering-occurrence-v1"
   runtime_root="$titus_institutional_classroom_matrix_root/candidates"
   if [ "$lane" != shared ] ||
-     [ "$(git hash-object "$candidate_migration")" != 825b6543fcdff6fdd00845cb2ea04d5cc098287b ] ||
+     [ "$(git hash-object "$candidate_migration")" != 965dbecfcc3010e4e0c933b229fefbae25b2fee1 ] ||
      [ "${candidate_validation:-}" != "$matrix_source/postconditions.sql" ] ||
      [ -n "${candidate_fixture:-}" ] ||
      [ "$(git -C "$repo_root/candidate" rev-parse HEAD)" != 839b36dc9dfcfb6aab47998875ceb0ba295d1bad ] ||
