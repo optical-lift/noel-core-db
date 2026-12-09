@@ -1732,7 +1732,7 @@ while [ "$startup_attempt" -le "$startup_max_attempts" ]; do
   fi
 
   set +e
-  if [ "$t5_signed_study" = true ] || [ "$signed_titus_institution_foundation" = true ]; then
+  if [ "$t5_signed_study" = true ] || [ "$signed_titus_institution_foundation" = true ] || [ "$signed_titus_institutional_classroom_matrix" = true ]; then
     supabase start -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor >"$startup_log" 2>&1
   elif [ "$signed_sk101_course_management_probe" = true ] || [ "$signed_sk101_admission_probe" = true ] || [ "$signed_sk101_draft_fence_probe" = true ] || [ "$signed_sk101_standing_management_probe" = true ]; then
     # Same disposable PostgreSQL/Auth/REST footprint as the existing signed Course proof.
@@ -2517,6 +2517,24 @@ if [ -n "$candidate_validation" ]; then
 else
   echo "No candidate migration-specific postcondition file is defined for ${version}." \
     >"$artifacts_dir/postconditions.log"
+fi
+
+# The newer institutional matrix uses Atlas-schema RPCs. Expose that schema
+# only after the production-shaped schema restore, candidate migration, and its
+# postconditions have completed on this disposable loopback clone.
+if [ "$signed_titus_institutional_classroom_matrix" = true ]; then
+  phase="Titus local API exposure on disposable clone"
+  [[ "$database_url" =~ ^postgresql://postgres:postgres@127[.]0[.]0[.]1:[0-9]+/postgres$ ]]
+  test -z "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}"
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -c \
+    "ALTER ROLE authenticator IN DATABASE postgres SET pgrst.db_schemas = 'public,graphql_public,atlas';" \
+    >"$artifacts_dir/titus-institutional-local-exposure.log" 2>&1
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -c \
+    "NOTIFY pgrst, 'reload config'; NOTIFY pgrst, 'reload schema';" \
+    >>"$artifacts_dir/titus-institutional-local-exposure.log" 2>&1
+  python3 "$repo_root/scripts/validate-titus-local-service-preflight.py" \
+    --db-url "$database_url" --expected-port "$local_database_port" \
+    >"$artifacts_dir/titus-local-service-preflight.log" 2>&1
 fi
 
 if [ "$signed_titus_institution_foundation" = true ]; then
