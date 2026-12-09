@@ -151,9 +151,9 @@ def main():
     # 12-13 at .5 and 13-15 at .25 => 120 minutes equivalent loss.
     sql(f"""insert into atlas.principal_capacity_policies(principal_id,stable_key,name,weekdays,local_start,local_end,default_discretionary_minutes,maximum_planned_minutes,effective_from,active)
        values('{PRINCIPAL}','clone-cumulative-policy','Fictional workday',array[0,1,2,3,4,5,6]::smallint[],'08:00','16:00',480,480,'{DAY}',true);
-       insert into atlas.principal_capacity_blocks(principal_id,title,block_kind,starts_at,ends_at,blocks_capacity,floor_class,protection_level,interruptibility,source_type)
-       values('{PRINCIPAL}','Fictional commitment A','human_fixed','{DAY} 09:00 America/Chicago','{DAY} 10:00 America/Chicago',true,2,'protected','should_not_interrupt','clone_fixture'),
-       ('{PRINCIPAL}','Fictional commitment B','human_fixed','{DAY} 09:30 America/Chicago','{DAY} 10:30 America/Chicago',true,2,'protected','should_not_interrupt','clone_fixture');
+       insert into atlas.principal_capacity_blocks(principal_id,title,block_kind,starts_at,ends_at,blocks_capacity,floor_class,protection_level,interruptibility,reason_for_floor,source_type)
+       values('{PRINCIPAL}','Fictional commitment A','human_fixed','{DAY} 09:00 America/Chicago','{DAY} 10:00 America/Chicago',true,2,'protected','should_not_interrupt','Fictional independently established fixed time','clone_fixture'),
+       ('{PRINCIPAL}','Fictional commitment B','human_fixed','{DAY} 09:30 America/Chicago','{DAY} 10:30 America/Chicago',true,2,'protected','should_not_interrupt','Fictional independently established fixed time','clone_fixture');
        insert into atlas.principal_capacity_adjustments(principal_id,title,adjustment_kind,starts_at,ends_at,availability_fraction,active,source_type)
        values('{PRINCIPAL}','Fictional reduction A','reduced_capacity','{DAY} 12:00 America/Chicago','{DAY} 14:00 America/Chicago',0.5,true,'clone_fixture'),
        ('{PRINCIPAL}','Fictional reduction B','reduced_capacity','{DAY} 13:00 America/Chicago','{DAY} 15:00 America/Chicago',0.25,true,'clone_fixture')""")
@@ -163,6 +163,31 @@ def main():
       and cap["reducedCapacityEquivalentMinutes"]==120 and cap["maximumPlannedMinutes"]==270,
       "Reuse exact unioned blocks and strictest overlapping capacity math")
     check(current["nominalPlanLoad"]==load,"Capacity changes must not erase or replicate Work")
+    # Known zero must not turn into unknown, and does not delete the Work.
+    sql(f"""update atlas.principal_capacity_policies set local_start=null,local_end=null,
+      default_discretionary_minutes=0,maximum_planned_minutes=0
+      where principal_id='{PRINCIPAL}' and stable_key='clone-cumulative-policy'""")
+    zero=read("owner")
+    check(zero["capacityEvidence"]["capacityKnown"] is True
+      and zero["capacityEvidence"]["maximumPlannedMinutes"]==0
+      and zero["nominalPlanLoad"]==load,"Confirmed zero does not erase responsibility")
+    # Check that a second actual Person sees only that Person's nominal load,
+    # not the governor's cross-institution or Household plans.
+    other=read("worker")
+    check(other["nominalPlanLoad"]["activeNominalPlanCount"]==1
+      and other["nominalPlanLoad"]["householdActivePlanCount"]==0
+      and other["nominalPlanLoad"]["knownNominalExpectedMinutes"]==0
+      and other["nominalPlanLoad"]["unknownDurationCount"]==1,
+      "Another signed Person must not inherit owner plan load")
+    read("worker",own_plan,deny=True)
+    # Exact role/source guard: mark only a fictional old membership carrier
+    # ineligible and ensure that unresolved evidence is not counted as known.
+    sql(f"update atlas.organization_memberships set eligibility_ends_on='2030-10-29' where id='{SECOND_MEMBER}'")
+    stale=read("owner")["nominalPlanLoad"]
+    check(stale["activeNominalPlanCount"]==2 and stale["knownNominalExpectedMinutes"]==60
+      and stale["unresolvedIdentityOrResponsibilityCount"]==1,
+      "Stale carrier is unresolved, not silently known load")
+    read("owner",SECOND_PLAN,deny=True)
     # Client roles cannot invoke internal evidence by guessing endpoint name.
     for token in [None,*tokens.values()]:
         status,_=base.rpc(api,key,token,"personal_cumulative_planning_evidence_internal_v1",{"p_service_date":DAY,"p_exclude_plan_id":None})
