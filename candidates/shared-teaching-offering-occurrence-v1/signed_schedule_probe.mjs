@@ -49,6 +49,8 @@ export async function verifySignedSchedule({
  const recurrenceArgs=scheduleArgs(fixture,seriesStableKey);
  const unauthorized=await request(actors.teacher,recurrence,recurrenceArgs,"atlas");
  assertDenied(unauthorized,"non-administrator cannot create the schedule");
+ const unrelatedAdmin=await request(actors.administrator,recurrence,recurrenceArgs,"atlas");
+ assertDenied(unrelatedAdmin,"Titus administrator without scoped Atlas schedule responsibility is denied");
  const created=await request(scheduler,recurrence,recurrenceArgs,"atlas");
  assertOk(created,"signed administrator recurrence creation");
  assert(created.data.seriesId,"exact recurrence series receipt");
@@ -73,6 +75,7 @@ export async function verifySignedSchedule({
  }
  let replayReceipt;
  let firstBindArgs=null;
+ let revokeBindArgs=null;
  for(const session of scheduled){
   const args={p_ledger_id:fixture.canonicalLedgerId,p_offering_id:offering,
    p_session_number:session.sessionNumber,p_delivery_kind:session.deliveryKind,
@@ -80,6 +83,7 @@ export async function verifySignedSchedule({
    p_snapshot_id:fixture.original.snapshotId,p_occurrence_id:session.occurrenceId,
    p_request_id:randomUUID()};
   if(session.sessionNumber===1)firstBindArgs=args;
+  if(session.sessionNumber===2)revokeBindArgs={...args,p_session_number:98,p_request_id:randomUUID()};
   const result=await publicRpc(scheduler,classBind,args);
   assertOk(result,"exact Offering/Class occurrence association");
   if(session.sessionNumber===1){
@@ -141,7 +145,7 @@ export async function verifySignedSchedule({
  assertOk(afterInactive,"schedule read after inactive binding");
  assert.equal(afterInactive.data.sessions.length,14,"inactive occurrence is removed from disclosure");
  return {seriesId:created.data.seriesId,occurrenceIds:occurrences.map(x=>x.occurrenceId),
-  firstBindArgs,sessionCount:scheduled.length,mediaDelivery:"unavailable"};
+  firstBindArgs,revokeBindArgs,sessionCount:scheduled.length,mediaDelivery:"unavailable"};
 }
 
 export async function verifyWithdrawnSchedule({publicRpc,fixture,offering,teacherOffer,learnerOffer}){
