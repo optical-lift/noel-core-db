@@ -1240,5 +1240,5 @@ test "$(git rev-parse "$schedule_candidate_sha:candidates/shared-teaching-offeri
 test "$(git rev-parse "$schedule_candidate_sha:candidates/shared-teaching-offering-occurrence-v1/signed_schedule_probe.mjs")" = 0150e5bf742c85ee3a5f00e1a09ac26d8cf7b0c3
 test "$(git rev-parse "$schedule_candidate_sha:candidates/shared-teaching-offering-occurrence-v1/schedule_contract.test.mjs")" = c6550155134b135581703717dde1a1f536afc4ae
 git archive "$schedule_candidate_sha" candidates/shared-teaching-offering-occurrence-v1 | tar -x -C "$schedule_test_root"
-node --check "$schedule_test_root/candidates/shared-teaching-offering-v1/signed_schedule_probe.mjs" 2>/dev/null || node --check "$schedule_test_root/candidates/shared-teaching-offering-occurrence-v1/signed_schedule_probe.mjs"
+node --check "$schedule_test_root/candidates/shared-teaching-offering-occurrence-v1/signed_schedule_probe.mjs"
 node --test "$schedule_test_root/candidates/shared-teaching-offering-occurrence-v1/schedule_contract.test.mjs"
