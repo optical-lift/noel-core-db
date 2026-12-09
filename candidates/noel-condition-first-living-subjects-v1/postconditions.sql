@@ -94,6 +94,10 @@ DECLARE
   v_observation bigint;
   v_identity uuid;
   v_other_identity uuid;
+  v_evidence bigint;
+  v_relationship bigint;
+  v_prior_count integer;
+  v_prior_state text;
   v_message text;
   v_rejected boolean;
 BEGIN
@@ -138,13 +142,69 @@ BEGIN
      source_locator,source_temporality)
   VALUES (v_live_study,v_identity,v_observation,'measurement',
           'synthetic://clone-only/no-private-data',
-          'contemporaneous');
+          'contemporaneous')
+  RETURNING evidence_id INTO v_evidence;
 
   INSERT INTO draft.condition_first_living_relationships_v1
-    (subject_identity_id,related_identity_id,relationship_kind,
+    (study_id,subject_identity_id,related_identity_id,relationship_kind,
      evidence_basis,evidence_reference)
-  VALUES (v_identity,v_other_identity,'biological_mother',
-          'original_record','synthetic://unverified-test-document');
+  VALUES (v_live_study,v_identity,v_other_identity,'biological_mother',
+          'original_record','synthetic://unverified-test-document')
+  RETURNING relationship_id INTO v_relationship;
+
+  -- Ownership and stewardship are dated assertions about a party reference,
+  -- distinct from biological relationships and retained as history.
+  INSERT INTO draft.condition_first_living_relationships_v1
+    (study_id,subject_identity_id,relationship_kind,related_party_reference,
+     evidence_basis,evidence_reference,effective_from)
+  VALUES (v_live_study,v_identity,'ownership','synthetic-party-owner-A',
+          'custodian_report','synthetic://owner-record-A',now());
+  INSERT INTO draft.condition_first_living_relationships_v1
+    (study_id,subject_identity_id,relationship_kind,related_party_reference,
+     evidence_basis,evidence_reference,effective_from)
+  VALUES (v_live_study,v_identity,'stewardship','synthetic-party-steward-A',
+          'direct_observation','synthetic://stewardship-witness-A',now());
+
+  -- Corrections append a linked row; they never replace the source assertion.
+  INSERT INTO draft.condition_first_living_relationships_v1
+    (study_id,subject_identity_id,related_identity_id,relationship_kind,
+     evidence_basis,evidence_reference,asserted_state,supersedes_relationship_id)
+  VALUES (v_live_study,v_identity,v_other_identity,'biological_mother',
+          'inference','synthetic://correction-claim','contested',v_relationship);
+  INSERT INTO draft.condition_first_living_evidence_v1
+    (study_id,living_identity_id,observation_id,evidence_kind,source_locator,
+     source_temporality,evidence_state,supersedes_evidence_id)
+  VALUES (v_live_study,v_identity,v_observation,'measurement',
+          'synthetic://clone-only/correction','contemporaneous','contested',v_evidence);
+  SELECT count(*) INTO v_prior_count
+  FROM draft.condition_first_living_evidence_v1
+  WHERE living_identity_id=v_identity;
+  SELECT evidence_state INTO v_prior_state
+  FROM draft.condition_first_living_evidence_v1 WHERE evidence_id=v_evidence;
+  IF v_prior_count <> 2 OR v_prior_state <> 'reported' THEN
+    RAISE EXCEPTION 'Evidence correction overwrote or lost the prior record';
+  END IF;
+
+  -- Evidence classification and content cannot be rewritten in place.
+  v_rejected := false;
+  BEGIN
+    UPDATE draft.condition_first_living_evidence_v1
+    SET evidence_state='corroborated' WHERE evidence_id=v_evidence;
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_message = MESSAGE_TEXT;
+    v_rejected := v_message LIKE 'Research history is immutable%';
+  END;
+  IF NOT v_rejected THEN RAISE EXCEPTION 'Evidence rewrite denial failed'; END IF;
+
+  v_rejected := false;
+  BEGIN
+    UPDATE draft.condition_first_living_relationships_v1
+    SET asserted_state='corroborated' WHERE relationship_id=v_relationship;
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_message = MESSAGE_TEXT;
+    v_rejected := v_message LIKE 'Research history is immutable%';
+  END;
+  IF NOT v_rejected THEN RAISE EXCEPTION 'Relationship rewrite denial failed'; END IF;
 
   -- Evidence cannot be attached to an unadmitted identity.
   v_rejected := false;
@@ -178,6 +238,15 @@ BEGIN
     v_rejected := v_message LIKE 'Recorded Observatory study and fixture classification cannot be rewritten%';
   END;
   IF NOT v_rejected THEN RAISE EXCEPTION 'Observation reclassification denial failed'; END IF;
+  v_rejected := false;
+  BEGIN
+    UPDATE draft.condition_first_observatory_condition_observations
+    SET condition_domain='rewritten-classification' WHERE observation_id=v_observation;
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_message = MESSAGE_TEXT;
+    v_rejected := v_message LIKE 'Recorded observation evidence classification cannot be rewritten%';
+  END;
+  IF NOT v_rejected THEN RAISE EXCEPTION 'Evidence classification rewrite denial failed'; END IF;
 
   -- Rewriting a permanent identity must fail.
   v_rejected := false;
@@ -193,6 +262,14 @@ BEGIN
   IF NOT v_rejected THEN
     RAISE EXCEPTION 'Identity rewrite denial failed';
   END IF;
+  v_rejected := false;
+  BEGIN
+    DELETE FROM draft.condition_first_living_identities_v1 WHERE living_identity_id=v_identity;
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_message = MESSAGE_TEXT;
+    v_rejected := v_message LIKE 'Permanent living identities cannot be deleted%';
+  END;
+  IF NOT v_rejected THEN RAISE EXCEPTION 'Permanent identity deletion denial failed'; END IF;
 
   -- Operation episodes are NOT authorized by observation-only admission.
   v_rejected := false;
@@ -270,6 +347,29 @@ BEGIN
   IF NOT v_rejected THEN
     RAISE EXCEPTION 'Revoked live study admission denial failed';
   END IF;
+  SELECT count(*) INTO v_prior_count
+  FROM draft.condition_first_living_evidence_v1 WHERE evidence_id IN (
+    SELECT evidence_id FROM draft.condition_first_living_evidence_v1
+    WHERE living_identity_id=v_identity
+  );
+  IF v_prior_count <> 2 THEN RAISE EXCEPTION 'Revocation destroyed evidence history'; END IF;
+  v_rejected := false;
+  BEGIN
+    UPDATE draft.condition_first_living_study_admissions_v1
+    SET revoked_at=NULL,revocation_reference=NULL WHERE study_id=v_live_study;
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_message = MESSAGE_TEXT;
+    v_rejected := v_message LIKE 'Admission changes must be one-way referenced revocation%';
+  END;
+  IF NOT v_rejected THEN RAISE EXCEPTION 'Admission reactivation denial failed'; END IF;
+  v_rejected := false;
+  BEGIN
+    DELETE FROM draft.condition_first_living_study_admissions_v1 WHERE study_id=v_live_study;
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS v_message = MESSAGE_TEXT;
+    v_rejected := v_message LIKE 'Admission history cannot be deleted%';
+  END;
+  IF NOT v_rejected THEN RAISE EXCEPTION 'Admission deletion denial failed'; END IF;
 END
 $proof$;
 ROLLBACK;
