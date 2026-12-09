@@ -24,7 +24,6 @@ test("fictional five-week schedule has ordered dates and exact session shape",()
  assert.deepEqual(sessions.map(x=>x.startsAt.slice(0,10)),days);
  assert.deepEqual(sessions.map(x=>x.startsAt).map(Date.parse),sessions.map(x=>Date.parse(x.startsAt)).sort((a,b)=>a-b));
  for(const session of sessions){
-  assert(session.startsAt>=session.startsAt.slice(0,10));
   assert(Date.parse(session.endsAt)>Date.parse(session.startsAt));
   assert.equal(Date.parse(session.endsAt)-Date.parse(session.startsAt),90*60*1000);
   assert(session.startsAt.slice(0,10)>=fixture.programmeStart);
