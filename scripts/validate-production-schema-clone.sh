@@ -2547,12 +2547,12 @@ if [ "$signed_titus_institutional_classroom_matrix" = true ]; then
   if [ "$titus_scheduled_offering" = true ]; then
     (cd "$project_dir"; RUN_SIGNED_SCHEDULE_PROBE=1 python3 "$matrix_candidate_dir/validate-titus-institution-signed-local.py" --db-url "$database_url" \
       --candidate-dir "$matrix_candidate_dir" --output "$artifacts_dir/titus-scheduled-offering-receipt.txt" \
-      >"$artifacts_dir/titus-scheduled-offering-local.log" 2>&1
+      >"$artifacts_dir/titus-scheduled-offering-local.log" 2>&1)
     test "$(cat "$artifacts_dir/titus-scheduled-offering-receipt.txt")" = 'PASS signed institutional rights, personal compatibility, two-Offering isolation, issuance, private writing, submission discovery, feedback, withdrawal and competing issue/withdrawal; signed scheduling acceptance passed'
   else
     (cd "$project_dir"; python3 "$matrix_candidate_dir/validate-titus-institution-signed-local.py" --db-url "$database_url" \
       --candidate-dir "$matrix_candidate_dir" --output "$artifacts_dir/titus-institutional-classroom-matrix-receipt.txt" \
-      >"$artifacts_dir/titus-institutional-classroom-matrix-local.log" 2>&1
+      >"$artifacts_dir/titus-institutional-classroom-matrix-local.log" 2>&1)
     test "$(cat "$artifacts_dir/titus-institutional-classroom-matrix-receipt.txt")" = 'PASS signed institutional rights, personal compatibility, two-Offering isolation, issuance, private writing, submission discovery, feedback, withdrawal and competing issue/withdrawal'
   fi
 fi
