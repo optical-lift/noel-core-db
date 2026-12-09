@@ -5,6 +5,7 @@ import {execFileSync} from "node:child_process";
 import {prepareInstitutionScenario,verifyInstitutionOffering} from "./signed_institution_setup.mjs";
 import {verifyInstitutionParticipation,verifyInstitutionParticipationEnd,verifyPersonalTeachingCompatibility,verifyCompetingIssueWithdrawal} from "./signed_participation_probe.mjs";
 import {verifySignedEditionRights} from "./signed_rights_probe.mjs";
+import {verifySignedSchedule,verifyWithdrawnSchedule,verifyRevokedDeliveryRightSchedule} from "../shared-teaching-offering-occurrence-v1/signed_schedule_probe.mjs";
 let stage="startup", operation="none", status=0, code="none";
 process.on("uncaughtException", error => {
  const site=String(error?.stack??"").split("\n").find(line=>/^\s+at .*\.mjs:\d+:\d+\)?$/.test(line));
@@ -48,7 +49,8 @@ const fixture=await prepareInstitutionScenario({rpc,...actors,canonicalLedgerId,
 stage="rights";
 await verifySignedEditionRights({...fixture,rpc});
 stage="offering";
-const {offering}=await verifyInstitutionOffering({rpc,fixture,readOffering});
+const firstOfferingResult=await verifyInstitutionOffering({rpc,fixture,readOffering});
+const {offering}=firstOfferingResult;
 const readEvents=id=>witness("select coalesce(jsonb_agg(to_jsonb(e) order by e.recorded_at,e.request_id),'[]') from atlas.teaching_institution_participation_events_v1 e where e.offering_id='"+uuid(id)+"'");
 // This private probe checks only the saved relation. Public command assertions above
 // use independent signed actors; this witness makes no data changes.
@@ -70,7 +72,29 @@ stage="offering2";
 const secondOffering=await verifyInstitutionOffering({rpc,fixture,readOffering});
 stage="participation2";
 const second=await verifyInstitutionParticipation({rpc,fixture,offering:secondOffering.offering,readEvents,readScope,deferEnding:true});
+
 assert.notEqual(first.issued.invitationId,second.issued.invitationId,"same learner and Course receive distinct Offering invitations");
+let scheduleProbeResult=null;
+if(process.env.RUN_SIGNED_SCHEDULE_PROBE==="1"){
+ stage="scheduled-teaching";
+ const scheduleFixture=JSON.parse(readFileSync(new URL("../shared-teaching-offering-occurrence-v1/fixture.json",import.meta.url),"utf8"));
+ const setCalendarBindingState=(ledgerId,occurrenceId,state)=>{
+  assert.match(db,/^postgresql:\\/\\/postgres:postgres@127\\.0\\.0\\.1:[0-9]+\\/postgres$/,"fixture mutation is local-loopback only");
+  assert(["active","inactive"].includes(state));
+  execFileSync("psql",[db,"-X","-v","ON_ERROR_STOP=1","-c",
+   "update ledger.occurrence_calendar_bindings set binding_state='"+state+"' where ledger_id='"+uuid(ledgerId)+"' and occurrence_id='"+uuid(occurrenceId)+"'"],
+   {encoding:"utf8",stdio:"pipe"});
+ };
+ scheduleProbeResult=await verifySignedSchedule({request,publicRpc:rpc,fixture,offering,
+  teacherOffer:first.teacherOffer.p_request,learnerOffer:first.learnerOffer.p_request,
+  otherOffering:secondOffering.offering,otherTeacherOffer:second.teacherOffer.p_request,
+  otherLearnerOffer:second.learnerOffer.p_request,sessions:scheduleFixture.sessions,
+  readClassText:async unitId=>{
+   const item=fixture.original.scheduleUnits.find(x=>x.unitId===unitId);
+   assert(item,"sealed Class source fixture exists");
+   return item.body;
+  },setCalendarBindingState});
+}
 stage="isolation";
 const denyCross=async(actor,name,params)=>{
  const result=await rpc(actor,name,params);
@@ -96,4 +120,16 @@ stage="offering3";
 const raceOffering=await verifyInstitutionOffering({rpc,fixture,readOffering});
 stage="race";
 await verifyCompetingIssueWithdrawal({rpc,fixture,offering:raceOffering.offering,readEvents,readScope});
+if(process.env.RUN_SIGNED_SCHEDULE_PROBE==="1"){
+ stage="withdrawn-schedule";
+ await verifyWithdrawnSchedule({publicRpc:rpc,fixture,offering,
+  teacherOffer:first.teacherOffer.p_request,learnerOffer:first.learnerOffer.p_request});
+ stage="revoked-schedule-right";
+ const firstBind=scheduleProbeResult?.firstBindArgs;
+ assert(firstBind,"signed schedule probe returns a candidate bind request for revoked-right check");
+ await verifyRevokedDeliveryRightSchedule({request,publicRpc:rpc,fixture,
+  deliveryRightId:firstOfferingResult.right,offering,
+  teacherOffer:first.teacherOffer.p_request,learnerOffer:first.learnerOffer.p_request,
+  bindArgs:{...firstBind,p_request_id:randomUUID()}});
+}
 console.log("PASS signed institutional rights, personal compatibility, two-Offering isolation, issuance, private writing, submission discovery, feedback, withdrawal and competing issue/withdrawal");
