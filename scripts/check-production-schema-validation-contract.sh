@@ -1135,13 +1135,11 @@ for fragment in (
         errors.append('Titus temp-only overlay contract missing: ' + fragment)
 for fragment in (
     '83fb741a4f15f9f95d4e573738e91ce04975a831',
-    'b850cb271d8f71860a1f5e002a342d07050467eb',
-    'df46c72817f5e741efd5b724c044049a83f51d72',
 ):
     if fragment in harness:
         errors.append('Obsolete matrix assembly/receipt value remains in harness: ' + fragment)
 for fragment in (
-    'bf1ec04953808c232db6eded44e7a7a4d56a62e5',
+    'b850cb271d8f71860a1f5e002a342d07050467eb',
     'matrix_overlay_root=$overlay',
     'matrix_scratch_root=$scratch',
     'Clean Titus matrix temporary overlay',
@@ -1150,7 +1148,7 @@ for fragment in (
     if fragment not in workflow:
         errors.append('Titus matrix workflow/cleanup contract missing: ' + fragment)
 for fragment in (
-    'bf1ec04953808c232db6eded44e7a7a4d56a62e5',
+    'b850cb271d8f71860a1f5e002a342d07050467eb',
     'df46c72817f5e741efd5b724c044049a83f51d72',
     'signed_titus_institutional_classroom_matrix=true',
     'titus-institutional-classroom-matrix-local.log',
