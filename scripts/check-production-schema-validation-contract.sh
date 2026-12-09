@@ -1145,7 +1145,7 @@ for fragment in (
     'runner_temp_real="$(realpath -e -- "$RUNNER_TEMP")"',
     '[[ ! -L "$MATRIX_RUN_ROOT" ]]',
     '[[ "$(dirname "$matrix_run_real")" == "$runner_temp_real" ]]',
-    '[[ "$(basename "$matrix_run_real")" =~ ^titus-institutional-classroom-matrix[.][A-Za-z0-9]{6}$ ]]',
+    '[[ "$(basename "$matrix_run_real")" =~ ^titus-(institutional-classroom-matrix|scheduled-offering)[.][A-Za-z0-9]{6}$ ]]',
     'rm -rf -- "$matrix_run_real"',
 ):
     if fragment not in workflow:
@@ -1185,7 +1185,7 @@ for fragment in (
     'realpath -e -- "$RUNNER_TEMP"',
     '[[ ! -L "$MATRIX_RUN_ROOT" ]]',
     '[[ "$(dirname "$matrix_run_real")" == "$runner_temp_real" ]]',
-    'titus-institutional-classroom-matrix[.][A-Za-z0-9]{6}',
+    'titus-(institutional-classroom-matrix|scheduled-offering)[.][A-Za-z0-9]{6}',
     'rm -rf -- "$matrix_run_real"',
     'Clean Titus matrix temporary overlay',
     '--titus-institutional-classroom-matrix-root "$MATRIX_OVERLAY_ROOT"',
@@ -1216,7 +1216,7 @@ schedule_pins = (
     'shared_titus_scheduled_offering_delivery_clone_only_v1',
     'Production schema validation request: Shared Titus scheduled Offering delivery',
     'RUN_SIGNED_SCHEDULE_PROBE=1',
-    'titus-scheduled-offering[.][A-Za-z0-9]{6}',
+    'titus-scheduled-offering.XXXXXX',
 )
 for fragment in schedule_pins:
     if fragment not in workflow and fragment not in harness:
