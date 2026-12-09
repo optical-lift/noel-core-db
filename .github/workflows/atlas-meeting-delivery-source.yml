@@ -1,0 +1,21 @@
+name: Held Atlas meeting delivery source contract
+on:
+  pull_request:
+    paths:
+      - 'candidates/shared-atlas-meeting-delivery-v1/**'
+      - '.github/workflows/atlas-meeting-delivery-source.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check provider-neutral meeting authority contract
+        run: |
+          set -euo pipefail
+          node --check candidates/shared-atlas-meeting-delivery-v1/contract.test.mjs
+          node --test candidates/shared-atlas-meeting-delivery-v1/contract.test.mjs
