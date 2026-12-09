@@ -64,6 +64,10 @@ BEGIN
       AND (a.ends_at IS NULL OR now()<a.ends_at)
       AND a.ledger_id IS NOT NULL AND a.delegating_seat_id IS NULL
       AND a.max_execution_class='read'
+      AND c.stable_key='chatgpt_atlas_private' AND c.provider_key='openai'
+      AND c.metadata->>'ownerPrincipalId'=pr.id::text
+      AND a.confirmation_policy='{"forceAllCommits":false}'::jsonb
+      AND a.purpose='Owner-approved private ChatGPT operational discovery '||p_command
       AND a.allowed_command_keys=ARRAY[p_command]
       AND a.denied_command_keys=ARRAY[]::text[]
       AND a.scope=jsonb_build_object('targetKinds',jsonb_build_array('ledger'),
