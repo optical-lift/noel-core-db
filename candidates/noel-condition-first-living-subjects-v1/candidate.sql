@@ -304,15 +304,16 @@ BEGIN
   IF TG_OP <> 'INSERT' THEN
     RAISE EXCEPTION 'Research history is immutable; append a superseding record';
   END IF;
-  IF TG_TABLE_NAME = 'condition_first_living_evidence_v1'
-     AND NEW.supersedes_evidence_id IS NOT NULL THEN
-    SELECT study_id,living_identity_id,observation_id INTO prior
-    FROM draft.condition_first_living_evidence_v1
-    WHERE evidence_id=NEW.supersedes_evidence_id;
-    IF NOT FOUND OR prior.study_id IS DISTINCT FROM NEW.study_id
-       OR prior.living_identity_id IS DISTINCT FROM NEW.living_identity_id
-       OR prior.observation_id IS DISTINCT FROM NEW.observation_id THEN
-      RAISE EXCEPTION 'Superseding evidence must retain study, identity and observation';
+  IF TG_TABLE_NAME = 'condition_first_living_evidence_v1' THEN
+    IF NEW.supersedes_evidence_id IS NOT NULL THEN
+      SELECT study_id,living_identity_id,observation_id INTO prior
+      FROM draft.condition_first_living_evidence_v1
+      WHERE evidence_id=NEW.supersedes_evidence_id;
+      IF NOT FOUND OR prior.study_id IS DISTINCT FROM NEW.study_id
+         OR prior.living_identity_id IS DISTINCT FROM NEW.living_identity_id
+         OR prior.observation_id IS DISTINCT FROM NEW.observation_id THEN
+        RAISE EXCEPTION 'Superseding evidence must retain study, identity and observation';
+      END IF;
     END IF;
   ELSIF TG_TABLE_NAME = 'condition_first_living_relationships_v1' THEN
     IF NOT EXISTS (
