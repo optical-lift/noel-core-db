@@ -79,6 +79,15 @@ def main():
               "Independent real local session missing")
         claims[name] = {"sub": uid, "session_id": sid, "role": "authenticated"}
         person = PEOPLE[name]
+        # The reused fixture has an explicit owner Principal; other carriers
+        # may have been created by triggers. Supply only missing fictional
+        # compatibility fixture rows, never overwrite a conflicting identity.
+        sql(f"""insert into personal.atlases(person_entity_id,atlas_state,native)
+                select '{person}','active',true where not exists
+                (select 1 from personal.atlases where person_entity_id='{person}');
+            insert into atlas.principals(user_id,person_id,stable_key,name)
+                select '{uid}','{person}','clone-capacity-lifecycle-{name}','Fictional {name}'
+                where not exists (select 1 from atlas.principals where user_id='{uid}' or person_id='{person}')""")
         principal = ident(sql(f"select id from atlas.principals where person_id='{person}' and user_id='{uid}' and status='active'"))
         principals[name] = principal
         check(sql(f"select count(*) from personal.atlases where person_entity_id='{person}' and native and atlas_state='active'") == "1",
@@ -205,11 +214,15 @@ def main():
     trace.append({"diagnostic":"foreignEvidenceInMetadata","outcome":code})
     if code == "allowed" and out["capacityBlock"].get("sourceEvidenceId") == EVIDENCE:
         gaps.append("Unvalidated metadata sourceEvidenceId is returned as evidence identity")
+    elif code not in ("allowed", "42501", "22023"):
+        gaps.append("Metadata diagnostic returned unexpected SQLSTATE " + code)
     code, _ = record("owner", dict(a, sourceKey="clone-infinite-diagnostic",
                        endsAt="infinity"), rollback=True, observe=True)
     trace.append({"diagnostic":"nonfiniteInterval","outcome":code})
     if code == "allowed":
         gaps.append("Nonfinite interval admitted")
+    elif code != "22023":
+        gaps.append("Nonfinite diagnostic returned unexpected SQLSTATE " + code)
     # Revocation is an observed guard test, not an invented assertion that it already exists.
     sql(f"delete from auth.sessions where id='{claims['owner']['session_id']}' and user_id='{claims['owner']['sub']}'")
     for label, expression in (
@@ -220,6 +233,8 @@ def main():
         trace.append({"diagnostic":label,"outcome":code})
         if code == "allowed":
             gaps.append(label + " admitted under revoked session claims")
+        elif code != "42501":
+            gaps.append(label + " returned unexpected SQLSTATE " + code)
     check(before == snapshot(), "Capacity lifecycle must not change original Work or plans")
     Path(args.trace_output).write_text(json.dumps({"trace":trace,"gaps":gaps}, sort_keys=True)+"\n")
     receipt = ("FAIL existing Person capacity guard gaps: " + "; ".join(gaps) if gaps else
