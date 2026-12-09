@@ -111,7 +111,7 @@ BEGIN
       AND r.jurisdiction_entity_id=scope.institution_entity_id
       AND r.scope->'ledgerIds' ? schedule.ledger_id::text
       AND r.permitted_operations @> ARRAY['meeting.bind']
-    ORDER BY r.created_at DESC LIMIT 1;
+    LIMIT 1;
   IF authority IS NULL THEN
     RAISE EXCEPTION 'Current institutional meeting responsibility required' USING ERRCODE='42501';
   END IF;
@@ -167,7 +167,7 @@ BEGIN
       AND r.jurisdiction_entity_id=scope.institution_entity_id
       AND r.scope->'ledgerIds' ? schedule.ledger_id::text
       AND r.permitted_operations @> ARRAY['meeting.revoke']
-    ORDER BY r.created_at DESC LIMIT 1;
+    LIMIT 1;
   IF authority IS NULL THEN
     RAISE EXCEPTION 'Current institutional meeting revocation responsibility required' USING ERRCODE='42501';
   END IF;
