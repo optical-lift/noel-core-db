@@ -30,7 +30,8 @@ export async function verifyOfferingCapacity({
   assert.equal(participants.length,21,"exactly 21 fixture learners exercise the cap boundary");
   assert(participants.every(x=>x.accepted===true&&x.learnerOfferId&&x.teacherOfferId===teacherOffer),
     "each Offering learner offer must be currently accepted by that named learner");
-  assert(sealedUnit,"exact fictional sealed Class Unit required for entitlement denial");\n  assert.equal(typeof readHistory,"function","private disposable-clone event witness required");
+  assert(sealedUnit,"exact fictional sealed Class Unit required for entitlement denial");
+  assert.equal(typeof readHistory,"function","private disposable-clone event witness required");
   assert.equal(typeof assertHistoryMutationDenied,"function","append-only history negative required");
 
   const call=(actor,name,args)=>rpc(actor,name,args);
