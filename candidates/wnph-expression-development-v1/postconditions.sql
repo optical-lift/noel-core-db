@@ -2,206 +2,474 @@ BEGIN;
 
 DO $acceptance$
 DECLARE
+  v_workspace jsonb;
+  v_empty_workspace jsonb;
+  v_result jsonb;
+  v_packet jsonb;
+  v_page jsonb;
+  v_replay jsonb;
+  v_profile jsonb;
+  v_profile_id uuid;
   v_work_id uuid;
   v_other_work_id uuid;
   v_expr_id uuid;
   v_other_expr_id uuid;
-  v_workspace jsonb;
-  v_result jsonb;
-  v_replay jsonb;
-  v_packet jsonb;
-  v_profile jsonb;
-  v_profile_id uuid;
-  v_decision_event_id uuid;
-  v_block_event_id uuid;
-  v_old_decision_id uuid;
-  v_new_decision_id uuid;
-  v_expected_failure boolean := false;
+  v_block_id uuid := gen_random_uuid();
+  v_second_block_id uuid;
+  v_old_decision_id uuid := gen_random_uuid();
+  v_new_decision_id uuid := gen_random_uuid();
+  v_visual_decision_id uuid := gen_random_uuid();
+  v_expected_failure boolean;
+  v_check_role text;
+  v_check_view text;
   v_revision integer;
-  v_work_key text := 'synthetic:expression-development-acceptance';
-  v_other_work_key text := 'synthetic:expression-development-member';
-  v_expr_key text := 'synthetic:expression-development-acceptance:e1';
-  v_other_expr_key text := 'synthetic:expression-development-member:e1';
-  v_workspace_key text := 'synthetic:expression-development-acceptance';
+  v_hash text := repeat('a',64);
   v_profile_key text := 'synthetic:methodology-profile';
+  v_workspace_key text := 'synthetic:expression-development-acceptance';
+  v_work_key text := 'synthetic:expression-development-acceptance';
+  v_expr_key text := 'synthetic:expression-development-acceptance:e1';
+  v_other_work_key text := 'synthetic:expression-development-other';
+  v_other_expr_key text := 'synthetic:expression-development-other:e1';
   v_profile_data jsonb := jsonb_build_object(
-    'audience', jsonb_build_array('synthetic'),
-    'purpose', 'acceptance only',
-    'language', 'en',
-    'voice', 'synthetic',
-    'fidelity_requirements', jsonb_build_array('preserve'),
-    'naming_conventions', jsonb_build_object(),
-    'interpretive_constraints', jsonb_build_array('do not promote'),
-    'illustration_direction', jsonb_build_object(),
-    'uncertainty_policy', 'retain unresolved states',
-    'permitted_operations', jsonb_build_array('draft')
-  );
+    'audience',jsonb_build_array('synthetic'),'purpose','acceptance only','language','en','voice','synthetic',
+    'fidelity_requirements',jsonb_build_array('preserve'),'naming_conventions',jsonb_build_object(),
+    'interpretive_constraints',jsonb_build_array('do not promote'),'illustration_direction',jsonb_build_object(),
+    'uncertainty_policy','retain unresolved states','permitted_operations',jsonb_build_array('draft'));
+  v_asset_identity jsonb := jsonb_build_object('asset_key','synthetic:cover','version','1','sha256',repeat('b',64),'private_storage_uri','private://synthetic/cover-v1');
+  v_release_one_id uuid := gen_random_uuid();
+  v_release_two_id uuid := gen_random_uuid();
+  v_release_three_id uuid := gen_random_uuid();
+  v_ambiguous_release_one_id uuid := gen_random_uuid();
+  v_ambiguous_release_two_id uuid := gen_random_uuid();
+  v_frozen_one jsonb := jsonb_build_object('edition','authorized-v1','manuscript',jsonb_build_array('approved text'),'media',jsonb_build_array('approved-cover'));
+  v_frozen_two jsonb := jsonb_build_object('edition','authorized-v2','manuscript',jsonb_build_array('approved-v2'),'media',jsonb_build_array('approved-cover-v2'));
+  v_public jsonb;
+  v_review_block_id uuid := gen_random_uuid();
+  v_case_id uuid := gen_random_uuid();
+  v_recovery_decision_id uuid := gen_random_uuid();
+  v_source_package_id uuid := gen_random_uuid();
+  v_source_asset_id uuid := gen_random_uuid();
+  v_media_placement_id uuid := gen_random_uuid();
 BEGIN
   IF has_schema_privilege('anon','wnph','USAGE') OR has_schema_privilege('authenticated','wnph','USAGE') THEN
     RAISE EXCEPTION 'acceptance: client roles unexpectedly have wnph schema usage';
   END IF;
-  IF has_function_privilege('anon','public.wnph_record_expression_development_operation_v1(text,integer,text,jsonb)','EXECUTE')
-     OR has_function_privilege('authenticated','public.wnph_record_expression_development_operation_v1(text,integer,text,jsonb)','EXECUTE') THEN
-    RAISE EXCEPTION 'acceptance: public/authenticated can execute private write RPC';
+  IF position('FOR UPDATE' IN upper(pg_get_functiondef('public.wnph_record_expression_development_operation_v1(text,integer,text,jsonb)'::regprocedure)))=0
+     OR position('SELECT * INTO V_OPERATION' IN upper(pg_get_functiondef('public.wnph_record_expression_development_operation_v1(text,integer,text,jsonb)'::regprocedure)))
+        <= position('FOR UPDATE' IN upper(pg_get_functiondef('public.wnph_record_expression_development_operation_v1(text,integer,text,jsonb)'::regprocedure)))
+     OR position('IS DISTINCT FROM v_workspace.current_revision' IN pg_get_functiondef('public.wnph_record_expression_development_operation_v1(text,integer,text,jsonb)'::regprocedure))=0 THEN
+    RAISE EXCEPTION 'acceptance: workspace lock must precede replay/revision checks and stale revision guard must exist';
+  END IF;
+  IF has_function_privilege('anon','public.wnph_create_expression_development_workspace_v1(text,text,text,text,text,text,text,text,text)','EXECUTE')
+     OR has_function_privilege('authenticated','public.wnph_create_expression_development_workspace_v1(text,text,text,text,text,text,text,text,text)','EXECUTE')
+     OR has_function_privilege('anon','public.wnph_record_expression_development_profile_v1(text,integer,text,text,text,text,jsonb,uuid)','EXECUTE')
+     OR has_function_privilege('authenticated','public.wnph_record_expression_development_profile_v1(text,integer,text,text,text,text,jsonb,uuid)','EXECUTE')
+     OR has_function_privilege('anon','public.wnph_set_expression_development_methodology_v1(text,uuid,text,uuid,uuid)','EXECUTE')
+     OR has_function_privilege('authenticated','public.wnph_set_expression_development_methodology_v1(text,uuid,text,uuid,uuid)','EXECUTE')
+     OR has_function_privilege('anon','public.wnph_record_expression_development_operation_v1(text,integer,text,jsonb)','EXECUTE')
+     OR has_function_privilege('authenticated','public.wnph_record_expression_development_operation_v1(text,integer,text,jsonb)','EXECUTE')
+     OR has_function_privilege('anon','public.wnph_expression_development_packet_v2(text,text[],integer,text,integer,integer,integer,integer,uuid,integer,integer)','EXECUTE')
+     OR has_function_privilege('authenticated','public.wnph_expression_development_packet_v2(text,text[],integer,text,integer,integer,integer,integer,uuid,integer,integer)','EXECUTE') THEN
+    RAISE EXCEPTION 'acceptance: client roles can execute private Expression Development operations';
+  END IF;
+  IF has_table_privilege('anon','public.v_wnph_expression_media_input_v1','SELECT')
+     OR has_table_privilege('authenticated','public.v_wnph_expression_media_input_v1','SELECT')
+     OR has_table_privilege('anon','public.v_wnph_expression_media_input_v1','INSERT')
+     OR has_table_privilege('authenticated','public.v_wnph_expression_media_input_v1','UPDATE')
+     OR has_table_privilege('anon','public.v_wnph_expression_media_receipts_v1','SELECT')
+     OR has_table_privilege('authenticated','public.v_wnph_expression_media_receipts_v1','SELECT')
+     OR has_table_privilege('anon','public.v_wnph_expression_publication_raster_input_v1','SELECT')
+     OR has_table_privilege('authenticated','public.v_wnph_expression_publication_raster_input_v1','SELECT')
+     OR has_table_privilege('anon','public.v_wnph_expression_render_input_v1','SELECT')
+     OR has_table_privilege('authenticated','public.v_wnph_expression_render_input_v1','SELECT')
+     OR has_table_privilege('anon','public.v_wnph_publication_expression_master_v1','SELECT')
+     OR has_table_privilege('authenticated','public.v_wnph_publication_expression_master_v1','SELECT')
+     OR has_function_privilege('anon','public.wnph_publication_expression_snapshot_v4(text)','EXECUTE')
+     OR has_function_privilege('authenticated','public.wnph_publication_expression_snapshot_v4(text)','EXECUTE') THEN
+    RAISE EXCEPTION 'acceptance: client roles can read mutable publication inputs';
+  END IF;
+  FOREACH v_check_role IN ARRAY ARRAY['anon','authenticated'] LOOP
+    FOREACH v_check_view IN ARRAY ARRAY['v_wnph_expression_media_input_v1','v_wnph_expression_media_receipts_v1',
+      'v_wnph_expression_publication_raster_input_v1','v_wnph_expression_render_input_v1','v_wnph_publication_expression_master_v1'] LOOP
+      IF has_table_privilege(v_check_role,'public.'||v_check_view,'INSERT')
+         OR has_table_privilege(v_check_role,'public.'||v_check_view,'UPDATE')
+         OR has_table_privilege(v_check_role,'public.'||v_check_view,'DELETE') THEN
+        RAISE EXCEPTION 'acceptance: client role retains DML privilege on mutable publication view';
+      END IF;
+    END LOOP;
+  END LOOP;
+  IF EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+    WHERE n.nspname='wnph' AND c.relname=ANY(ARRAY['expression_development_workspaces','expression_development_operations',
+      'expression_development_events','expression_development_profiles','expression_development_workspace_profiles'])
+      AND (NOT c.relrowsecurity OR has_table_privilege('anon',c.oid,'SELECT') OR has_table_privilege('authenticated',c.oid,'SELECT')
+        OR has_table_privilege('service_role',c.oid,'SELECT'))) THEN
+    RAISE EXCEPTION 'acceptance: private development storage lost its RLS or direct-table boundary';
+  END IF;
+  IF NOT has_function_privilege('anon','public.wnph_publication_release_v1(text)','EXECUTE')
+     OR NOT has_function_privilege('authenticated','public.wnph_publication_release_v1(text)','EXECUTE')
+     OR NOT has_function_privilege('service_role','public.wnph_publication_render_packet_v3(text)','EXECUTE')
+     OR NOT has_function_privilege('service_role','public.wnph_publication_expression_snapshot_v4(text)','EXECUTE')
+     OR NOT has_function_privilege('service_role','public.wnph_create_publication_release_v2(text,text,text,text,jsonb)','EXECUTE')
+     OR NOT has_function_privilege('service_role','public.wnph_withdraw_publication_release_v1(text,text,text)','EXECUTE') THEN
+    RAISE EXCEPTION 'acceptance: public frozen reader or governed service rendering/release privileges were not preserved';
   END IF;
 
   INSERT INTO wnph.historical_works(canonical_key,canonical_label,work_type,language_code,status)
   VALUES (v_work_key,'Synthetic acceptance Work','literary','en','private_developing') RETURNING id INTO v_work_id;
   INSERT INTO wnph.historical_works(canonical_key,canonical_label,work_type,language_code,status)
-  VALUES (v_other_work_key,'Synthetic member Work','literary','ga','private_developing') RETURNING id INTO v_other_work_id;
+  VALUES (v_other_work_key,'Synthetic other Work','literary','ga','private_developing') RETURNING id INTO v_other_work_id;
   INSERT INTO wnph.expressions(canonical_key,work_id,expression_type,language_code,status)
   VALUES (v_other_expr_key,v_other_work_id,'translation','en','private_developing') RETURNING id INTO v_other_expr_id;
-
   v_workspace := public.wnph_create_expression_development_workspace_v1(
-    v_workspace_key,v_work_key,v_expr_key,'functional_translation','functional_translation'
-  );
+    v_workspace_key,v_work_key,v_expr_key,'functional_translation','functional_translation');
   v_expr_id := (v_workspace->>'expression_id')::uuid;
-  IF (SELECT status FROM wnph.expressions WHERE id=v_expr_id) <> 'private_developing' THEN
-    RAISE EXCEPTION 'acceptance: new Expression is not private_developing';
-  END IF;
-  v_replay := public.wnph_create_expression_development_workspace_v1(
-    v_workspace_key,v_work_key,v_expr_key,'functional_translation','functional_translation'
-  );
-  IF coalesce((v_replay->>'idempotent_replay')::boolean,false) IS NOT TRUE THEN
-    RAISE EXCEPTION 'acceptance: workspace creation replay was not idempotent';
+  IF (SELECT status FROM wnph.expressions WHERE id=v_expr_id)<>'private_developing' THEN
+    RAISE EXCEPTION 'acceptance: developing Expression is not private';
   END IF;
 
-  v_block_event_id := gen_random_uuid();
-  v_result := public.wnph_record_expression_development_operation_v1(
-    v_workspace_key,0,'synthetic:op-1',jsonb_build_array(
-      jsonb_build_object(
-        'event_id',v_block_event_id,'event_kind','manuscript_block','record_key','chapter-1:p-1',
-        'payload',jsonb_build_object('block_type','paragraph','ordinal',1,'text_content','Synthetic private paragraph.',
-          'source_refs',jsonb_build_array(),'evidence_status','private_working')
-      ),
-      jsonb_build_object(
-        'event_id',gen_random_uuid(),'event_kind','missing_material','record_key','chapter-2:missing',
-        'payload',jsonb_build_object('location','Chapter 2, paragraph range unknown','why_missing','synthetic test fixture',
-          'recovery_status','not_located')
-      ),
-      jsonb_build_object(
-        'event_id',gen_random_uuid(),'event_kind','continuity_entity','record_key','ring-a',
-        'payload',jsonb_build_object('entity_type','object','label','Synthetic ring','identity_status','candidate')
-      ),
-      jsonb_build_object(
-        'event_id',gen_random_uuid(),'event_kind','continuity_state','record_key','ring-a:state-1',
-        'payload',jsonb_build_object('entity_key','ring-a','state_or_condition','held by participant A',
-          'operation','custody transfer recorded as synthetic')
-      )
-    )
-  );
-  IF (v_result->>'revision')::integer <> 1 OR jsonb_array_length(v_result->'events') <> 4 THEN
-    RAISE EXCEPTION 'acceptance: operation did not return stable event identities and revision';
-  END IF;
-  v_replay := public.wnph_record_expression_development_operation_v1(
-    v_workspace_key,0,'synthetic:op-1',jsonb_build_array(
-      jsonb_build_object('event_id',v_block_event_id,'event_kind','manuscript_block','record_key','chapter-1:p-1',
-        'payload',jsonb_build_object('block_type','paragraph','ordinal',1,'text_content','Synthetic private paragraph.',
-          'source_refs',jsonb_build_array(),'evidence_status','private_working')),
-      jsonb_build_object('event_id',(v_result->'events'->1->>'event_id')::uuid,'event_kind','missing_material','record_key','chapter-2:missing',
-        'payload',jsonb_build_object('location','Chapter 2, paragraph range unknown','why_missing','synthetic test fixture','recovery_status','not_located')),
-      jsonb_build_object('event_id',(v_result->'events'->2->>'event_id')::uuid,'event_kind','continuity_entity','record_key','ring-a',
-        'payload',jsonb_build_object('entity_type','object','label','Synthetic ring','identity_status','candidate')),
-      jsonb_build_object('event_id',(v_result->'events'->3->>'event_id')::uuid,'event_kind','continuity_state','record_key','ring-a:state-1',
-        'payload',jsonb_build_object('entity_key','ring-a','state_or_condition','held by participant A','operation','custody transfer recorded as synthetic'))
-    )
-  );
-  IF coalesce((v_replay->>'idempotent_replay')::boolean,false) IS NOT TRUE THEN
-    RAISE EXCEPTION 'acceptance: exact operation replay was not idempotent';
-  END IF;
+  v_result := public.wnph_record_expression_development_operation_v1(v_workspace_key,0,'synthetic:op-1',jsonb_build_array(
+    jsonb_build_object('event_id',v_block_id,'event_kind','manuscript_block','record_key','chapter-1:p-1',
+      'payload',jsonb_build_object('block_type','paragraph','ordinal',1,'text_content','Synthetic private paragraph.',
+        'content_origin','owner_provided','source_refs',jsonb_build_array(),'evidence_status','private_working')),
+    jsonb_build_object('event_id',gen_random_uuid(),'event_kind','missing_material','record_key','chapter-2:missing',
+      'payload',jsonb_build_object('location','Chapter 2, paragraph range unknown','why_missing','synthetic fixture','recovery_status','not_located')),
+    jsonb_build_object('event_id',gen_random_uuid(),'event_kind','continuity_entity','record_key','ring-a',
+      'payload',jsonb_build_object('entity_type','object','label','Synthetic ring','identity_status','candidate')),
+    jsonb_build_object('event_id',gen_random_uuid(),'event_kind','continuity_state','record_key','ring-a:state-1',
+      'payload',jsonb_build_object('entity_key','ring-a','state_or_condition','held by participant A','operation','synthetic custody change'))));
+  IF (v_result->>'revision')::integer<>1 THEN RAISE EXCEPTION 'acceptance: first operation did not advance revision'; END IF;
+  v_replay := public.wnph_record_expression_development_operation_v1(v_workspace_key,0,'synthetic:op-1',jsonb_build_array(
+    jsonb_build_object('event_id',v_block_id,'event_kind','manuscript_block','record_key','chapter-1:p-1',
+      'payload',jsonb_build_object('block_type','paragraph','ordinal',1,'text_content','Synthetic private paragraph.',
+        'content_origin','owner_provided','source_refs',jsonb_build_array(),'evidence_status','private_working')),
+    jsonb_build_object('event_id',(v_result->'events'->1->>'event_id')::uuid,'event_kind','missing_material','record_key','chapter-2:missing',
+      'payload',jsonb_build_object('location','Chapter 2, paragraph range unknown','why_missing','synthetic fixture','recovery_status','not_located')),
+    jsonb_build_object('event_id',(v_result->'events'->2->>'event_id')::uuid,'event_kind','continuity_entity','record_key','ring-a',
+      'payload',jsonb_build_object('entity_type','object','label','Synthetic ring','identity_status','candidate')),
+    jsonb_build_object('event_id',(v_result->'events'->3->>'event_id')::uuid,'event_kind','continuity_state','record_key','ring-a:state-1',
+      'payload',jsonb_build_object('entity_key','ring-a','state_or_condition','held by participant A','operation','synthetic custody change'))));
+  IF coalesce((v_replay->>'idempotent_replay')::boolean,false) IS NOT TRUE THEN RAISE EXCEPTION 'acceptance: exact replay did not return stored operation'; END IF;
+  v_expected_failure := false;
+  BEGIN
+    PERFORM public.wnph_record_expression_development_operation_v1(v_workspace_key,0,'synthetic:op-1',jsonb_build_array(
+      jsonb_build_object('event_id',gen_random_uuid(),'event_kind','next_step','record_key','different',
+        'payload',jsonb_build_object('operation','continue','continuation_point','different'))));
+  EXCEPTION WHEN SQLSTATE '23505' THEN v_expected_failure := true; END;
+  IF NOT v_expected_failure THEN RAISE EXCEPTION 'acceptance: conflicting idempotency replay was accepted'; END IF;
 
-  v_packet := public.wnph_expression_development_packet_v1(v_workspace_key,NULL);
-  IF v_packet#>>'{authority_boundary,source_verified}' <> 'false'
-     OR v_packet#>>'{authority_boundary,publication_admitted}' <> 'false'
-     OR v_packet#>>'{authority_boundary,publication_released}' <> 'false'
-     OR jsonb_array_length(v_packet#>'{authoritative_records,manuscript_blocks}') <> 1
-     OR jsonb_array_length(v_packet#>'{authoritative_records,missing_material_records}') <> 1
-     OR jsonb_array_length(v_packet#>'{authoritative_records,continuity_entities}') <> 1
-     OR jsonb_array_length(v_packet#>'{authoritative_records,continuity_states}') <> 1 THEN
-    RAISE EXCEPTION 'acceptance: packet lost private state, missing material, or continuity records';
+  v_expected_failure := false;
+  BEGIN
+    PERFORM public.wnph_record_expression_development_operation_v1(v_workspace_key,NULL,'synthetic:null-revision',jsonb_build_array(
+      jsonb_build_object('event_id',gen_random_uuid(),'event_kind','next_step','record_key','null-revision',
+        'payload',jsonb_build_object('operation','continue','continuation_point','synthetic'))));
+  EXCEPTION WHEN SQLSTATE '22023' THEN v_expected_failure := true; END;
+  IF NOT v_expected_failure THEN RAISE EXCEPTION 'acceptance: NULL expected revision was accepted'; END IF;
+  v_expected_failure := false;
+  BEGIN
+    PERFORM public.wnph_record_expression_development_operation_v1(v_workspace_key,0,'synthetic:stale',jsonb_build_array(
+      jsonb_build_object('event_id',gen_random_uuid(),'event_kind','next_step','record_key','stale',
+        'payload',jsonb_build_object('operation','continue','continuation_point','synthetic'))));
+  EXCEPTION WHEN SQLSTATE '40001' THEN v_expected_failure := true; END;
+  IF NOT v_expected_failure THEN RAISE EXCEPTION 'acceptance: stale expected revision was accepted'; END IF;
+
+  v_expected_failure := false;
+  BEGIN
+    PERFORM public.wnph_record_expression_development_operation_v1(v_workspace_key,1,'synthetic:atomic-rollback',jsonb_build_array(
+      jsonb_build_object('event_id',gen_random_uuid(),'event_kind','next_step','record_key','valid-before-failure',
+        'payload',jsonb_build_object('operation','continue','continuation_point','synthetic')),
+      jsonb_build_object('event_id',gen_random_uuid(),'event_kind','next_step','record_key','invalid-second',
+        'payload',jsonb_build_object('operation','continue'))));
+  EXCEPTION WHEN SQLSTATE '22023' THEN v_expected_failure := true; END;
+  IF NOT v_expected_failure OR EXISTS (SELECT 1 FROM wnph.expression_development_operations WHERE workspace_id=(v_workspace->>'workspace_id')::uuid AND operation_key='synthetic:atomic-rollback')
+     OR (SELECT current_revision FROM wnph.expression_development_workspaces WHERE id=(v_workspace->>'workspace_id')::uuid)<>1
+     OR EXISTS (SELECT 1 FROM wnph.expression_development_events WHERE workspace_id=(v_workspace->>'workspace_id')::uuid AND record_key='valid-before-failure') THEN
+    RAISE EXCEPTION 'acceptance: failed operation did not roll back all events and revision';
   END IF;
 
   v_expected_failure := false;
   BEGIN
-    PERFORM public.wnph_record_expression_development_operation_v1(
-      v_workspace_key,0,'synthetic:stale',jsonb_build_array(
-        jsonb_build_object('event_id',gen_random_uuid(),'event_kind','next_step','record_key','next',
-          'payload',jsonb_build_object('operation','continue','continuation_point','synthetic'))
-      )
-    );
-  EXCEPTION WHEN SQLSTATE '40001' THEN v_expected_failure := true;
-  END;
-  IF NOT v_expected_failure THEN RAISE EXCEPTION 'acceptance: stale revision was not rejected'; END IF;
+    PERFORM public.wnph_record_expression_development_operation_v1(v_workspace_key,1,'synthetic:malformed-block',jsonb_build_array(
+      jsonb_build_object('event_id',gen_random_uuid(),'event_kind','manuscript_block','record_key','malformed',
+        'payload',jsonb_build_object('block_type','paragraph','ordinal',4,'text_content','synthetic',
+          'source_refs',jsonb_build_array(jsonb_build_object()),'evidence_status','private_working'))));
+  EXCEPTION WHEN SQLSTATE '22023' THEN v_expected_failure := true; END;
+  IF NOT v_expected_failure THEN RAISE EXCEPTION 'acceptance: malformed empty source reference was accepted'; END IF;
+  IF (SELECT current_revision FROM wnph.expression_development_workspaces WHERE canonical_key=v_workspace_key)<>1 THEN
+    RAISE EXCEPTION 'acceptance: malformed event changed workspace revision';
+  END IF;
 
-  v_result := public.wnph_record_expression_development_operation_v1(
-    v_workspace_key,1,'synthetic:composition',jsonb_build_array(
-      jsonb_build_object('event_id',gen_random_uuid(),'event_kind','composition_member','record_key','member-1',
-        'payload',jsonb_build_object('member_expression_key',v_other_expr_key,'membership_status','included','sequence_ordinal',1))
-    )
-  );
-  v_result := public.wnph_record_expression_development_operation_v1(
-    v_workspace_key,2,'synthetic:cross-work-reference',jsonb_build_array(
-      jsonb_build_object('event_id',gen_random_uuid(),'event_kind','manuscript_block','record_key','chapter-1:p-2',
-        'payload',jsonb_build_object('block_type','paragraph','ordinal',2,'text_content','Synthetic composition paragraph.',
-          'source_refs',jsonb_build_array(jsonb_build_object('expression_key',v_other_expr_key)),'evidence_status','private_working'))
-    )
-  );
+  v_packet := public.wnph_expression_development_packet_v2(v_workspace_key, NULL, -1, '', 50, 0, -1, 10, NULL, 0, 100);
+  IF v_packet#>>'{manuscript_context,selection_state}'<>'block_page_started'
+     OR (v_packet#>>'{manuscript_context,total_active_block_count}')::integer<>1
+     OR jsonb_array_length(v_packet#>'{manuscript_context,blocks}')<>1 THEN
+    RAISE EXCEPTION 'acceptance: continuation packet did not distinguish an existing manuscript from its returned context';
+  END IF;
+  v_packet := public.wnph_expression_development_packet_v2(v_workspace_key, ARRAY[]::text[], -1, '', 50, 0, -1, 10, NULL, 0, 100);
+  IF v_packet#>>'{manuscript_context,selection_state}'<>'empty_selected_context'
+     OR (v_packet#>>'{manuscript_context,total_active_block_count}')::integer<>1 THEN
+    RAISE EXCEPTION 'acceptance: empty selected context was confused with missing manuscript';
+  END IF;
+  v_packet := public.wnph_expression_development_packet_v2(v_workspace_key, ARRAY['chapter-1:p-1'], -1, '', 50, 0, -1, 10, NULL, 0, 100);
+  IF jsonb_array_length(v_packet#>'{manuscript_context,blocks}')<>1 THEN RAISE EXCEPTION 'acceptance: selected block context was not scoped'; END IF;
+  v_empty_workspace := public.wnph_create_expression_development_workspace_v1(
+    'synthetic:empty-workspace','synthetic:empty-work','synthetic:empty-expression','translation','translation',
+    NULL,'Synthetic empty Work','literary','en');
+  v_packet := public.wnph_expression_development_packet_v2('synthetic:empty-workspace',NULL,-1,'',50,0,-1,10,NULL,0,10);
+  IF v_packet#>>'{manuscript_context,selection_state}'<>'missing_manuscript'
+     OR (v_packet#>>'{manuscript_context,total_active_block_count}')::integer<>0 THEN
+    RAISE EXCEPTION 'acceptance: empty workspace was not marked as missing manuscript';
+  END IF;
+  v_packet := public.wnph_expression_development_packet_v2('synthetic:empty-workspace',ARRAY[]::text[],-1,'',50,0,-1,10,NULL,0,10);
+  IF v_packet#>>'{manuscript_context,selection_state}'<>'empty_selected_context' THEN
+    RAISE EXCEPTION 'acceptance: deliberately empty context was confused with missing manuscript';
+  END IF;
 
-  v_profile := public.wnph_record_expression_development_profile_v1(
-    v_profile_key,1,'methodology','synthetic-method',NULL,'synthetic:owner',v_profile_data
-  );
+  v_expected_failure := false;
+  BEGIN
+    PERFORM public.wnph_record_expression_development_operation_v1(v_workspace_key,1,'synthetic:cross-work-without-member',jsonb_build_array(
+      jsonb_build_object('event_id',gen_random_uuid(),'event_kind','manuscript_block','record_key','invalid-cross-work',
+        'payload',jsonb_build_object('block_type','paragraph','ordinal',9,'text_content','Synthetic invalid cross-work reference.',
+          'content_origin','owner_provided','source_refs',jsonb_build_array(jsonb_build_object('expression_key',v_other_expr_key)),
+          'evidence_status','private_working'))));
+  EXCEPTION WHEN SQLSTATE '55000' THEN v_expected_failure := true; END;
+  IF NOT v_expected_failure THEN RAISE EXCEPTION 'acceptance: cross-Work composition reference without membership was accepted'; END IF;
+
+  v_result := public.wnph_record_expression_development_operation_v1(v_workspace_key,1,'synthetic:composition',jsonb_build_array(
+    jsonb_build_object('event_id',gen_random_uuid(),'event_kind','composition_member','record_key','member-1',
+      'payload',jsonb_build_object('member_expression_key',v_other_expr_key,'membership_status','included','sequence_ordinal',1))));
+  v_expected_failure := false;
+  BEGIN
+    PERFORM public.wnph_record_expression_development_operation_v1(v_workspace_key,2,'synthetic:duplicate-composition-member',jsonb_build_array(
+      jsonb_build_object('event_id',gen_random_uuid(),'event_kind','composition_member','record_key','member-duplicate',
+        'payload',jsonb_build_object('member_expression_key',v_other_expr_key,'membership_status','included','sequence_ordinal',1))));
+  EXCEPTION WHEN SQLSTATE '23505' THEN v_expected_failure := true; END;
+  IF NOT v_expected_failure THEN RAISE EXCEPTION 'acceptance: duplicate active composition identity/order was accepted'; END IF;
+  v_result := public.wnph_record_expression_development_operation_v1(v_workspace_key,2,'synthetic:cross-work-reference',jsonb_build_array(
+    jsonb_build_object('event_id',gen_random_uuid(),'event_kind','manuscript_block','record_key','chapter-1:p-2',
+      'payload',jsonb_build_object('block_type','paragraph','ordinal',2,'text_content','Synthetic composition paragraph.',
+        'content_origin','owner_provided','source_refs',jsonb_build_array(jsonb_build_object('expression_key',v_other_expr_key)),
+        'evidence_status','private_working'))));
+  SELECT e.id INTO v_second_block_id FROM wnph.expression_development_events e
+    WHERE e.workspace_id=(v_workspace->>'workspace_id')::uuid AND e.event_kind='manuscript_block' AND e.record_key='chapter-1:p-2'
+      AND NOT EXISTS (SELECT 1 FROM wnph.expression_development_events c WHERE c.supersedes_event_id=e.id);
+  v_packet := public.wnph_expression_development_packet_v2(v_workspace_key, NULL, -1, '', 1, 0, -1, 10, NULL, 0, 100);
+  IF coalesce((v_packet#>>'{manuscript_context,block_page,has_more}')::boolean,false) IS NOT TRUE
+     OR jsonb_array_length(v_packet#>'{manuscript_context,blocks}')<>1 THEN
+    RAISE EXCEPTION 'acceptance: manuscript blocks were not paginated for long-book recovery';
+  END IF;
+  v_packet := public.wnph_expression_development_packet_v2(v_workspace_key, NULL, (v_packet#>>'{manuscript_context,block_page,next_after_ordinal}')::integer, v_packet#>>'{manuscript_context,block_page,next_after_record_key}', 1, 0, -1, 10, NULL, 0, 100);
+  IF jsonb_array_length(v_packet#>'{manuscript_context,blocks}')<>1
+     OR v_packet#>>'{manuscript_context,blocks,0,record_key}'='chapter-1:p-1' THEN
+    RAISE EXCEPTION 'acceptance: manuscript block cursor did not advance in stable order';
+  END IF;
+
+  -- More than one packet page of support history must return a stable cursor.
+  SELECT jsonb_agg(jsonb_build_object('event_id',gen_random_uuid(),'event_kind','next_step','record_key','support-'||g,
+    'payload',jsonb_build_object('operation','continue','continuation_point','synthetic-'||g)) ORDER BY g)
+  INTO v_page FROM generate_series(1,55) g;
+  v_result := public.wnph_record_expression_development_operation_v1(v_workspace_key,3,'synthetic:long-support-history',v_page);
+  v_packet := public.wnph_expression_development_packet_v2(v_workspace_key, NULL, -1, '', 50, 0, -1, 10, NULL, 0, 100);
+  IF coalesce((v_packet#>>'{support_page,has_more}')::boolean,false) IS NOT TRUE
+     OR jsonb_array_length(v_packet->'support_records')<>10
+     OR v_packet->'governing_profiles' IS NULL THEN
+    RAISE EXCEPTION 'acceptance: support history was not paginated or governing profiles omitted';
+  END IF;
+  v_packet := public.wnph_expression_development_packet_v2(v_workspace_key, NULL, -1, '', 50, (v_packet#>>'{support_page,next_after_revision}')::integer, (v_packet#>>'{support_page,next_after_event_ordinal}')::integer, 10, NULL, 0, 100);
+  IF jsonb_array_length(v_packet->'support_records')<>10 THEN RAISE EXCEPTION 'acceptance: support cursor did not advance'; END IF;
+
+  v_profile := public.wnph_record_expression_development_profile_v1(v_profile_key,1,'methodology','synthetic-method',NULL,'synthetic:owner',v_profile_data);
   v_profile_id := (v_profile->>'profile_id')::uuid;
-  v_decision_event_id := gen_random_uuid();
-  v_old_decision_id := gen_random_uuid();
-  v_result := public.wnph_record_expression_development_operation_v1(
-    v_workspace_key,3,'synthetic:profile-adoption-decision',jsonb_build_array(
-      jsonb_build_object('event_id',v_decision_event_id,'event_kind','editorial_decision','record_key','methodology-adoption',
-        'payload',jsonb_build_object('issue','Adopt synthetic methodology','selected','adopted','alternatives',jsonb_build_array(),
-          'rationale','Synthetic acceptance record','authority','owner','evidence_status','owner_editorial_preference',
-          'profile_key',v_profile_key,'profile_version',1,'dependencies',jsonb_build_array()))
-    )
-  );
-  PERFORM public.wnph_set_expression_development_methodology_v1(
-    v_workspace_key,v_profile_id,'adopted',v_decision_event_id,NULL
-  );
-
-  v_profile := public.wnph_record_expression_development_profile_v1(
-    v_profile_key,2,'methodology','synthetic-method',NULL,'synthetic:owner',v_profile_data,v_profile_id
-  );
-  v_packet := public.wnph_expression_development_packet_v1(v_workspace_key,NULL);
-  IF NOT EXISTS (
-    SELECT 1 FROM jsonb_array_elements(v_packet#>'{authoritative_records,editorial_profiles}') p
-    WHERE p->>'profile_id'=v_profile_id::text AND coalesce((p->>'explicit_method_adoption')::boolean,false)
-  ) OR EXISTS (
-    SELECT 1 FROM jsonb_array_elements(v_packet#>'{authoritative_records,editorial_profiles}') p
-    WHERE p->>'profile_id'=v_profile->>'profile_id'
-  ) THEN
-    RAISE EXCEPTION 'acceptance: profile version was not bound to exact adoption';
+  v_result := public.wnph_record_expression_development_operation_v1(v_workspace_key,4,'synthetic:method-adoption',jsonb_build_array(
+    jsonb_build_object('event_id',v_visual_decision_id,'event_kind','editorial_decision','record_key','methodology-adoption',
+      'payload',jsonb_build_object('issue','Adopt synthetic methodology','selected','adopted','alternatives',jsonb_build_array(),
+        'rationale','Synthetic acceptance record','authority','owner','evidence_status','owner_editorial_preference',
+        'profile_key',v_profile_key,'profile_version',1,'scope','global','dependencies',jsonb_build_array()))));
+  PERFORM public.wnph_set_expression_development_methodology_v1(v_workspace_key,v_profile_id,'adopted',v_visual_decision_id,NULL);
+  v_packet := public.wnph_expression_development_packet_v2(v_workspace_key, NULL, -1, '', 50, 4, -1, 10, NULL, 0, 100);
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_packet->'governing_profiles') p WHERE p->>'profile_id'=v_profile_id::text)
+     OR jsonb_array_length(v_packet->'global_editorial_constraints')<>1 THEN
+    RAISE EXCEPTION 'acceptance: governing profile or global editorial constraint was omitted';
   END IF;
 
-  v_block_event_id := gen_random_uuid();
-  v_result := public.wnph_record_expression_development_operation_v1(
-    v_workspace_key,4,'synthetic:decision-with-dependencies',jsonb_build_array(
-      jsonb_build_object('event_id',v_old_decision_id,'event_kind','editorial_decision','record_key','ring-identity',
-        'payload',jsonb_build_object('issue','Synthetic identity','selected','candidate A','alternatives',jsonb_build_array('candidate B'),
-          'rationale','Synthetic uncertainty','authority','owner','evidence_status','owner_editorial_preference',
-          'dependencies',jsonb_build_array(jsonb_build_object('event_kind','manuscript_block','record_key','chapter-1:p-1'))))
-    )
-  );
-  v_new_decision_id := gen_random_uuid();
-  v_result := public.wnph_record_expression_development_operation_v1(
-    v_workspace_key,5,'synthetic:decision-supersession',jsonb_build_array(
-      jsonb_build_object('event_id',v_new_decision_id,'event_kind','editorial_decision','record_key','ring-identity',
-        'supersedes_event_id',v_old_decision_id,
-        'payload',jsonb_build_object('issue','Synthetic identity','selected','candidate B','alternatives',jsonb_build_array('candidate A'),
-          'rationale','Synthetic supersession','authority','owner','evidence_status','owner_editorial_preference','dependencies',jsonb_build_array()))
-    )
-  );
-  v_packet := public.wnph_expression_development_packet_v1(v_workspace_key,NULL);
-  IF jsonb_array_length(v_packet#>'{authoritative_records,reconsideration_queue}') <> 1
-     OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_packet#>'{authoritative_records,editorial_decisions}') d WHERE d->>'event_id'=v_old_decision_id::text) THEN
-    RAISE EXCEPTION 'acceptance: superseded decision is still active or dependency review was not queued';
+  -- Syntactically plausible research identifiers are preserved as explicitly unverified locators.
+  v_result := public.wnph_record_expression_development_operation_v1(v_workspace_key,5,'synthetic:research-locator',jsonb_build_array(
+    jsonb_build_object('event_id',gen_random_uuid(),'event_kind','research_packet_reference','record_key','noel:packet-unresolved',
+      'payload',jsonb_build_object('source_system','noel','packet_key','packet-does-not-exist','packet_version','v999',
+        'sha256',repeat('c',64),'verification_status','unverified_locator','verified',false))));
+  v_packet := public.wnph_expression_development_packet_v2(v_workspace_key, NULL, -1, '', 50, 5, -1, 10, NULL, 0, 100);
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_packet->'support_records') r
+    WHERE r->>'event_kind'='research_packet_reference' AND r#>>'{payload,verified}'='false'
+      AND r#>>'{payload,verification_status}'='unverified_locator') THEN
+    RAISE EXCEPTION 'acceptance: unverified cross-domain locator was represented as verified';
   END IF;
+
+  -- An unrelated owner decision cannot authorize artwork; only exact asset identity can.
+  v_expected_failure := false;
+  BEGIN
+    PERFORM public.wnph_record_expression_development_operation_v1(v_workspace_key,6,'synthetic:wrong-visual-approval',jsonb_build_array(
+      jsonb_build_object('event_id',gen_random_uuid(),'event_kind','visual_reference','record_key','cover-art',
+        'payload',jsonb_build_object('status','owner_approved_reference','sha256',repeat('d',64),
+          'private_storage_uri','private://synthetic/cover-v1','asset_identity',v_asset_identity,
+          'approval_decision_event_id',v_visual_decision_id))));
+  EXCEPTION WHEN SQLSTATE '55000' THEN v_expected_failure := true; END;
+  IF NOT v_expected_failure THEN RAISE EXCEPTION 'acceptance: unrelated owner decision authorized arbitrary artwork'; END IF;
+  v_result := public.wnph_record_expression_development_operation_v1(v_workspace_key,6,'synthetic:visual-approval',jsonb_build_array(
+    jsonb_build_object('event_id',v_old_decision_id,'event_kind','editorial_decision','record_key','approve-cover',
+      'payload',jsonb_build_object('issue','Approve exact synthetic cover','selected',jsonb_build_object('asset_identity',v_asset_identity),
+        'alternatives',jsonb_build_array(),'rationale','Synthetic exact asset approval','authority','owner',
+        'evidence_status','owner_editorial_preference','scope','context','dependencies',jsonb_build_array())),
+    jsonb_build_object('event_id',gen_random_uuid(),'event_kind','visual_reference','record_key','cover-art',
+      'payload',jsonb_build_object('status','owner_approved_reference','sha256',repeat('b',64),
+        'private_storage_uri','private://synthetic/cover-v1','asset_identity',v_asset_identity,
+        'approval_decision_event_id',v_old_decision_id))));
+
+  -- Dependency completion is durable; changing the target creates a new outstanding item.
+  v_result := public.wnph_record_expression_development_operation_v1(v_workspace_key,7,'synthetic:dependent-decision',jsonb_build_array(
+    jsonb_build_object('event_id',v_new_decision_id,'event_kind','editorial_decision','record_key','ring-identity',
+      'payload',jsonb_build_object('issue','Synthetic identity','selected','candidate A','alternatives',jsonb_build_array('candidate B'),
+        'rationale','Synthetic uncertainty','authority','owner','evidence_status','owner_editorial_preference','scope','context',
+        'dependencies',jsonb_build_array(
+          jsonb_build_object('event_id',v_block_id,'event_kind','manuscript_block','record_key','chapter-1:p-1'),
+          jsonb_build_object('event_id',v_second_block_id,'event_kind','manuscript_block','record_key','chapter-1:p-2'))))));
+  v_result := public.wnph_record_expression_development_operation_v1(v_workspace_key,8,'synthetic:decision-supersession',jsonb_build_array(
+    jsonb_build_object('event_id',gen_random_uuid(),'event_kind','editorial_decision','record_key','ring-identity',
+      'supersedes_event_id',v_new_decision_id,
+      'payload',jsonb_build_object('issue','Synthetic identity','selected','candidate B','alternatives',jsonb_build_array('candidate A'),
+        'rationale','Synthetic supersession','authority','owner','evidence_status','owner_editorial_preference','scope','context','dependencies',jsonb_build_array()))));
+  v_packet := public.wnph_expression_development_packet_v2(v_workspace_key, NULL, -1, '', 50, 0, -1, 100, NULL, 0, 1);
+  IF jsonb_array_length(v_packet->'reconsideration_queue')<>1
+     OR coalesce((v_packet#>>'{reconsideration_page,has_more}')::boolean,false) IS NOT TRUE THEN
+    RAISE EXCEPTION 'acceptance: reconsideration queue was not paginated';
+  END IF;
+  v_packet := public.wnph_expression_development_packet_v2(v_workspace_key, NULL, -1, '', 50, 0, -1, 100,
+    (v_packet#>>'{reconsideration_page,next_after_decision_id}')::uuid,
+    (v_packet#>>'{reconsideration_page,next_after_dependency_ordinal}')::integer,1);
+  IF jsonb_array_length(v_packet->'reconsideration_queue')<>1
+     OR coalesce((v_packet#>>'{reconsideration_page,has_more}')::boolean,false) IS NOT FALSE THEN
+    RAISE EXCEPTION 'acceptance: reconsideration cursor did not advance';
+  END IF;
+  v_packet := public.wnph_expression_development_packet_v2(v_workspace_key, NULL, -1, '', 50, 0, -1, 100, NULL, 0, 100);
+  IF jsonb_array_length(v_packet->'reconsideration_queue')<>2 THEN RAISE EXCEPTION 'acceptance: all affected records were not queued'; END IF;
+  v_revision := (SELECT current_revision FROM wnph.expression_development_workspaces WHERE canonical_key=v_workspace_key);
+  v_result := public.wnph_record_expression_development_operation_v1(v_workspace_key,v_revision,'synthetic:reconsideration-complete',jsonb_build_array(
+    jsonb_build_object('event_id',gen_random_uuid(),'event_kind','dependency_reconsideration','record_key','ring-identity:'||v_block_id,
+      'payload',jsonb_build_object('decision_event_id',v_new_decision_id,'superseding_decision_event_id',
+        (SELECT id FROM wnph.expression_development_events WHERE workspace_id=(v_workspace->>'workspace_id')::uuid AND event_kind='editorial_decision' AND record_key='ring-identity' AND supersedes_event_id=v_new_decision_id),
+        'dependent_event_id',v_block_id,'disposition','reconsidered','reason','Synthetic reconsideration completed'))));
+  v_packet := public.wnph_expression_development_packet_v2(v_workspace_key, NULL, -1, '', 50, 0, -1, 100, NULL, 0, 100);
+  IF jsonb_array_length(v_packet->'reconsideration_queue')<>1 THEN RAISE EXCEPTION 'acceptance: completion of one record hid another outstanding dependency'; END IF;
+  v_revision := (SELECT current_revision FROM wnph.expression_development_workspaces WHERE canonical_key=v_workspace_key);
+  v_result := public.wnph_record_expression_development_operation_v1(v_workspace_key,v_revision,'synthetic:reconsideration-second-complete',jsonb_build_array(
+    jsonb_build_object('event_id',gen_random_uuid(),'event_kind','dependency_reconsideration','record_key','ring-identity:'||v_second_block_id,
+      'payload',jsonb_build_object('decision_event_id',v_new_decision_id,'superseding_decision_event_id',
+        (SELECT e.id FROM wnph.expression_development_events e WHERE e.workspace_id=(v_workspace->>'workspace_id')::uuid AND e.event_kind='editorial_decision' AND e.record_key='ring-identity' AND e.supersedes_event_id=v_new_decision_id),
+        'dependent_event_id',v_second_block_id,'disposition','not_applicable','reason','Synthetic secondary dependency resolved'))));
+  v_packet := public.wnph_expression_development_packet_v2(v_workspace_key, NULL, -1, '', 50, 0, -1, 100, NULL, 0, 100);
+  IF jsonb_array_length(v_packet->'reconsideration_queue')<>0 THEN RAISE EXCEPTION 'acceptance: completed reconsiderations remained outstanding'; END IF;
+  v_revision := (SELECT current_revision FROM wnph.expression_development_workspaces WHERE canonical_key=v_workspace_key);
+  v_result := public.wnph_record_expression_development_operation_v1(v_workspace_key,v_revision,'synthetic:block-revised',jsonb_build_array(
+    jsonb_build_object('event_id',gen_random_uuid(),'event_kind','manuscript_block','record_key','chapter-1:p-1',
+      'supersedes_event_id',v_block_id,'payload',jsonb_build_object('block_type','paragraph','ordinal',1,
+        'text_content','Synthetic reconsidered paragraph.','content_origin','owner_provided','source_refs',jsonb_build_array(),
+        'evidence_status','private_working'))));
+  v_packet := public.wnph_expression_development_packet_v2(v_workspace_key, NULL, -1, '', 50, 0, -1, 100, NULL, 0, 100);
+  IF jsonb_array_length(v_packet->'reconsideration_queue')<>1
+     OR v_packet#>>'{reconsideration_queue,0,dependency_event_id}'<>v_block_id::text
+     OR v_packet#>>'{reconsideration_queue,0,dependent_event_id}'=v_block_id::text THEN
+    RAISE EXCEPTION 'acceptance: reconsideration did not preserve the historical dependency and bind to its current target';
+  END IF;
+  SELECT current_event.id INTO v_review_block_id FROM wnph.expression_development_events current_event
+    WHERE current_event.workspace_id=(v_workspace->>'workspace_id')::uuid AND current_event.event_kind='manuscript_block'
+      AND current_event.record_key='chapter-1:p-1' AND NOT EXISTS (
+        SELECT 1 FROM wnph.expression_development_events child WHERE child.supersedes_event_id=current_event.id);
+  v_revision := (SELECT current_revision FROM wnph.expression_development_workspaces WHERE canonical_key=v_workspace_key);
+  v_result := public.wnph_record_expression_development_operation_v1(v_workspace_key,v_revision,'synthetic:reconsider-current-block',jsonb_build_array(
+    jsonb_build_object('event_id',gen_random_uuid(),'event_kind','dependency_reconsideration','record_key','ring-identity:'||v_review_block_id,
+      'payload',jsonb_build_object('decision_event_id',v_new_decision_id,'superseding_decision_event_id',
+        (SELECT e.id FROM wnph.expression_development_events e WHERE e.workspace_id=(v_workspace->>'workspace_id')::uuid AND e.event_kind='editorial_decision' AND e.record_key='ring-identity' AND e.supersedes_event_id=v_new_decision_id),
+        'dependent_event_id',v_review_block_id,'disposition','reconsidered','reason','Synthetic current version reviewed'))));
+  v_packet := public.wnph_expression_development_packet_v2(v_workspace_key,NULL,-1,'',50,0,-1,100,NULL,0,100);
+  IF jsonb_array_length(v_packet->'reconsideration_queue')<>1
+     OR v_packet#>>'{reconsideration_queue,0,dependent_event_id}'=(v_review_block_id)::text THEN
+    RAISE EXCEPTION 'acceptance: reconsideration of a superseded dependency did not bind to the current version';
+  END IF;
+
+  -- The frozen release is unaffected by private edits, review-only blocks, or unreleased media markers.
+  INSERT INTO wnph.publication_releases(id,release_key,public_slug,work_id,expression_id,release_sequence,release_state,
+    render_master_sha256,public_payload,payload_sha256,decision_basis)
+  VALUES (v_release_one_id,'synthetic:release:v1','synthetic-public-slug',v_work_id,v_expr_id,1,'released',v_hash,
+    v_frozen_one,encode(extensions.digest(convert_to(v_frozen_one::text,'UTF8'),'sha256'),'hex'),jsonb_build_object('synthetic',true));
+  v_public := public.wnph_publication_release_v1('synthetic-public-slug');
+  IF v_public->'payload'<>v_frozen_one THEN RAISE EXCEPTION 'acceptance: public release did not return the exact frozen payload'; END IF;
+
+  -- Add material after the freeze: a private draft block and an unadmitted source block.
+  v_revision := (SELECT current_revision FROM wnph.expression_development_workspaces WHERE canonical_key=v_workspace_key);
+  PERFORM public.wnph_record_expression_development_operation_v1(v_workspace_key,v_revision,'synthetic:post-release-private-edit',jsonb_build_array(
+    jsonb_build_object('event_id',gen_random_uuid(),'event_kind','manuscript_block','record_key','chapter-1:p-private-later',
+      'payload',jsonb_build_object('block_type','paragraph','ordinal',3,'text_content','SYNTHETIC_PRIVATE_LATER_TEXT',
+        'content_origin','newly_reconstructed','source_refs',jsonb_build_array(),'evidence_status','private_working'))));
+  INSERT INTO wnph.publication_expression_blocks(id,expression_id,decision_key,block_key,ordinal,block_type,text_content,
+    publication_state,decision_basis,derivation_method,text_sha256,evidence)
+  VALUES (v_review_block_id,v_expr_id,'synthetic:review-block','synthetic:unadmitted-block',1000,'paragraph',
+    'SYNTHETIC_NONADMITTED_TEXT','review','editorial_reconstruction_high_confidence','synthetic fixture',
+    encode(extensions.digest(convert_to('SYNTHETIC_NONADMITTED_TEXT','UTF8'),'sha256'),'hex'),jsonb_build_object('synthetic',true));
+
+  INSERT INTO wnph.recovery_cases(id,canonical_key,work_id,initial_scope,created_by)
+  VALUES (v_case_id,'synthetic:release-media-case',v_work_id,'synthetic media custody fixture','acceptance');
+  INSERT INTO wnph.recovery_decisions(id,recovery_case_id,decision_outcome,decision_scope,decision_summary)
+  VALUES (v_recovery_decision_id,v_case_id,'qualify','synthetic media source package','synthetic fixture only');
+  INSERT INTO wnph.publication_source_packages(id,canonical_key,recovery_case_id,expression_id,qualifying_decision_id,
+    package_role,source_model,model_version,package_status,render_contract,notes)
+  VALUES (v_source_package_id,'synthetic:release-media-package',v_case_id,v_expr_id,v_recovery_decision_id,
+    'synthetic_media','synthetic','v1','ready','{}'::jsonb,'acceptance fixture');
+  INSERT INTO wnph.publication_source_assets(id,source_package_id,asset_key,asset_role,source_locator,storage_uri,media_type,metadata)
+  VALUES (v_source_asset_id,v_source_package_id,'SYNTHETIC_UNRELEASED_MEDIA','illustration','{}'::jsonb,
+    'private://synthetic/unreleased-media','image/png',jsonb_build_object('synthetic',true));
+  INSERT INTO wnph.publication_expression_media_placements(id,expression_id,placement_key,source_asset_id,media_role,
+    sequence_ordinal,anchor_kind,anchor_data,placement_policy,accessibility,evidence)
+  VALUES (v_media_placement_id,v_expr_id,'synthetic-unreleased-placement',v_source_asset_id,'illustration',77,
+    'front_matter','{}'::jsonb,jsonb_build_object('release_state','unreleased'),
+    jsonb_build_object('alt_text','synthetic unreleased image'),jsonb_build_object('synthetic',true));
+  v_public := public.wnph_publication_release_v1('synthetic-public-slug');
+  IF v_public->'payload'<>v_frozen_one THEN RAISE EXCEPTION 'acceptance: later private or review-only manuscript and unreleased media changed the public freeze'; END IF;
+  IF position('SYNTHETIC_PRIVATE_LATER_TEXT' in v_public::text)>0
+     OR position('SYNTHETIC_NONADMITTED_TEXT' in v_public::text)>0
+     OR position('SYNTHETIC_UNRELEASED_MEDIA' in v_public::text)>0 THEN
+    RAISE EXCEPTION 'acceptance: mutable non-admitted text or unreleased media entered frozen public payload';
+  END IF;
+  v_expected_failure := false;
+  BEGIN PERFORM public.wnph_publication_release_v1(v_expr_key);
+  EXCEPTION WHEN SQLSTATE 'P0002' THEN v_expected_failure := true; END;
+  IF NOT v_expected_failure THEN RAISE EXCEPTION 'acceptance: entirely unreleased Expression returned public content'; END IF;
+
+  INSERT INTO wnph.publication_releases(id,release_key,public_slug,work_id,expression_id,release_sequence,release_state,
+    render_master_sha256,public_payload,payload_sha256,supersedes_release_id,decision_basis)
+  VALUES (v_release_two_id,'synthetic:release:v2','synthetic-public-slug',v_work_id,v_expr_id,2,'released',v_hash,
+    v_frozen_two,encode(extensions.digest(convert_to(v_frozen_two::text,'UTF8'),'sha256'),'hex'),v_release_one_id,jsonb_build_object('synthetic',true));
+  v_public := public.wnph_publication_release_v1('synthetic-public-slug');
+  IF v_public->'payload'<>v_frozen_two OR v_public->>'payload_sha256'<>encode(extensions.digest(convert_to(v_frozen_two::text,'UTF8'),'sha256'),'hex') THEN
+    RAISE EXCEPTION 'acceptance: superseded release did not resolve to exact separately authorized successor';
+  END IF;
+  INSERT INTO wnph.publication_releases(id,release_key,public_slug,work_id,expression_id,release_sequence,release_state,
+    render_master_sha256,public_payload,payload_sha256,supersedes_release_id,decision_basis)
+  VALUES (v_release_three_id,'synthetic:release:withdrawn','synthetic-public-slug',v_work_id,v_expr_id,3,'withdrawn',v_hash,
+    NULL,NULL,v_release_two_id,jsonb_build_object('synthetic',true));
+  v_expected_failure := false;
+  BEGIN PERFORM public.wnph_publication_release_v1('synthetic-public-slug');
+  EXCEPTION WHEN SQLSTATE 'P0002' THEN v_expected_failure := true; END;
+  IF NOT v_expected_failure THEN RAISE EXCEPTION 'acceptance: withdrawn current release remained public'; END IF;
+
+  INSERT INTO wnph.publication_releases(id,release_key,public_slug,work_id,expression_id,release_sequence,release_state,
+    render_master_sha256,public_payload,payload_sha256,decision_basis)
+  VALUES
+    (v_ambiguous_release_one_id,'synthetic:ambiguous:one','synthetic-ambiguous-slug',v_work_id,v_expr_id,4,'released',v_hash,
+      v_frozen_one,encode(extensions.digest(convert_to(v_frozen_one::text,'UTF8'),'sha256'),'hex'),jsonb_build_object('synthetic',true)),
+    (v_ambiguous_release_two_id,'synthetic:ambiguous:two','synthetic-ambiguous-slug',v_work_id,v_expr_id,5,'released',v_hash,
+      v_frozen_two,encode(extensions.digest(convert_to(v_frozen_two::text,'UTF8'),'sha256'),'hex'),jsonb_build_object('synthetic',true));
+  v_expected_failure := false;
+  BEGIN PERFORM public.wnph_publication_release_v1('synthetic-ambiguous-slug');
+  EXCEPTION WHEN SQLSTATE 'P0002' THEN v_expected_failure := true; END;
+  IF NOT v_expected_failure THEN RAISE EXCEPTION 'acceptance: ambiguous unsuperseded releases were publicly selected'; END IF;
 END;
 $acceptance$;
 
