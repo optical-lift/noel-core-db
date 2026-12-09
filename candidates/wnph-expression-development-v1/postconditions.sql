@@ -134,6 +134,12 @@ BEGIN
       v_workspace_key,v_work_key,v_expr_key,'functional_translation','functional_translation','synthetic:missing-recovery-case');
   EXCEPTION WHEN SQLSTATE '23505' THEN v_expected_failure := true; END;
   IF NOT v_expected_failure THEN RAISE EXCEPTION 'acceptance: workspace-create replay with a different recovery-case identity was accepted'; END IF;
+  v_expected_failure := false;
+  BEGIN
+    PERFORM public.wnph_create_expression_development_workspace_v1(
+      v_workspace_key,v_work_key,v_expr_key,'functional_translation','functional_translation',NULL,NULL,NULL,'fr');
+  EXCEPTION WHEN SQLSTATE '23505' THEN v_expected_failure := true; END;
+  IF NOT v_expected_failure THEN RAISE EXCEPTION 'acceptance: workspace-create replay with a different Expression language was accepted'; END IF;
   IF (SELECT status FROM wnph.expressions WHERE id=v_expr_id)<>'private_developing' THEN
     RAISE EXCEPTION 'acceptance: developing Expression is not private';
   END IF;
@@ -205,6 +211,17 @@ BEGIN
           'source_refs',jsonb_build_array(jsonb_build_object()),'evidence_status','private_working'))));
   EXCEPTION WHEN SQLSTATE '22023' THEN v_expected_failure := true; END;
   IF NOT v_expected_failure THEN RAISE EXCEPTION 'acceptance: malformed empty source reference was accepted'; END IF;
+  v_expected_failure := false;
+  BEGIN
+    PERFORM public.wnph_record_expression_development_operation_v1(v_workspace_key,1,'synthetic:duplicate-decision-dependency',jsonb_build_array(
+      jsonb_build_object('event_id',gen_random_uuid(),'event_kind','editorial_decision','record_key','duplicate-dependency',
+        'payload',jsonb_build_object('issue','Synthetic duplicate dependency','selected','one','alternatives',jsonb_build_array(),
+          'rationale','Synthetic invalid order','authority','owner','evidence_status','owner_editorial_preference','scope','context',
+          'dependencies',jsonb_build_array(
+            jsonb_build_object('event_id',v_block_id,'event_kind','manuscript_block','record_key','chapter-1:p-1'),
+            jsonb_build_object('event_id',v_block_id,'event_kind','manuscript_block','record_key','chapter-1:p-1'))))));
+  EXCEPTION WHEN SQLSTATE '22023' THEN v_expected_failure := true; END;
+  IF NOT v_expected_failure THEN RAISE EXCEPTION 'acceptance: duplicate decision dependency created ambiguous reconsideration work'; END IF;
   IF (SELECT current_revision FROM wnph.expression_development_workspaces WHERE canonical_key=v_workspace_key)<>1 THEN
     RAISE EXCEPTION 'acceptance: malformed event changed workspace revision';
   END IF;
@@ -265,12 +282,15 @@ BEGIN
       AND NOT EXISTS (SELECT 1 FROM wnph.expression_development_events c WHERE c.supersedes_event_id=e.id);
   v_packet := public.wnph_expression_development_packet_v2(v_workspace_key, NULL, -1, '', 1, 0, -1, 10, NULL, 0, 100);
   IF coalesce((v_packet#>>'{manuscript_context,block_page,has_more}')::boolean,false) IS NOT TRUE
+     OR coalesce((v_packet#>>'{manuscript_context,complete_for_selected_keys}')::boolean,true) IS NOT FALSE
      OR jsonb_array_length(v_packet#>'{manuscript_context,blocks}')<>1 THEN
     RAISE EXCEPTION 'acceptance: manuscript blocks were not paginated for long-book recovery';
   END IF;
   v_packet := public.wnph_expression_development_packet_v2(v_workspace_key, NULL, (v_packet#>>'{manuscript_context,block_page,next_after_ordinal}')::integer, v_packet#>>'{manuscript_context,block_page,next_after_record_key}', 1, 0, -1, 10, NULL, 0, 100);
   IF jsonb_array_length(v_packet#>'{manuscript_context,blocks}')<>1
-     OR v_packet#>>'{manuscript_context,blocks,0,record_key}'='chapter-1:p-1' THEN
+     OR v_packet#>>'{manuscript_context,blocks,0,record_key}'='chapter-1:p-1'
+     OR coalesce((v_packet#>>'{manuscript_context,complete_for_selected_keys}')::boolean,true) IS NOT FALSE
+     OR coalesce((v_packet#>>'{manuscript_context,block_page,final_page_for_selected_context}')::boolean,false) IS NOT TRUE THEN
     RAISE EXCEPTION 'acceptance: manuscript block cursor did not advance in stable order';
   END IF;
 
