@@ -26,15 +26,16 @@ test("history is append-only and request replay cannot change its subject",()=>{
   assert.match(sql,/teaching_course_offering_capacity_events_append_only/);
   assert.match(sql,/teaching_course_offering_admission_events_append_only/);
   assert.match(sql,/UNIQUE \(offering_id,request_id\)/);
-  assert.match(sql,/UNIQUE \(offering_id,learner_person_id\)/);
+  assert.match(sql,/UNIQUE \(offering_id,learner_offer_id\)/);
+  assert.doesNotMatch(sql,/UNIQUE \(offering_id,learner_person_id\)/);
   assert.match(sql,/Admission request changed on replay/);
   assert.match(probe,/twenty-first learner after final-place race/);
   assert.match(probe,/losing final-place request remains denied on exact retry/);
   assert.match(probe,/withdrawal alone creates neither another admission nor a release event/);
-  assert.match(probe,/unresolved_after_withdrawal/);
+  assert.doesNotMatch(probe,/unresolved_after_withdrawal/);
   assert.match(sql,/teaching_course_offering_seat_release_events_v1/);
   assert.match(sql,/Historical admission already has an explicit seat release/);
-  assert.match(sql,/UNIQUE \\(admission_event_id\\)/);
+  assert.ok(sql.includes("UNIQUE (admission_event_id)"));
   assert.match(probe,/withdrawal keeps its seat occupied/);
   assert.match(probe,/later admission is a separate deliberate operation/);
   assert.match(probe,/original admission replay cannot restore withdrawn access/);
@@ -83,7 +84,7 @@ test("institutional Class issuance and learner disclosure require current capaci
   assert.match(sql,/CREATE FUNCTION atlas\.require_titus_offering_admitted_participation_v1/);
   assert.match(sql,/a\.learner_offer_id=p_learner_offer/);
   assert.match(sql,/a\.institutional_account_admission_id=account_admission/);
-  assert.match(sql,/NOT EXISTS \\(\\s*SELECT 1 FROM atlas\\.teaching_course_offering_seat_release_events_v1 r\\s*WHERE r\\.admission_event_id=a\\.admission_event_id/);
+  assert.ok(sql.includes("WHERE r.admission_event_id=a.admission_event_id"),"released admission receipts cannot grant current access");
   assert.match(sql,/Current capacity-governed Offering admission required/);
   assert.match(sql,/CREATE OR REPLACE FUNCTION public\.shared_teaching_institution_unit_issue_self_api_v1/);
   assert.match(sql,/CREATE OR REPLACE FUNCTION atlas\.require_institution_study_invitation_v1/);

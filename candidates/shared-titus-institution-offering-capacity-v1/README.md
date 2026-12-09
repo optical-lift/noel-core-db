@@ -12,7 +12,7 @@ Invitation and learner consent do not consume a place. An admitted learner does.
 
 ## Deliberate policy boundary
 
-This candidate does not define whether withdrawal releases a place, keeps it occupied, or permits readmission. After a recorded withdrawal of an admitted participant, capacity reads return null occupancy with status `unresolved_after_withdrawal`; new admissions and capacity changes fail closed until that policy is defined. Admission history remains queryable, and exact replay of an existing receipt remains idempotent. A capacity reduction below known occupancy is rejected. No waitlist, payment, or destructive enrollment behavior is introduced.
+A learner's withdrawal ends current teaching access but does not automatically free the place. Until an authorized institutional administrator explicitly releases that exact historical admission, the place remains occupied and capacity reads and changes continue to work. Duplicate, conflicting, unauthorized, and cross-Offering releases are denied. A released learner cannot regain access by replaying the original admission request; a later admission is a separate operation with a new receipt. No waitlist, payment, or destructive enrollment behavior is introduced.
 
 ## Signed fictional test preparation
 

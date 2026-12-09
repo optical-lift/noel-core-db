@@ -145,9 +145,13 @@ export async function verifyOfferingCapacity({
     .map(e=>e.admission_event_id).sort();
   assert.equal(admittedIdsBefore.length,20);
 
-  // Learner withdrawal is a separate signed participation event. This test
-  // asserts that it creates neither an admission nor a release event; it does
-  // not infer or assert the Offering's seat-restoration policy.
+  const winnerAdmissionId=raced[winnerIndex].data.admissionEventId;
+  denied(await call(administrator,releaseSeat,{
+    p_offering:offering,p_admission_event:winnerAdmissionId,p_request:randomUUID()
+  }),"seat cannot be released before the learner withdraws");
+
+  // Learner withdrawal is a separate signed participation event. Its history
+  // does not itself add or erase admission or release events.
   const withdrawal=await call(winner.actor,"shared_teaching_institution_participation_self_api_v1",{
     p_offering:offering,p_request:randomUUID(),p_action:"withdraw",p_role:"learner",
     p_person:winner.actor.personId,p_offer:winner.learnerOfferId,
@@ -174,9 +178,6 @@ export async function verifyOfferingCapacity({
   });
   assert.equal(capacityRestored.status,200);
 
-  const winnerAdmissionId=raced[winnerIndex].data.admissionEventId;
-  denied(await call(administrator,releaseSeat,{p_offering:offering,p_admission_event:winnerAdmissionId,p_request:randomUUID()}),
-    "release before the exact learner withdrawal");
   denied(await call(teacher,releaseSeat,{p_offering:offering,p_admission_event:winnerAdmissionId,p_request:randomUUID()}),
     "teacher cannot release an Offering seat");
   denied(await call(administrator,releaseSeat,{
