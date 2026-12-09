@@ -70,14 +70,16 @@ export async function verifySignedSchedule({
   },"atlas");
   assertOk(bound,"signed Ledger calendar binding");
  }
- let replayReceipt;\n let firstBindArgs=null;
+ let replayReceipt;
+ let firstBindArgs=null;
  for(const session of scheduled){
   const args={p_ledger_id:fixture.ledgerId,p_offering_id:offering,
    p_session_number:session.sessionNumber,p_delivery_kind:session.deliveryKind,
    p_unit_id:session.unitId,p_unit_revision_id:session.revisionId,
    p_snapshot_id:fixture.original.snapshotId,p_occurrence_id:session.occurrenceId,
    p_request_id:randomUUID()};
-  if(session.sessionNumber===1)firstBindArgs=args;\n  const result=await publicRpc(scheduler,classBind,args);
+  if(session.sessionNumber===1)firstBindArgs=args;
+  const result=await publicRpc(scheduler,classBind,args);
   assertOk(result,"exact Offering/Class occurrence association");
   if(session.sessionNumber===1){
    replayReceipt=result.data;
