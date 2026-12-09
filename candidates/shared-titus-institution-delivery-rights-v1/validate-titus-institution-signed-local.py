@@ -156,6 +156,8 @@ def main():
         diagnostic=next((line for line in reversed(run.stderr.splitlines()) if re.fullmatch(pattern,line)),None)
         raise RuntimeError(diagnostic or "signed child failed without a sanitized diagnostic")
     expected="PASS signed institutional rights, personal compatibility, two-Offering isolation, issuance, private writing, submission discovery, feedback, withdrawal and competing issue/withdrawal"
+    if os.getenv("RUN_SIGNED_SCHEDULE_PROBE")=="1":
+        expected += "; signed scheduling acceptance passed"
     check(run.stdout.strip()==expected,"missing signed institutional acceptance receipt")
     Path(a.output).write_text(expected+"\n",encoding="utf-8")
 
