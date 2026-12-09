@@ -108,6 +108,13 @@ def main():
         jsonb_build_object('cloneFixture',true,'legacyLedgerId','{atlas}'::uuid,'migrationAdjudicated',true));
       INSERT INTO ledger.ledgers(id,subject_entity_id,onboarding_case_id,stable_key,name,ledger_state,activated_at)
       VALUES('{canonical}','{entity}','{person(305)}','t5-fictional-u1-ledger','Fictional U1 Ledger','active',now());
+      INSERT INTO reality.entities(id,stable_key,entity_kind,display_name,identity_state)
+      VALUES('{person(307)}','t5-foreign-ledger-subject','organization','Fictional separate school','canonical');
+      INSERT INTO ledger.onboarding_cases(id,subject_entity_id,requested_by_person_entity_id,desired_ledger_name,onboarding_state,case_kind,onboarding_basis)
+      VALUES('{person(308)}','{person(307)}','{person(104)}','Fictional separate Ledger','ready_to_activate','legacy_adjudicated_migration',
+        jsonb_build_object('cloneFixture',true,'legacyLedgerId','{person(306)}'::uuid,'migrationAdjudicated',true));
+      INSERT INTO ledger.ledgers(id,subject_entity_id,onboarding_case_id,stable_key,name,ledger_state,activated_at)
+      VALUES('{person(306)}','{person(307)}','{person(308)}','t5-fictional-separate-ledger','Fictional separate Ledger','active',now());
       INSERT INTO compatibility.legacy_bindings(legacy_schema,legacy_table,legacy_key,disposition,new_schema,new_table,new_id,basis)
       VALUES('atlas','organizations','{org}','maps_to','reality','entities','{entity}','{{"cloneFixture":true}}'),
             ('atlas','ledgers','{atlas}','maps_to','ledger','ledgers','{canonical}','{{"cloneFixture":true}}');
