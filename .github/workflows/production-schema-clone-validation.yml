@@ -611,6 +611,13 @@ jobs:
           if title != expected_title:
               raise SystemExit(f'issue title must be exactly: {expected_title}')
 
+          if version == '20261209044356':
+              expected = {'migration_version':'20261209044356', 'release_lane':'shared',
+                          'production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'d6afca3377c7175d8ca090ee24877c0b0d3d4f07'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held numbered operational connection rehearsal authorization required')
+
           if version == '20261203021156':
               expected = {'migration_version':'20261203021156', 'release_lane':'shared',
                           'production_target':'zirqkouammpwxlqfbsvf',
