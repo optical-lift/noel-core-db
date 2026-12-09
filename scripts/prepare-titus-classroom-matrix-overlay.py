@@ -82,6 +82,23 @@ def main() -> None:
         raise SystemExit("REFUSE unexpected fixture-correction validator provenance")
     if previous.replace(prior_stage, current_stage, 1).replace(prior_receipt, current_receipt, 1) != validator:
         raise SystemExit("REFUSE validator differs beyond the approved diagnostic/receipt expansion")
+    # Pin the validator's output boundary: synthetic tokens travel only on
+    # private stdin; child output is captured and reduced to the sanitized
+    # diagnostic contract or a static success receipt before artifacts exist.
+    for required in (
+        "input=json.dumps(payload)",
+        "capture_output=True",
+        'pattern=r"TITUS_DIAGNOSTIC stage=',
+        "diagnostic=next((line for line in reversed(run.stderr.splitlines()) if re.fullmatch(pattern,line)),None)",
+        'raise RuntimeError(diagnostic or "signed child failed without a sanitized diagnostic")',
+        'check(run.stdout.strip()==expected,"missing signed institutional acceptance receipt")',
+    ):
+        if required not in validator:
+            raise SystemExit("REFUSE validator output-sanitization contract missing")
+    for forbidden in ("print(payload)", "print(run.stdout)", "print(run.stderr)",
+                      "write_text(json.dumps(payload)", "write_text(run.stderr"):
+        if forbidden in validator:
+            raise SystemExit("REFUSE validator contains an unsanitized payload output path")
     shutil.copytree(source, output / "candidates/shared-titus-institution-delivery-rights-v1")
     scripts = root / "scripts"
     c1 = scripts / "validate-atlas-c1-signed-http.py"
