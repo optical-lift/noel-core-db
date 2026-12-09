@@ -76,7 +76,9 @@ test("institutional Class issuance and learner disclosure require current capaci
   assert.match(sql,/CREATE OR REPLACE FUNCTION public\.shared_teaching_institution_unit_issue_self_api_v1/);
   assert.match(sql,/CREATE OR REPLACE FUNCTION atlas\.require_institution_study_invitation_v1/);
   assert.match(sql,/require_titus_offering_admitted_participation_v1/);
-  const admission=sql.slice(sql.indexOf("CREATE FUNCTION public.shared_teaching_institution_participant_admit_self_api_v1"),sql.lastIndexOf("COMMIT;"));
+  const admissionStart=sql.indexOf("CREATE FUNCTION public.shared_teaching_institution_participant_admit_self_api_v1");
+  const admissionEnd=sql.indexOf("CREATE FUNCTION atlas.require_titus_offering_admitted_participation_v1",admissionStart);
+  const admission=sql.slice(admissionStart,admissionEnd);
   assert.match(admission,/require_titus_offering_participation_v1/);
   assert.doesNotMatch(admission,/require_titus_offering_admitted_participation_v1/);
 });
