@@ -1283,3 +1283,4 @@ python3 scripts/test-titus-schedule-migration-assembly.py
 
 # Execute exact classroom and schedule assembly blocks from the protected workflow.
 python3 scripts/test-titus-classroom-dependency-order.py
+python3 scripts/test-titus-local-supabase-probe-context.py
