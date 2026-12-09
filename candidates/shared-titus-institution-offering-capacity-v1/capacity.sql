@@ -97,6 +97,15 @@ BEGIN
       'alreadyExists',true);
   END IF;
 
+  IF EXISTS (
+    SELECT 1 FROM atlas.teaching_course_offering_admission_events_v1 a
+    JOIN atlas.teaching_institution_participation_events_v1 ended
+      ON ended.offer_id=a.learner_offer_id AND ended.action='withdraw'
+    WHERE a.offering_id=o.id
+  ) THEN
+    RAISE EXCEPTION 'Offering occupancy after participant withdrawal requires an explicit seat policy.'
+      USING ERRCODE='55000';
+  END IF;
   SELECT count(*)::integer INTO occupied
     FROM atlas.teaching_course_offering_admission_events_v1 a
     WHERE a.offering_id=o.id;
@@ -132,6 +141,18 @@ BEGIN
   END IF;
   PERFORM 1 FROM atlas.require_titus_delivery_ledger_self_v1(o.ledger_id);
   PERFORM atlas.require_current_titus_delivery_right_v1(o.institution_delivery_right_id);
+  IF EXISTS (
+    SELECT 1 FROM atlas.teaching_course_offering_admission_events_v1 a
+    JOIN atlas.teaching_institution_participation_events_v1 ended
+      ON ended.offer_id=a.learner_offer_id AND ended.action='withdraw'
+    WHERE a.offering_id=o.id
+  ) THEN
+    RETURN jsonb_build_object(
+      'contractVersion','shared_teaching_institution_offering_capacity_v1',
+      'offeringId',o.id,'learnerCapacity',o.learner_capacity,
+      'occupiedLearners',NULL,'remainingPlaces',NULL,
+      'occupancyStatus','unresolved_after_withdrawal');
+  END IF;
   SELECT count(*)::integer INTO occupied
     FROM atlas.teaching_course_offering_admission_events_v1 a
     WHERE a.offering_id=o.id;
@@ -139,7 +160,8 @@ BEGIN
     'contractVersion','shared_teaching_institution_offering_capacity_v1',
     'offeringId',o.id,'learnerCapacity',o.learner_capacity,
     'occupiedLearners',occupied,
-    'remainingPlaces',CASE WHEN o.learner_capacity IS NULL THEN NULL ELSE o.learner_capacity-occupied END);
+    'remainingPlaces',CASE WHEN o.learner_capacity IS NULL THEN NULL ELSE o.learner_capacity-occupied END,
+    'occupancyStatus','known');
 END $$;
 
 CREATE FUNCTION public.shared_teaching_institution_participant_admit_self_api_v1(
@@ -196,6 +218,15 @@ BEGIN
       'occupiedLearners',prior_event.occupied_before+1,'alreadyExists',true);
   END IF;
 
+  IF EXISTS (
+    SELECT 1 FROM atlas.teaching_course_offering_admission_events_v1 a
+    JOIN atlas.teaching_institution_participation_events_v1 ended
+      ON ended.offer_id=a.learner_offer_id AND ended.action='withdraw'
+    WHERE a.offering_id=o.id
+  ) THEN
+    RAISE EXCEPTION 'Offering occupancy after participant withdrawal requires an explicit seat policy.'
+      USING ERRCODE='55000';
+  END IF;
   IF o.learner_capacity IS NULL THEN
     RAISE EXCEPTION 'Offering learner capacity must be configured before admission.'
       USING ERRCODE='23514';
