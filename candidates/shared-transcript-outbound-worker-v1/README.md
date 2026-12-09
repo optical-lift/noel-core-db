@@ -77,3 +77,42 @@ Server acquisition exact 9376b4cd889abf54e832ac1620384a21747d396d passed isolate
 ## B4c-3b-2c-2 — held pre-render failure and durable completion recovery
 
 Atomic completion exact ea3c91e07ef1ea5ff832ecb2148e331b9041e562 verified isolated 48191067094 and custody 48191067165; repeated legacy proof fixed only fictional namespace collision. New separately versioned failure and recovery functions use existing canonical row, producer and assignment revision, exact input and attempt lease. Retryable/terminal failure reuses existing kernel; relinquishing an active lease requires current producer/assignment but not continuing voice admission, and does not authorize retry dispatch. Pending recovery requires current source/admission, same active lease and no output persisted; returns no output or receipt, no lease extension. Historical committed recovery requires journaled exact output-proposal SHA, same input/attempt and completed lease digest, current producer/assignment, returns immutable proposal and native receipt; admission revocation after successful completion does not erase a historical receipt or permit any new use. No new runtime grant. Proof uses rollback-only grants and fictional source/metadata and reuses full atomic-completion fixture with additional pending/committed, stale/mismatch, retry/terminal, revocation, ACL and row invariance assertions. A race can conservatively deny recovery; a denial is never permission to regenerate. Client still needs exact versioned recovery/failure validation and durable journal of output proposal SHA before submitting; unknown failure-report commit remains blocked pending explicit reconciliation, not blind replay. Cross-language wire and digest proof, lock-order races, actual trusted carrier, voice-owner consent and physical interruption remain outstanding. No release, activation or real permission.
+
+## B4c-3b-4a — review wait logical lease transition (held)
+
+Transcript Core #2 exact 83d0697c067f54d0d6cb9945cab91987c843265e
+run 48212953287 passed 154 tests including actual fictional MP3 encoding.
+Canonical review wait cannot be implemented as retry, perpetual heartbeat,
+local-only delay, or ready. Existing processing_job_status enum includes
+partially_processed but the outbound row constraint does not admit it;
+do not repurpose that generic status without a render-specific review
+checkpoint and reviewed persistence contract.
+
+Extend the original pure lease kernel (no second engine) with logical
+awaiting_review, hold_review (exact current live lease, preserve attempt,
+clear lease/expiry, no error or retry), and resume_review (same attempt,
+fresh server-generated token and 120s window). Ordinary claim, heartbeat,
+failure and exhausted reaping cannot operate on awaiting_review; owner
+cancellation can. A real failure after resumed attempt 3 still exhausts.
+Four positive and 15 negative deterministic fixtures augment the original
+proof; old proof marker remains for existing consumers. No runtime grant,
+enum change, row update, endpoint or migration. Existing row apply facade
+does not implement these logical transitions and must NOT expose them.
+
+Next persistence design: same canonical render job, render-only immutable
+review checkpoint (input digest and exact completed performance evidence,
+surrendered lease digest, attempt, review-request time); separate current
+independently authorized human selection evidence (exact master/timeline
+and review identity, no self-approval). One hold/resume per checkpoint;
+repeated suspension must not evade failure limits. Persist/recover exact
+hold receipt before clearing the client slot, including unknown commit,
+then exclude waiting jobs from normal claim/reap. Resume only through
+render-specific trusted source/assignment/producer/voice and selection
+fences with fresh DB token distinct from surrendered lease; no legacy
+job access. Preserve current selected-export behavior and completion
+atomicity. Recheck lease/source/authority at actual completion. Decide
+whether to use a new explicit enum state or tightly scoped mapping with
+full consumers/constraints census before DDL; no generic status change
+in this tranche. Signed selection, expiry/revocation and cancel/review
+races, journal recovery, and non-table master support still outstanding.
+No source or consent data, production, host, or credentials touched.

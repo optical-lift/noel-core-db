@@ -94,6 +94,62 @@ begin
   end loop;
   if denied <> 14 then raise exception 'DENIAL_COUNT_MISMATCH'; end if;
 
+  -- Review hold/resume are logical only. No row or new grant in this proof.
+  -- A third attempt may wait indefinitely, then finish under a new lease.
+  select * into strict r from transcript_core.outbound_lease_transition_v1(
+    'processing',3,w,l3,t+interval '310 seconds',null,'hold_review',w,3,l3,t+interval '200 seconds');
+  if (r.next_status,r.next_attempt,r.next_lease,r.next_expires,r.next_retry_at,r.reason)
+       is distinct from ('awaiting_review'::text,3,null::uuid,null::timestamptz,null::timestamptz,null::text)
+  then raise exception 'REVIEW_HOLD_MISMATCH'; end if;
+
+  select * into strict r from transcript_core.outbound_lease_transition_v1(
+    'awaiting_review',3,w,null,null,null,'resume_review',w,3,l1,t+interval '7 days');
+  if (r.next_status,r.next_attempt,r.next_lease,r.next_expires,r.next_retry_at,r.reason)
+       is distinct from ('processing'::text,3,l1,t+interval '7 days 120 seconds',null::timestamptz,null::text)
+  then raise exception 'REVIEW_RESUME_MISMATCH'; end if;
+
+  select * into strict r from transcript_core.outbound_lease_transition_v1(
+    'awaiting_review',2,w,null,null,null,'cancel',null,2,null,t+interval '7 days');
+  if (r.next_status,r.next_attempt,r.next_lease,r.reason)
+       is distinct from ('cancelled'::text,2,null::uuid,'OWNER_CANCELLED'::text)
+  then raise exception 'REVIEW_CANCEL_MISMATCH'; end if;
+
+  select * into strict r from transcript_core.outbound_lease_transition_v1(
+    'processing',3,w,l1,t+interval '7 days 120 seconds',null,'fail_retry',w,3,l1,t+interval '7 days 1 second');
+  if (r.next_status,r.next_attempt,r.reason)
+       is distinct from ('failed_terminal'::text,3,'ATTEMPTS_EXHAUSTED'::text)
+  then raise exception 'REVIEW_RETRY_LIMIT_MISMATCH'; end if;
+
+  denied := 0;
+  for bad in select * from (values
+    ('processing',2,l2,t+interval '240 seconds',null::timestamptz,'hold_review',outsider,2,l2,t+interval '130 seconds'),
+    ('processing',2,l2,t+interval '240 seconds',null,'hold_review',w,1,l2,t+interval '130 seconds'),
+    ('processing',2,l2,t+interval '240 seconds',null,'hold_review',w,2,l1,t+interval '130 seconds'),
+    ('processing',2,l2,t+interval '240 seconds',null,'hold_review',w,2,l2,t+interval '240 seconds'),
+    ('awaiting_review',2,null,null,null,'claim',w,2,l3,t+interval '7 days'),
+    ('awaiting_review',2,null,null,null,'heartbeat',w,2,l2,t+interval '7 days'),
+    ('awaiting_review',3,null,null,null,'reap_exhausted',null,3,null,t+interval '7 days'),
+    ('awaiting_review',2,null,null,null,'resume_review',outsider,2,l3,t+interval '7 days'),
+    ('awaiting_review',2,null,null,null,'resume_review',w,1,l3,t+interval '7 days'),
+    ('awaiting_review',2,null,null,null,'resume_review',w,2,null,t+interval '7 days'),
+    ('awaiting_review',2,null,null,null,'hold_review',w,2,l2,t+interval '7 days'),
+    ('processing',2,l2,t+interval '240 seconds',null,'resume_review',w,2,l3,t+interval '130 seconds'),
+    ('awaiting_review',2,null,null,null,'fail_retry',w,2,l2,t+interval '7 days'),
+    ('awaiting_review',0,null,null,null,'resume_review',w,0,l3,t+interval '7 days'),
+    ('awaiting_review',2,l2,t+interval '240 seconds',null,'resume_review',w,2,l3,t+interval '7 days')
+  ) as x(s,a,l,e,retry,op,worker,expected,token,at_time)
+  loop
+    begin
+      perform * from transcript_core.outbound_lease_transition_v1(
+        bad.s,bad.a,w,bad.l,bad.e,bad.retry,bad.op,bad.worker,bad.expected,bad.token,bad.at_time);
+      raise exception 'EXPECTED_REVIEW_DENIAL: %',bad.op;
+    exception when sqlstate '22023' then
+      denied := denied + 1;
+    end;
+  end loop;
+  if denied <> 15 then raise exception 'REVIEW_DENIAL_COUNT_MISMATCH'; end if;
+  raise notice 'OUTBOUND_REVIEW_LEASE_KERNEL_PASS: 4 positive, 15 negative';
+
   -- Effective execution denial for every existing application role.
   for bad in select unnest(array['anon','authenticated','service_role',
       'transcript_core_private_callback_runtime_v1','transcript_core_private_callback_executor_v1']) as role_name

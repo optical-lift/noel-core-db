@@ -22,11 +22,11 @@ set search_path = pg_catalog
 as $kernel$
 begin
   if p_status is null or p_status not in
-       ('queued','processing','failed_retryable','failed_terminal','ready','cancelled')
+       ('queued','processing','awaiting_review','failed_retryable','failed_terminal','ready','cancelled')
      or p_attempt is null or p_attempt not between 0 and 3
      or p_assigned_worker is null or p_now is null or not isfinite(p_now)
      or (p_status = 'queued' and p_attempt <> 0)
-     or (p_status in ('processing','failed_retryable','ready') and p_attempt = 0)
+     or (p_status in ('processing','awaiting_review','failed_retryable','ready') and p_attempt = 0)
      or (p_status = 'processing' and
          (p_active_lease is null or p_expires is null or not isfinite(p_expires)))
      or (p_status <> 'processing' and (p_active_lease is not null or p_expires is not null))
@@ -63,7 +63,25 @@ begin
     next_expires := p_now + interval '120 seconds';
     next_retry_at := null;
 
-  elsif p_operation in ('heartbeat','assert_current','fail_retry','fail_terminal') then
+  elsif p_operation = 'resume_review' then
+    -- Logical transition only. The future render-only row facade must
+    -- independently validate current exact human selection, immutable
+    -- checkpoint and consent, generate a fresh server token distinct from
+    -- the surrendered lease, and prevent repeated hold/resume of that
+    -- checkpoint. No caller may choose this operation via legacy endpoints.
+    if p_status <> 'awaiting_review'
+       or p_worker is distinct from p_assigned_worker
+       or p_expected_attempt is distinct from p_attempt
+       or p_lease is null
+    then
+      raise exception using errcode = '22023', message = 'OUTBOUND_LEASE_DENIED';
+    end if;
+    next_status := 'processing';
+    next_lease := p_lease;
+    next_expires := p_now + interval '120 seconds';
+    -- Resume is not a new failed execution attempt, even at attempt 3.
+
+  elsif p_operation in ('heartbeat','assert_current','fail_retry','fail_terminal','hold_review') then
     if p_status <> 'processing'
        or p_worker is distinct from p_assigned_worker
        or p_expected_attempt is distinct from p_attempt
@@ -74,6 +92,11 @@ begin
     end if;
     if p_operation = 'heartbeat' then
       next_expires := greatest(p_expires, p_now + interval '120 seconds');
+    elsif p_operation = 'hold_review' then
+      -- Preserve attempt; no error, retry clock or active lease.
+      next_status := 'awaiting_review';
+      next_lease := null;
+      next_expires := null;
     elsif p_operation in ('fail_retry','fail_terminal') then
       next_lease := null;
       next_expires := null;
@@ -93,7 +116,7 @@ begin
     -- no worker or public endpoint may select this operation.
     if p_worker is not null or p_lease is not null
        or p_expected_attempt is distinct from p_attempt
-       or p_status not in ('queued','processing','failed_retryable')
+       or p_status not in ('queued','processing','awaiting_review','failed_retryable')
     then
       raise exception using errcode = '22023', message = 'OUTBOUND_LEASE_DENIED';
     end if;
