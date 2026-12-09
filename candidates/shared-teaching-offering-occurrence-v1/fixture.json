@@ -76,7 +76,8 @@
       "occurrenceId": "00000000-0000-4000-8000-000000000406",
       "startsAt": "2027-01-22T18:00:00-06:00",
       "endsAt": "2027-01-22T19:30:00-06:00",
-      "classIndex": 3
+      "classIndex": 3,
+      "anchorSessionNumber": 3
     },
     {
       "sessionNumber": 7,
@@ -136,13 +137,14 @@
     {
       "sessionNumber": 12,
       "deliveryKind": "live_qa",
-      "unitId": "00000000-0000-4000-8000-000000000108",
-      "unitRevisionId": "00000000-0000-4000-8000-000000000208",
+      "unitId": "00000000-0000-4000-8000-000000000107",
+      "unitRevisionId": "00000000-0000-4000-8000-000000000207",
       "snapshotId": "00000000-0000-4000-8000-000000000300",
       "occurrenceId": "00000000-0000-4000-8000-000000000412",
       "startsAt": "2027-02-05T18:00:00-06:00",
       "endsAt": "2027-02-05T19:30:00-06:00",
-      "classIndex": 8
+      "classIndex": 7,
+      "anchorSessionNumber": 8
     },
     {
       "sessionNumber": 13,
@@ -175,7 +177,8 @@
       "occurrenceId": "00000000-0000-4000-8000-000000000415",
       "startsAt": "2027-02-12T18:00:00-06:00",
       "endsAt": "2027-02-12T19:30:00-06:00",
-      "classIndex": 12
+      "classIndex": 12,
+      "anchorSessionNumber": 14
     }
   ],
   "cohortCapacity": {
