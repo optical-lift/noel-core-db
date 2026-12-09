@@ -23,7 +23,8 @@ BEGIN
   END IF;
  END LOOP;
  IF pg_catalog.to_regprocedure('atlas.operational_discovery_peer_shape_v1(atlas.delegated_agent_authorizations)') IS NOT NULL
- OR pg_catalog.to_regprocedure('atlas.operational_discovery_peer_v1(uuid)') IS NOT NULL THEN
+ OR pg_catalog.to_regprocedure('atlas.operational_discovery_peer_v1(uuid)') IS NOT NULL
+ OR pg_catalog.to_regprocedure('atlas.operational_connection_anchor_shape_v1(atlas.delegated_agent_authorizations)') IS NOT NULL THEN
    RAISE EXCEPTION 'Coexistence helper already present';
  END IF;
 END
@@ -53,6 +54,30 @@ $shape$;
 REVOKE ALL ON FUNCTION atlas.operational_discovery_peer_shape_v1(atlas.delegated_agent_authorizations)
  FROM PUBLIC, anon, authenticated, service_role;
 
+-- An independently signed connection anchor is another disjoint read-only
+-- peer, not a Course authorization or a resource permission.
+CREATE FUNCTION atlas.operational_connection_anchor_shape_v1(p atlas.delegated_agent_authorizations)
+RETURNS boolean LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path TO 'pg_catalog'
+AS $anchor_shape$
+ SELECT coalesce(
+   (p).ledger_id IS NULL AND (p).delegating_seat_id IS NULL
+   AND (p).principal_id IS NOT NULL
+   AND (p).max_execution_class='read'
+   AND (p).allowed_command_keys=ARRAY['operational.context.discover']
+   AND (p).denied_command_keys=ARRAY[]::text[]
+   AND (p).scope=jsonb_build_object('targetKinds',jsonb_build_array('principal'),
+                         'targetIds',jsonb_build_array((p).principal_id::text))
+   AND (p).confirmation_policy='{"forceAllCommits":false}'::jsonb
+   AND (p).purpose='Owner-approved private ChatGPT operational connection'
+   AND (p).ends_at IS NULL
+   AND (p).created_by_user_id IS NOT NULL
+   AND (p).basis->>'establishedBy'='principal_self_api'
+   AND (p).basis->>'userId'=(p).created_by_user_id::text,
+ false);
+$anchor_shape$;
+REVOKE ALL ON FUNCTION atlas.operational_connection_anchor_shape_v1(atlas.delegated_agent_authorizations)
+ FROM PUBLIC, anon, authenticated, service_role;
+
 CREATE FUNCTION atlas.operational_discovery_peer_v1(p_authorization uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path TO 'pg_catalog'
 AS $peer$
@@ -65,7 +90,8 @@ AS $peer$
      AND c.stable_key='chatgpt_atlas_private'
      AND c.provider_key='openai' AND c.carrier_kind='ai_agent'
      AND c.metadata->>'ownerPrincipalId'=pr.id::text
-     AND atlas.operational_discovery_peer_shape_v1(a)
+     AND c.metadata->>'pluginId'='plugin_asdk_app_sites_4c5c75d7fb808191a0f80e42ba2ce6e1'
+     AND (atlas.operational_discovery_peer_shape_v1(a) OR atlas.operational_connection_anchor_shape_v1(a))
  );
 $peer$;
 REVOKE ALL ON FUNCTION atlas.operational_discovery_peer_v1(uuid)
