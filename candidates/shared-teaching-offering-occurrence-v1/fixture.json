@@ -76,8 +76,7 @@
       "occurrenceId": "00000000-0000-4000-8000-000000000406",
       "startsAt": "2027-01-22T18:00:00-06:00",
       "endsAt": "2027-01-22T19:30:00-06:00",
-      "classIndex": 3,
-      "anchorSessionNumber": 3
+      "classIndex": 3
     },
     {
       "sessionNumber": 7,
@@ -143,8 +142,7 @@
       "occurrenceId": "00000000-0000-4000-8000-000000000412",
       "startsAt": "2027-02-05T18:00:00-06:00",
       "endsAt": "2027-02-05T19:30:00-06:00",
-      "classIndex": 7,
-      "anchorSessionNumber": 8
+      "classIndex": 7
     },
     {
       "sessionNumber": 13,
@@ -177,8 +175,7 @@
       "occurrenceId": "00000000-0000-4000-8000-000000000415",
       "startsAt": "2027-02-12T18:00:00-06:00",
       "endsAt": "2027-02-12T19:30:00-06:00",
-      "classIndex": 12,
-      "anchorSessionNumber": 14
+      "classIndex": 12
     }
   ],
   "cohortCapacity": {
@@ -200,5 +197,10 @@
     ],
     "localStartTime": "18:00:00",
     "localEndTime": "19:30:00"
+  },
+  "qnaAnchorSessionNumbers": {
+    "6": 3,
+    "12": 8,
+    "15": 14
   }
 }
