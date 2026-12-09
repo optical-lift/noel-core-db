@@ -85,6 +85,17 @@ jobs:
                   handle.write('candidate_sha='+expected['candidate_sha']+'\n')
               raise SystemExit(0)
 
+          if title == 'Production schema validation request: Shared held Atlas operational connection':
+              expected = {'diagnostic_scope':'shared_atlas_operational_connection_clone_only_v1',
+                          'release_lane':'shared','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'d8193f866374da7ebf8ee84b1e11565cbf7e3cd2'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held operational connection validation authorization required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-atlas-operational-connection\nrelease_lane=shared\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
           if title == 'Production schema validation request: Shared held SK101 standing management':
               expected = {'diagnostic_scope':'shared_sk101_standing_management_clone_only_v1',
                           'release_lane':'shared','production_target':'zirqkouammpwxlqfbsvf',
@@ -938,6 +949,35 @@ jobs:
             bash scripts/check-migration-release-lane.sh "$version" shared "$candidate_migration"
             {
               echo "path=$candidate_migration"
+              echo "actual_version=$version"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$RELEASE_LANE" == "shared" && "$MIGRATION_VERSION" == "held-atlas-operational-connection" ]]; then
+            test "$(git -C candidate rev-parse HEAD)" = "d8193f866374da7ebf8ee84b1e11565cbf7e3cd2"
+            src="candidate/candidates/atlas-operational-discovery-v1"
+            test "$(git hash-object "$src/ledger_scope_held.sql")" = "ca4808ee8c3a2d434bdf455758d283f4f3537020"
+            test "$(git hash-object "$src/coexistence_held.sql")" = "391d660a37fdc0564de4a4e8854e22d9f7bb659d"
+            test "$(git hash-object "$src/connection_anchor_held.sql")" = "f3a1b6b767689c3456a78ddd7303b52a0263924c"
+            test "$(git hash-object "$src/postconditions_held.sql")" = "3d9422cbf5e203cd46ce07024cdfba0c7a767106"
+            test "$(git hash-object "$src/coexistence_postconditions_held.sql")" = "4968272975b6f19455b54fe189387cd5ab604b5a"
+            test "$(git hash-object "$src/connection_anchor_postconditions_held.sql")" = "b1691d1459a2bbe71409f5f30f9c6906b043c0aa"
+            test "$(git hash-object "$src/validate-independent-connection.py")" = "e513235e64dbcf9ea8fe851b75c93146ebadc43f"
+            scratch="$(mktemp -d "$RUNNER_TEMP/atlas-operational-connection.XXXXXX")"
+            (cd "$scratch"; supabase init --force; supabase migration new shared_atlas_operational_connection_clone_only_v1)
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_shared_atlas_operational_connection_clone_only_v1.sql')
+            test "${#scratch_files[@]}" = 1
+            candidate_migration="${scratch_files[0]}"
+            version="$(basename "$candidate_migration" | cut -d_ -f1)"
+            [[ "$version" =~ ^[0-9]{14}$ ]]
+            cat "$src/ledger_scope_held.sql" "$src/coexistence_held.sql" "$src/connection_anchor_held.sql" > "$candidate_migration"
+            validation="$scratch/operational-connection-postconditions.sql"
+            cat "$src/postconditions_held.sql" "$src/coexistence_postconditions_held.sql" "$src/connection_anchor_postconditions_held.sql" > "$validation"
+            bash scripts/check-migration-release-lane.sh "$version" shared "$candidate_migration"
+            {
+              echo "path=$candidate_migration"
+              echo "validation_path=$validation"
               echo "actual_version=$version"
             } >> "$GITHUB_OUTPUT"
             exit 0
