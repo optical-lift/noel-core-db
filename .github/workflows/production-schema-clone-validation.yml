@@ -838,6 +838,7 @@ jobs:
             test "$(git hash-object "$matrix/validate-titus-institution-signed-local.py")" = edcc59a84890c0708bc5617c6996503c6fbab0f9
             test "$(git hash-object "$matrix/signed_institution_setup.mjs")" = 3c9d2af1aee30a0d428cae5eeb78bc6d389c14ed
             test "$(git hash-object "$matrix/signed_rights_probe.mjs")" = 8aa046c83718bb9aea6d1bfadb9d27a5c8b4cc38
+            test "$(git hash-object candidate/scripts/validate-atlas-c1-signed-http.py)" = 1b82e698705e473280f1fc55b0e762bce243effb
             test "$(git hash-object "$schedule/candidate.sql")" = 6f530d5ad125d074a69eaf6b9dcd411bc586da2b
             test "$(git hash-object "$schedule/fixture.json")" = f1aed833d3f828d9e7ec0153c31ae6ec8d84813e
             test "$(git hash-object "$schedule/signed_schedule_probe.mjs")" = 2e839b7729597b87ba67845ec8ffcb78bad02507
