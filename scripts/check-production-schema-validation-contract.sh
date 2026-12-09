@@ -1143,6 +1143,7 @@ if not (
 # Exact held Titus classroom matrix amendment and temp-only valid-cursor overlay.
 overlay = Path('scripts/prepare-titus-classroom-matrix-overlay.py').read_text()
 runner_overlay = Path('scripts/titus_signed_runner_overlay.py').read_text()
+preflight_regression = Path('scripts/test-titus-local-service-preflight.py').read_text()
 matrix_pins = (
     '4e0585e1db414365db3f4fd957548cb64acf2d9b',
     'ab14549bd82b87e909357095ca79010194cea3d2',
@@ -1230,15 +1231,8 @@ for fragment in (
 ):
     if fragment not in workflow:
         errors.append('Titus matrix workflow/cleanup contract missing: ' + fragment)
-for fragment in (
-    '7c7752a723decaf870ae56350f6fa8aa75aa39e7',
-    'db8368b29966cc6d8251925b2522e8daa52de4a6',
-    'signed_titus_institutional_classroom_matrix=true',
-    'titus-institutional-classroom-matrix-local.log',
-    'validate-titus-institution-signed-local.py',
-):
-    if fragment not in harness:
-        errors.append('Titus matrix harness execution contract missing: ' + fragment)
+if 'db8368b29966cc6d8251925b2522e8daa52de4a6' not in preflight_regression:
+    errors.append('Titus preflight regression must pin the corrected derived runner')
 
 # Exact held scheduled Offering delivery extension of the existing carrier.
 schedule_pins = (
