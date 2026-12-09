@@ -82,14 +82,21 @@ export async function verifyOfferingCapacity({
   assert.equal(replay.status,200,"exact admission replay is idempotent");
   assert.equal(replay.data.admissionEventId,raced[winnerIndex].data.admissionEventId);
   assert.equal(replay.data.alreadyExists,true);
+  const loser=contenders[loserIndex];
+  const loserRequest=loserIndex===0?requestA:requestB;
   const alteredReplay=await call(administrator,admit,{
     p_offering:offering,p_teacher_offer:teacherOffer,
-    p_learner_offer:contenders[loserIndex].learnerOfferId,p_request:winnerRequest
+    p_learner_offer:loser.learnerOfferId,p_request:winnerRequest
   });
   denied(alteredReplay,"same request with changed learner");
+  const exactLoserRetry=await call(administrator,admit,{
+    p_offering:offering,p_teacher_offer:teacherOffer,
+    p_learner_offer:loser.learnerOfferId,p_request:loserRequest
+  });
+  denied(exactLoserRetry,"losing final-place request remains denied on exact retry");
   const overCapacity=await call(administrator,admit,{
     p_offering:offering,p_teacher_offer:teacherOffer,
-    p_learner_offer:contenders[loserIndex].learnerOfferId,p_request:randomUUID()
+    p_learner_offer:loser.learnerOfferId,p_request:randomUUID()
   });
   denied(overCapacity,"twenty-first learner after final-place race");
 
@@ -117,12 +124,42 @@ export async function verifyOfferingCapacity({
   const statusB=await call(administrator,readCapacity,{p_offering:otherOffering});
   assert.equal(statusA.status,200);assert.equal(statusA.data.occupiedLearners,20);
   assert.equal(statusB.status,200);assert.equal(statusB.data.occupiedLearners,1);
+  const historyBeforeWithdrawal=await readHistory([offering,otherOffering]);
+  const admittedIdsBefore=historyBeforeWithdrawal.admissions.filter(e=>e.offering_id===offering)
+    .map(e=>e.admission_event_id).sort();
+  assert.equal(admittedIdsBefore.length,20);
+
+  // Learner withdrawal is a separate signed participation event. This test
+  // asserts that it creates neither an admission nor a release event; it does
+  // not infer or assert the Offering's seat-restoration policy.
+  const withdrawal=await call(winner.actor,"shared_teaching_institution_participation_self_api_v1",{
+    p_offering:offering,p_request:randomUUID(),p_action:"withdraw",p_role:"learner",
+    p_person:winner.actor.personId,p_offer:winner.learnerOfferId,
+    p_teacher_offer:winner.teacherOfferId,p_explicit_consent:false
+  });
+  assert.equal(withdrawal.status,200,"participant withdraws through existing signed consent contract");
+  const historyAfterWithdrawal=await readHistory([offering,otherOffering]);
+  const admittedIdsAfter=historyAfterWithdrawal.admissions.filter(e=>e.offering_id===offering)
+    .map(e=>e.admission_event_id).sort();
+  assert.deepEqual(admittedIdsAfter,admittedIdsBefore,
+    "withdrawal alone does not auto-release a place or create another admission");
+
+  const capacityChange=await call(administrator,setCapacity,{
+    p_offering:offering,p_learner_capacity:21,p_request:randomUUID()
+  });
+  assert.equal(capacityChange.status,200,"capacity change is separately authorized and recorded");
   const events=await readHistory([offering,otherOffering]);
+  const admittedIdsFinal=events.admissions.filter(e=>e.offering_id===offering)
+    .map(e=>e.admission_event_id).sort();
+  assert.deepEqual(admittedIdsFinal,admittedIdsBefore,
+    "admission history remains queryable after withdrawal and capacity change");
   assert.equal(events.admissions.filter(e=>e.offering_id===offering).length,20);
   assert.equal(events.admissions.filter(e=>e.offering_id===otherOffering).length,1);
-  assert.equal(events.capacity.filter(e=>e.offering_id===offering).length,1);
+  assert.equal(events.capacity.filter(e=>e.offering_id===offering).length,2);
+  assert.equal(events.capacity.filter(e=>e.offering_id===otherOffering).length,1);
   await assertHistoryMutationDenied(events.admissions[0].admission_event_id);
   await assertHistoryMutationDenied(events.capacity[0].capacity_event_id);
-  return {offeringCapacity:20,admitted:20,competingFinalPlace:true,
-    exactReplay:true,unauthorizedDenied:true,offeringIsolation:true,historicalCustody:true};
+  return {offeringCapacity:20,admittedBeforeWithdrawal:20,competingFinalPlace:true,
+    exactReplay:true,unauthorizedDenied:true,offeringIsolation:true,historicalCustody:true,
+    automaticSeatRestoration:"not asserted; policy unresolved"};
 }
