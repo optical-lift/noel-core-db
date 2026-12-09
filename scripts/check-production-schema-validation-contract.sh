@@ -1280,3 +1280,4 @@ node --test "$schedule_test_root/candidates/shared-teaching-offering-occurrence-
 
 # Execute the exact schedule migration assembly block using harmless SQL fixtures.
 python3 scripts/test-titus-schedule-migration-assembly.py
+python3 scripts/test-titus-classroom-dependency-order.py
