@@ -1,0 +1,33 @@
+# Held Teaching Offering capacity and admission candidate
+
+**Source candidate only; do not merge, release, enroll a live learner, or run a protected database validation from this package.** It is based on and must be tested after the exact held foundation source at Noel #3398 head `4e0585e1db414365db3f4fd957548cb64acf2d9b`. It does not alter that candidate's existing files or pins.
+
+## Scope
+
+The candidate adds nullable, per-Offering `learner_capacity`; null means admission is blocked until an authorized administrator configures that Offering. The Founding Cohort fixture sets its value to 20; no universal Teaching default is encoded.
+
+The authorized admission API revalidates the current institutional delivery right and exact accepted teacher/learner participation, requires the existing Ledger-root institutional authority, locks the Offering row, checks occupancy, and appends one immutable admission receipt. The same row lock serializes capacity changes and admissions. Exact request replay returns the same event; changed replay payload fails. Current admission events are Offering-scoped, so another Offering has an independent count.
+
+Invitation and learner consent do not consume a place. An admitted learner does. Existing account admission remains identity eligibility, distinct from the new Offering admission.
+
+## Deliberate policy boundary
+
+This candidate does not make participation withdrawal automatically release a place and does not implement a release operation. The admission history is retained. Seat restoration/re-admission semantics require an explicit policy decision before a release path is added. A capacity reduction below occupied count is rejected; no admitted learner is removed. No waitlist, payment, or destructive enrollment behavior is introduced.
+
+## Signed fictional test preparation
+
+`signed_capacity_probe.mjs` requires actual signed loopback actors and 21 distinct fictional learners with their own current account admission, exact Offering learner offer, and self-recorded consent; it does not synthesize JWTs. It exercises a cap of 20, fills 19 places, races two distinct signed learner admissions for the final place, checks the 20th/21st outcomes, replays the winner, rejects a changed replay and unauthorized teacher admission, checks foreign Offering denial, verifies separate counts for a second Offering, and asks the clone fixture to prove immutable history.
+
+The source/fixture test is a static executable contract/model check only. The signed probe needs a disposable PG17/Supabase loopback clone and a trusted fixture adapter that provisions 21 separate fictional identities and their exact accepted participation events. Neither signed database behavior nor any live enrollment is claimed here. The existing Atlas booking quantity model is intentionally not used: it represents interval-scoped Resource claims/holds, not durable learner admission to an Offering.
+
+## Existing authorities reused
+
+- Atlas personal capacity represents a Person's own time, not institutional Offering seats.
+- Atlas `reality.resources.capacity_mode='quantity'` and `ledger.occurrence_resource_claims` govern capacity claims over overlapping occurrence intervals.
+- Booking request holds are provisional/expiring Resource holds; bookings and claims are not learner consent/admission.
+- Noel #3398 `participation.sql` supplies current institutional account admission, exact appointment, learner offer, consent, withdrawal, and revocation checks.
+- The new operation uses `atlas.require_titus_delivery_ledger_self_v1` for existing institutional root authority and `atlas.require_titus_offering_participation_v1` for current accepted participation.
+
+## Verification
+
+Run `node --test candidates/shared-titus-institution-offering-capacity-v1/capacity_contract.test.mjs`. This does not execute SQL. Protected validation and database release remain separate authorities.

@@ -1,0 +1,128 @@
+// Fictional signed acceptance preparation for the held Offering capacity candidate.
+// Requires genuine local Supabase sessions for the administrator and 22 distinct learners.
+// No synthetic JWT claims or simulated actor identity is permitted.
+import assert from "node:assert/strict";
+import {randomUUID} from "node:crypto";
+
+const setCapacity="shared_teaching_institution_offering_capacity_set_self_api_v1";
+const readCapacity="shared_teaching_institution_offering_capacity_read_self_api_v1";
+const admit="shared_teaching_institution_participant_admit_self_api_v1";
+
+function assertDistinctSignedActors(actors,label){
+  assert(actors.length>0,label+" required");
+  assert(actors.every(a=>a?.sub&&a?.accessToken&&a?.personId),label+" must be genuinely signed in");
+  assert.equal(new Set(actors.map(a=>a.sub)).size,actors.length,label+" auth users must be distinct");
+  assert.equal(new Set(actors.map(a=>a.personId)).size,actors.length,label+" canonical People must be distinct");
+}
+function denied(result,label){
+  assert.notEqual(result.status,200,label+" must fail closed");
+  assert(["42501","23514","23505"].includes(result.data?.code),label+" must return a governed denial/conflict");
+}
+
+export async function verifyOfferingCapacity({
+  rpc,fixture,offering,teacherOffer,participants,otherOffering,otherTeacherOffer,
+  otherParticipant,readHistory,assertHistoryMutationDenied
+}){
+  const {administrator,teacher}=fixture;
+  assert(administrator?.accessToken&&administrator?.personId,"actual signed administrator required");
+  assert(teacher?.accessToken&&teacher?.personId,"actual signed teacher required");
+  assertDistinctSignedActors(participants.map(x=>x.actor),"21 independently signed learner actors required");
+  assert.equal(participants.length,21,"exactly 21 fixture learners exercise the cap boundary");
+  assert(participants.every(x=>x.accepted===true&&x.learnerOfferId&&x.teacherOfferId===teacherOffer),
+    "each Offering learner offer must be currently accepted by that named learner");
+  assert.equal(typeof readHistory,"function","private disposable-clone event witness required");
+  assert.equal(typeof assertHistoryMutationDenied,"function","append-only history negative required");
+
+  const call=(actor,name,args)=>rpc(actor,name,args);
+  const capacityRequest=randomUUID();
+  const configured=await call(administrator,setCapacity,{
+    p_offering:offering,p_learner_capacity:20,p_request:capacityRequest
+  });
+  assert.equal(configured.status,200,"Offering capacity set to fixture value 20");
+  assert.equal(configured.data.learnerCapacity,20);
+  const capacityReplay=await call(administrator,setCapacity,{
+    p_offering:offering,p_learner_capacity:20,p_request:capacityRequest
+  });
+  assert.equal(capacityReplay.status,200);
+  assert.equal(capacityReplay.data.capacityEventId,configured.data.capacityEventId);
+  denied(await call(administrator,setCapacity,{
+    p_offering:offering,p_learner_capacity:0,p_request:randomUUID()
+  }),"zero capacity");
+
+  for(let i=0;i<19;i++){
+    const r=await call(administrator,admit,{
+      p_offering:offering,p_teacher_offer:teacherOffer,
+      p_learner_offer:participants[i].learnerOfferId,p_request:randomUUID()
+    });
+    assert.equal(r.status,200,"admit fictional learner "+(i+1));
+    assert.equal(r.data.occupiedLearners,i+1);
+  }
+
+  const requestA=randomUUID(),requestB=randomUUID();
+  const contenders=[participants[19],participants[20]];
+  const raced=await Promise.all(contenders.map((p,i)=>call(administrator,admit,{
+    p_offering:offering,p_teacher_offer:teacherOffer,
+    p_learner_offer:p.learnerOfferId,p_request:i===0?requestA:requestB
+  })));
+  assert.equal(raced.filter(r=>r.status===200).length,1,
+    "the Offering row lock admits exactly one competitor for the final place");
+  assert.equal(raced.filter(r=>r.status!==200).length,1,
+    "the other final-place request is denied");
+  const winnerIndex=raced.findIndex(r=>r.status===200);
+  const loserIndex=1-winnerIndex;
+  assert.equal(raced[winnerIndex].data.occupiedLearners,20);
+  denied(raced[loserIndex],"competing twenty-first learner");
+
+  const winner=contenders[winnerIndex];
+  const winnerRequest=winnerIndex===0?requestA:requestB;
+  const replay=await call(administrator,admit,{
+    p_offering:offering,p_teacher_offer:teacherOffer,
+    p_learner_offer:winner.learnerOfferId,p_request:winnerRequest
+  });
+  assert.equal(replay.status,200,"exact admission replay is idempotent");
+  assert.equal(replay.data.admissionEventId,raced[winnerIndex].data.admissionEventId);
+  assert.equal(replay.data.alreadyExists,true);
+  const alteredReplay=await call(administrator,admit,{
+    p_offering:offering,p_teacher_offer:teacherOffer,
+    p_learner_offer:contenders[loserIndex].learnerOfferId,p_request:winnerRequest
+  });
+  denied(alteredReplay,"same request with changed learner");
+  const overCapacity=await call(administrator,admit,{
+    p_offering:offering,p_teacher_offer:teacherOffer,
+    p_learner_offer:contenders[loserIndex].learnerOfferId,p_request:randomUUID()
+  });
+  denied(overCapacity,"twenty-first learner after final-place race");
+
+  denied(await call(teacher,admit,{
+    p_offering:offering,p_teacher_offer:teacherOffer,
+    p_learner_offer:participants[0].learnerOfferId,p_request:randomUUID()
+  }),"teacher without institutional admission authority");
+
+  denied(await call(administrator,admit,{
+    p_offering:offering,p_teacher_offer:teacherOffer,
+    p_learner_offer:otherParticipant.learnerOfferId,p_request:randomUUID()
+  }),"foreign Offering learner offer");
+
+  const otherCapacity=await call(administrator,setCapacity,{
+    p_offering:otherOffering,p_learner_capacity:1,p_request:randomUUID()
+  });
+  assert.equal(otherCapacity.status,200,"separate Offering capacity can be configured independently");
+  const otherAdmission=await call(administrator,admit,{
+    p_offering:otherOffering,p_teacher_offer:otherTeacherOffer,
+    p_learner_offer:otherParticipant.learnerOfferId,p_request:randomUUID()
+  });
+  assert.equal(otherAdmission.status,200,"other Offering capacity is isolated");
+  assert.equal(otherAdmission.data.occupiedLearners,1);
+  const statusA=await call(administrator,readCapacity,{p_offering:offering});
+  const statusB=await call(administrator,readCapacity,{p_offering:otherOffering});
+  assert.equal(statusA.status,200);assert.equal(statusA.data.occupiedLearners,20);
+  assert.equal(statusB.status,200);assert.equal(statusB.data.occupiedLearners,1);
+  const events=await readHistory([offering,otherOffering]);
+  assert.equal(events.admissions.filter(e=>e.offering_id===offering).length,20);
+  assert.equal(events.admissions.filter(e=>e.offering_id===otherOffering).length,1);
+  assert.equal(events.capacity.filter(e=>e.offering_id===offering).length,1);
+  await assertHistoryMutationDenied(events.admissions[0].admission_event_id);
+  await assertHistoryMutationDenied(events.capacity[0].capacity_event_id);
+  return {offeringCapacity:20,admitted:20,competingFinalPlace:true,
+    exactReplay:true,unauthorizedDenied:true,offeringIsolation:true,historicalCustody:true};
+}

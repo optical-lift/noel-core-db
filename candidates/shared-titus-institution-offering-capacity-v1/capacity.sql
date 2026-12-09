@@ -1,0 +1,235 @@
+-- Held source candidate only. Apply after exact Titus foundation candidate
+-- 4e0585e1db414365db3f4fd957548cb64acf2d9b in a disposable clone.
+-- This is Offering learner capacity, not Person time or a scheduled Resource claim.
+BEGIN;
+
+ALTER TABLE atlas.teaching_course_offerings
+  ADD COLUMN learner_capacity integer NULL,
+  ADD CONSTRAINT teaching_course_offerings_learner_capacity_positive
+    CHECK (learner_capacity IS NULL OR learner_capacity > 0);
+
+CREATE TABLE atlas.teaching_course_offering_capacity_events_v1 (
+  capacity_event_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  offering_id uuid NOT NULL REFERENCES atlas.teaching_course_offerings(id) ON DELETE RESTRICT,
+  actor_person_id uuid NOT NULL REFERENCES reality.entities(id) ON DELETE RESTRICT,
+  request_id uuid NOT NULL,
+  prior_capacity integer NULL,
+  new_capacity integer NOT NULL CHECK (new_capacity > 0),
+  occupied_at_change integer NOT NULL CHECK (occupied_at_change >= 0),
+  occurred_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  UNIQUE (offering_id,request_id)
+);
+ALTER TABLE atlas.teaching_course_offering_capacity_events_v1 ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON atlas.teaching_course_offering_capacity_events_v1 FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE TABLE atlas.teaching_course_offering_admission_events_v1 (
+  admission_event_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  offering_id uuid NOT NULL REFERENCES atlas.teaching_course_offerings(id) ON DELETE RESTRICT,
+  learner_person_id uuid NOT NULL REFERENCES reality.entities(id) ON DELETE RESTRICT,
+  learner_offer_id uuid NOT NULL REFERENCES atlas.teaching_institution_participation_events_v1(request_id) ON DELETE RESTRICT,
+  teacher_offer_id uuid NOT NULL REFERENCES atlas.teaching_institution_participation_events_v1(request_id) ON DELETE RESTRICT,
+  institutional_account_admission_id uuid NOT NULL REFERENCES titus.institution_account_admissions_v1(admission_id) ON DELETE RESTRICT,
+  actor_person_id uuid NOT NULL REFERENCES reality.entities(id) ON DELETE RESTRICT,
+  request_id uuid NOT NULL,
+  occupied_before integer NOT NULL CHECK (occupied_before >= 0),
+  capacity_at_admission integer NOT NULL CHECK (capacity_at_admission > 0),
+  admitted_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  UNIQUE (offering_id,request_id),
+  UNIQUE (offering_id,learner_person_id),
+  UNIQUE (offering_id,learner_offer_id),
+  CHECK (occupied_before < capacity_at_admission)
+);
+ALTER TABLE atlas.teaching_course_offering_admission_events_v1 ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON atlas.teaching_course_offering_admission_events_v1 FROM PUBLIC,anon,authenticated,service_role;
+CREATE INDEX teaching_course_offering_admission_events_person_idx
+  ON atlas.teaching_course_offering_admission_events_v1(offering_id,learner_person_id);
+
+CREATE FUNCTION atlas.reject_teaching_offering_capacity_history_mutation_v1()
+RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog AS $$
+BEGIN
+  RAISE EXCEPTION 'Offering capacity and admission history is append-only.'
+    USING ERRCODE='55000';
+END $$;
+REVOKE ALL ON FUNCTION atlas.reject_teaching_offering_capacity_history_mutation_v1()
+  FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER teaching_course_offering_capacity_events_append_only
+  BEFORE UPDATE OR DELETE ON atlas.teaching_course_offering_capacity_events_v1
+  FOR EACH ROW EXECUTE FUNCTION atlas.reject_teaching_offering_capacity_history_mutation_v1();
+CREATE TRIGGER teaching_course_offering_admission_events_append_only
+  BEFORE UPDATE OR DELETE ON atlas.teaching_course_offering_admission_events_v1
+  FOR EACH ROW EXECUTE FUNCTION atlas.reject_teaching_offering_capacity_history_mutation_v1();
+
+CREATE FUNCTION public.shared_teaching_institution_offering_capacity_set_self_api_v1(
+  p_offering uuid,p_learner_capacity integer,p_request uuid
+) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE
+  o atlas.teaching_course_offerings%ROWTYPE;
+  prior_event atlas.teaching_course_offering_capacity_events_v1%ROWTYPE;
+  actor uuid;
+  occupied integer;
+BEGIN
+  IF p_offering IS NULL OR p_request IS NULL OR p_learner_capacity IS NULL OR p_learner_capacity<1 THEN
+    RAISE EXCEPTION 'Exact positive Offering learner capacity and request are required.'
+      USING ERRCODE='22023';
+  END IF;
+
+  SELECT * INTO o FROM atlas.teaching_course_offerings WHERE id=p_offering FOR UPDATE;
+  IF NOT FOUND OR o.institution_delivery_right_id IS NULL OR o.state='retired' THEN
+    RAISE EXCEPTION 'Current institutional Offering required.' USING ERRCODE='42501';
+  END IF;
+  PERFORM 1 FROM atlas.require_titus_delivery_ledger_self_v1(o.ledger_id);
+  PERFORM atlas.require_current_titus_delivery_right_v1(o.institution_delivery_right_id);
+  actor:=atlas.current_person_for_private_course_v1();
+
+  SELECT * INTO prior_event
+    FROM atlas.teaching_course_offering_capacity_events_v1
+    WHERE offering_id=o.id AND request_id=p_request;
+  IF FOUND THEN
+    IF (prior_event.actor_person_id,prior_event.new_capacity)
+       IS DISTINCT FROM (actor,p_learner_capacity) THEN
+      RAISE EXCEPTION 'Capacity request changed on replay.' USING ERRCODE='23505';
+    END IF;
+    RETURN jsonb_build_object(
+      'contractVersion','shared_teaching_institution_offering_capacity_v1',
+      'offeringId',o.id,'capacityEventId',prior_event.capacity_event_id,
+      'learnerCapacity',prior_event.new_capacity,'occupiedLearners',prior_event.occupied_at_change,
+      'alreadyExists',true);
+  END IF;
+
+  SELECT count(*)::integer INTO occupied
+    FROM atlas.teaching_course_offering_admission_events_v1 a
+    WHERE a.offering_id=o.id;
+  IF p_learner_capacity<occupied THEN
+    RAISE EXCEPTION 'Capacity cannot be reduced below occupied places.'
+      USING ERRCODE='23514';
+  END IF;
+
+  UPDATE atlas.teaching_course_offerings
+    SET learner_capacity=p_learner_capacity
+    WHERE id=o.id;
+  INSERT INTO atlas.teaching_course_offering_capacity_events_v1(
+    offering_id,actor_person_id,request_id,prior_capacity,new_capacity,occupied_at_change)
+  VALUES(o.id,actor,p_request,o.learner_capacity,p_learner_capacity,occupied)
+  RETURNING * INTO prior_event;
+
+  RETURN jsonb_build_object(
+    'contractVersion','shared_teaching_institution_offering_capacity_v1',
+    'offeringId',o.id,'capacityEventId',prior_event.capacity_event_id,
+    'learnerCapacity',prior_event.new_capacity,'occupiedLearners',occupied,
+    'alreadyExists',false);
+END $$;
+
+CREATE FUNCTION public.shared_teaching_institution_offering_capacity_read_self_api_v1(
+  p_offering uuid
+) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE o atlas.teaching_course_offerings%ROWTYPE; occupied integer;
+BEGIN
+  SELECT * INTO o FROM atlas.teaching_course_offerings WHERE id=p_offering;
+  IF NOT FOUND OR o.institution_delivery_right_id IS NULL THEN
+    RAISE EXCEPTION 'Current institutional Offering required.' USING ERRCODE='42501';
+  END IF;
+  PERFORM 1 FROM atlas.require_titus_delivery_ledger_self_v1(o.ledger_id);
+  PERFORM atlas.require_current_titus_delivery_right_v1(o.institution_delivery_right_id);
+  SELECT count(*)::integer INTO occupied
+    FROM atlas.teaching_course_offering_admission_events_v1 a
+    WHERE a.offering_id=o.id;
+  RETURN jsonb_build_object(
+    'contractVersion','shared_teaching_institution_offering_capacity_v1',
+    'offeringId',o.id,'learnerCapacity',o.learner_capacity,
+    'occupiedLearners',occupied,
+    'remainingPlaces',CASE WHEN o.learner_capacity IS NULL THEN NULL ELSE o.learner_capacity-occupied END);
+END $$;
+
+CREATE FUNCTION public.shared_teaching_institution_participant_admit_self_api_v1(
+  p_offering uuid,p_teacher_offer uuid,p_learner_offer uuid,p_request uuid
+) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
+DECLARE
+  o atlas.teaching_course_offerings%ROWTYPE;
+  prior_event atlas.teaching_course_offering_admission_events_v1%ROWTYPE;
+  scope record;
+  learner_offer atlas.teaching_institution_participation_events_v1%ROWTYPE;
+  actor uuid;
+  occupied integer;
+  account_admission uuid;
+BEGIN
+  IF p_offering IS NULL OR p_teacher_offer IS NULL OR p_learner_offer IS NULL OR p_request IS NULL THEN
+    RAISE EXCEPTION 'Exact Offering, appointed teacher, consented learner, and request required.'
+      USING ERRCODE='22023';
+  END IF;
+
+  -- This lock serializes admission and capacity changes for this Offering.
+  SELECT * INTO o FROM atlas.teaching_course_offerings WHERE id=p_offering FOR UPDATE;
+  IF NOT FOUND OR o.state<>'open' OR o.institution_delivery_right_id IS NULL THEN
+    RAISE EXCEPTION 'Exact open institutional Offering required.' USING ERRCODE='42501';
+  END IF;
+  PERFORM 1 FROM atlas.require_titus_delivery_ledger_self_v1(o.ledger_id);
+  PERFORM atlas.require_current_titus_delivery_right_v1(o.institution_delivery_right_id);
+  actor:=atlas.current_person_for_private_course_v1();
+
+  SELECT * INTO STRICT scope
+    FROM atlas.require_titus_offering_participation_v1(p_offering,p_teacher_offer,p_learner_offer);
+  SELECT * INTO STRICT learner_offer
+    FROM atlas.teaching_institution_participation_events_v1
+    WHERE request_id=p_learner_offer AND offering_id=p_offering
+      AND role='learner' AND action='offer' AND teacher_offer_id=p_teacher_offer;
+  account_admission:=atlas.current_titus_offering_admission_v1(p_offering,scope.learner_person_id);
+  IF account_admission IS NULL OR learner_offer.admission_id IS DISTINCT FROM account_admission THEN
+    RAISE EXCEPTION 'Current institutional account admission required.' USING ERRCODE='42501';
+  END IF;
+
+  SELECT * INTO prior_event
+    FROM atlas.teaching_course_offering_admission_events_v1
+    WHERE offering_id=o.id AND request_id=p_request;
+  IF FOUND THEN
+    IF (prior_event.actor_person_id,prior_event.learner_person_id,prior_event.learner_offer_id,
+        prior_event.teacher_offer_id,prior_event.institutional_account_admission_id)
+       IS DISTINCT FROM (actor,scope.learner_person_id,p_learner_offer,p_teacher_offer,account_admission) THEN
+      RAISE EXCEPTION 'Admission request changed on replay.' USING ERRCODE='23505';
+    END IF;
+    RETURN jsonb_build_object(
+      'contractVersion','shared_teaching_institution_participant_admission_v1',
+      'offeringId',o.id,'admissionEventId',prior_event.admission_event_id,
+      'learnerPersonId',prior_event.learner_person_id,'learnerCapacity',prior_event.capacity_at_admission,
+      'occupiedLearners',prior_event.occupied_before+1,'alreadyExists',true);
+  END IF;
+
+  IF o.learner_capacity IS NULL THEN
+    RAISE EXCEPTION 'Offering learner capacity must be configured before admission.'
+      USING ERRCODE='23514';
+  END IF;
+  SELECT count(*)::integer INTO occupied
+    FROM atlas.teaching_course_offering_admission_events_v1 a
+    WHERE a.offering_id=o.id;
+  IF occupied>=o.learner_capacity THEN
+    RAISE EXCEPTION 'Offering learner capacity is full.'
+      USING ERRCODE='23514';
+  END IF;
+
+  INSERT INTO atlas.teaching_course_offering_admission_events_v1(
+    offering_id,learner_person_id,learner_offer_id,teacher_offer_id,
+    institutional_account_admission_id,actor_person_id,request_id,
+    occupied_before,capacity_at_admission)
+  VALUES(o.id,scope.learner_person_id,p_learner_offer,p_teacher_offer,
+    account_admission,actor,p_request,occupied,o.learner_capacity)
+  RETURNING * INTO prior_event;
+
+  RETURN jsonb_build_object(
+    'contractVersion','shared_teaching_institution_participant_admission_v1',
+    'offeringId',o.id,'admissionEventId',prior_event.admission_event_id,
+    'learnerPersonId',prior_event.learner_person_id,'learnerCapacity',prior_event.capacity_at_admission,
+    'occupiedLearners',occupied+1,'alreadyExists',false);
+END $$;
+
+REVOKE ALL ON FUNCTION public.shared_teaching_institution_offering_capacity_set_self_api_v1(uuid,integer,uuid),
+  public.shared_teaching_institution_offering_capacity_read_self_api_v1(uuid),
+  public.shared_teaching_institution_participant_admit_self_api_v1(uuid,uuid,uuid,uuid)
+  FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.shared_teaching_institution_offering_capacity_set_self_api_v1(uuid,integer,uuid),
+  public.shared_teaching_institution_offering_capacity_read_self_api_v1(uuid),
+  public.shared_teaching_institution_participant_admit_self_api_v1(uuid,uuid,uuid,uuid)
+  TO authenticated;
+
+COMMIT;

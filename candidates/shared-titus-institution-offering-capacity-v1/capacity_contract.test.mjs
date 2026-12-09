@@ -1,0 +1,41 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+
+const sql=readFileSync(new URL("./capacity.sql",import.meta.url),"utf8");
+const probe=readFileSync(new URL("./signed_capacity_probe.mjs",import.meta.url),"utf8");
+
+test("capacity belongs to each Teaching Offering and is not a universal default",()=>{
+  assert.match(sql,/ADD COLUMN learner_capacity integer NULL/);
+  assert.match(sql,/learner_capacity IS NULL OR learner_capacity > 0/);
+  assert.doesNotMatch(sql,/DEFAULT\s+20/i);
+  assert.match(sql,/p_learner_capacity integer/);
+});
+
+test("admission revalidates exact consent/appointment and serializes on Offering row",()=>{
+  assert.match(sql,/SELECT \* INTO o FROM atlas\.teaching_course_offerings WHERE id=p_offering FOR UPDATE/);
+  assert.match(sql,/atlas\.require_titus_delivery_ledger_self_v1/);
+  assert.match(sql,/atlas\.require_current_titus_delivery_right_v1/);
+  assert.match(sql,/atlas\.require_titus_offering_participation_v1\(p_offering,p_teacher_offer,p_learner_offer\)/);
+  assert.match(sql,/o\.learner_capacity IS NULL/);
+  assert.match(sql,/occupied>=o\.learner_capacity/);
+});
+
+test("history is append-only and request replay cannot change its subject",()=>{
+  assert.match(sql,/teaching_course_offering_capacity_events_append_only/);
+  assert.match(sql,/teaching_course_offering_admission_events_append_only/);
+  assert.match(sql,/UNIQUE \(offering_id,request_id\)/);
+  assert.match(sql,/UNIQUE \(offering_id,learner_person_id\)/);
+  assert.match(sql,/Admission request changed on replay/);
+  assert.match(probe,/twenty-first learner after final-place race/);
+  assert.match(probe,/assertHistoryMutationDenied/);
+  assert.doesNotMatch(sql,/resource_claim|booking_request_holds/);
+});
+
+test("fictional fixture model admits one competitor for the last place",async()=>{
+  let occupied=19,capacity=20,tail=Promise.resolve();
+  const admit=()=>{const next=tail.then(()=>{if(occupied>=capacity)return false;occupied++;return true;});tail=next.catch(()=>{});return next;};
+  const results=await Promise.all([admit(),admit()]);
+  assert.equal(results.filter(Boolean).length,1);
+  assert.equal(occupied,20);
+});
