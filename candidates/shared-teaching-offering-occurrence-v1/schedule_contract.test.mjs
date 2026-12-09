@@ -34,6 +34,10 @@ test("schedule reuses signed recurrence, calendar, Offering and sealed-Class con
   "atlas.teaching_course_private_study_unit_decisions",
   "shared_teaching_private_study_sealed_unit_read_self_api_v1"
  ])assert.ok(sql.includes(name),name);
+ assert.ok(sql.includes("atlas.resolve_titus_delivery_ledger_v1(o.ledger_id)"));
+ assert.ok(sql.includes("FOREIGN KEY (atlas_ledger_id, offering_id)"));
+ assert.ok(sql.includes("FOREIGN KEY (ledger_id, occurrence_id)"));
+ assert.ok(sql.includes("delivery_scope.canonical_ledger_id IS DISTINCT FROM p_ledger_id"));
  assert.ok(sql.includes("classTextReturned',false"));
  assert.ok(sql.includes("'classAuthority','exact issued sealed Class'"));
  assert.ok(sql.includes("'mediaDeliveryState','unavailable'"));
