@@ -70,7 +70,7 @@ def main() -> None:
         ["git", "-C", str(root), "cat-file", "blob", FIXTURE_PROVENANCE],
         check=True, capture_output=True,
     ).stdout
-    if hashlib.sha1(b"blob " + str(len(prior)).encode() + b"\\0" + prior).hexdigest() != FIXTURE_PROVENANCE:
+    if hashlib.sha1(b"blob " + str(len(prior)).encode() + b"\0" + prior).hexdigest() != FIXTURE_PROVENANCE:
         raise SystemExit("REFUSE fixture-correction blob provenance mismatch")
     previous = prior.decode("utf-8")
     prior_stage = 'pattern=r"TITUS_DIAGNOSTIC stage=(startup|setup|rights|offering|participation) operation='
