@@ -165,6 +165,7 @@ DECLARE
   v_work wnph.historical_works%ROWTYPE;
   v_expression wnph.expressions%ROWTYPE;
   v_case wnph.recovery_cases%ROWTYPE;
+  v_requested_case_id uuid;
   v_workspace wnph.expression_development_workspaces%ROWTYPE;
 BEGIN
   IF coalesce(btrim(p_workspace_key), '') = '' OR coalesce(btrim(p_work_key), '') = ''
@@ -181,6 +182,10 @@ BEGIN
       USING ERRCODE = '22023';
   END IF;
 
+  IF p_recovery_case_key IS NOT NULL THEN
+    SELECT id INTO v_requested_case_id FROM wnph.recovery_cases WHERE canonical_key=p_recovery_case_key;
+  END IF;
+
   PERFORM pg_advisory_xact_lock(hashtextextended('wnph-expression-development:' || p_workspace_key, 0));
 
   SELECT * INTO v_workspace
@@ -188,10 +193,17 @@ BEGIN
   WHERE canonical_key = p_workspace_key;
   IF v_workspace.id IS NOT NULL THEN
     SELECT * INTO v_expression FROM wnph.expressions WHERE id = v_workspace.expression_id;
-    IF v_workspace.work_id::text = (SELECT id::text FROM wnph.historical_works WHERE canonical_key=p_work_key)
+    IF v_workspace.work_id = (SELECT id FROM wnph.historical_works WHERE canonical_key=p_work_key)
        AND v_expression.canonical_key = p_expression_key
        AND v_expression.expression_type = p_expression_type
-       AND v_workspace.development_mode = p_development_mode THEN
+       AND v_expression.language_code IS NOT DISTINCT FROM p_language_code
+       AND v_workspace.recovery_case_id IS NOT DISTINCT FROM v_requested_case_id
+       AND (p_recovery_case_key IS NULL OR v_requested_case_id IS NOT NULL)
+       AND v_workspace.development_mode = p_development_mode
+       AND (p_new_work_label IS NULL OR EXISTS (SELECT 1 FROM wnph.historical_works w
+         WHERE w.id=v_workspace.work_id AND w.canonical_label=p_new_work_label
+           AND w.work_type IS NOT DISTINCT FROM p_new_work_type
+           AND w.language_code IS NOT DISTINCT FROM p_language_code)) THEN
       RETURN jsonb_build_object(
         'workspace_id', v_workspace.id,
         'workspace_key', v_workspace.canonical_key,
