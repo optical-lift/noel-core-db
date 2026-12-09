@@ -810,9 +810,9 @@ jobs:
               printf '\n'; cat "$matrix/receipt_discovery.sql"
               printf '\n'; cat "$matrix/offering_binding.sql"
               printf '\n'; cat "$matrix/offering_lifecycle.sql"
-              printf '\n'; cat "$matrix/classroom_discovery.sql"
-              printf '\n'; cat "$matrix/classroom_issuance.sql"
               printf '\n'; cat "$matrix/participation.sql"
+              printf '\n'; cat "$matrix/classroom_issuance.sql"
+              printf '\n'; cat "$matrix/classroom_discovery.sql"
             } > "$candidate_migration"
             test "$(git hash-object "$candidate_migration")" = b850cb271d8f71860a1f5e002a342d07050467eb
             bash scripts/check-migration-release-lane.sh "$version" shared "$candidate_migration"
@@ -886,9 +886,9 @@ jobs:
               printf '\n'; cat "$matrix/receipt_discovery.sql"
               printf '\n'; cat "$matrix/offering_binding.sql"
               printf '\n'; cat "$matrix/offering_lifecycle.sql"
-              printf '\n'; cat "$matrix/classroom_discovery.sql"
-              printf '\n'; cat "$matrix/classroom_issuance.sql"
               printf '\n'; cat "$matrix/participation.sql"
+              printf '\n'; cat "$matrix/classroom_issuance.sql"
+              printf '\n'; cat "$matrix/classroom_discovery.sql"
               printf '\n'; cat "$schedule/candidate.sql"
             } > "$candidate_migration"
             test "$(git hash-object "$candidate_migration")" = 825b6543fcdff6fdd00845cb2ea04d5cc098287b
