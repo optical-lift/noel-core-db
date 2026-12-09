@@ -109,6 +109,7 @@ CREATE TABLE draft.condition_first_living_evidence_v1 (
   evidence_state text NOT NULL DEFAULT 'reported'
     CHECK (evidence_state IN ('reported','observed','corroborated',
                               'contested','retracted')),
+  supersedes_evidence_id bigint REFERENCES draft.condition_first_living_evidence_v1(evidence_id) ON DELETE RESTRICT,
   recorded_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX condition_first_living_evidence_identity_v1_idx
@@ -288,8 +289,83 @@ END;
 $body$;
 
 CREATE TRIGGER guard_condition_first_living_evidence_v1
-  BEFORE INSERT OR UPDATE ON draft.condition_first_living_evidence_v1
+  BEFORE INSERT ON draft.condition_first_living_evidence_v1
   FOR EACH ROW EXECUTE FUNCTION draft.guard_condition_first_living_evidence_v1();
+
+CREATE FUNCTION draft.guard_condition_first_living_history_v1()
+RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER
+SET search_path = pg_catalog, draft
+AS $body$
+DECLARE prior record;
+BEGIN
+  IF TG_OP <> 'INSERT' THEN
+    RAISE EXCEPTION 'Research history is immutable; append a superseding record';
+  END IF;
+  IF TG_TABLE_NAME = 'condition_first_living_evidence_v1'
+     AND NEW.supersedes_evidence_id IS NOT NULL THEN
+    SELECT study_id,living_identity_id,observation_id INTO prior
+    FROM draft.condition_first_living_evidence_v1
+    WHERE evidence_id=NEW.supersedes_evidence_id;
+    IF NOT FOUND OR prior.study_id IS DISTINCT FROM NEW.study_id
+       OR prior.living_identity_id IS DISTINCT FROM NEW.living_identity_id
+       OR prior.observation_id IS DISTINCT FROM NEW.observation_id THEN
+      RAISE EXCEPTION 'Superseding evidence must retain study, identity and observation';
+    END IF;
+  ELSIF TG_TABLE_NAME = 'condition_first_living_relationships_v1' THEN
+    IF NOT EXISTS (
+      SELECT 1 FROM draft.condition_first_observatory_studies st
+      JOIN draft.condition_first_living_study_admissions_v1 a ON a.study_id=st.study_id
+      JOIN draft.condition_first_observatory_subjects s ON s.study_id=st.study_id
+      WHERE st.study_id=NEW.study_id AND st.status='active_nonhuman_observation'
+        AND st.real_human_data_authorized=false AND a.revoked_at IS NULL
+        AND a.admission_scope='observation_only' AND a.nonhuman_only
+        AND s.living_identity_id=NEW.subject_identity_id AND s.is_fixture=false
+    ) THEN
+      RAISE EXCEPTION 'Relationship assertions require an admitted nonhuman subject/study';
+    END IF;
+    IF NEW.supersedes_relationship_id IS NOT NULL THEN
+      SELECT study_id,subject_identity_id,relationship_kind INTO prior
+      FROM draft.condition_first_living_relationships_v1
+      WHERE relationship_id=NEW.supersedes_relationship_id;
+      IF NOT FOUND OR prior.study_id IS DISTINCT FROM NEW.study_id
+         OR prior.subject_identity_id IS DISTINCT FROM NEW.subject_identity_id
+         OR prior.relationship_kind IS DISTINCT FROM NEW.relationship_kind THEN
+        RAISE EXCEPTION 'Superseding relationship must retain study, subject and kind';
+      END IF;
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$body$;
+CREATE TRIGGER guard_condition_first_living_evidence_history_v1
+  BEFORE INSERT OR UPDATE OR DELETE ON draft.condition_first_living_evidence_v1
+  FOR EACH ROW EXECUTE FUNCTION draft.guard_condition_first_living_history_v1();
+CREATE TRIGGER guard_condition_first_living_relationship_history_v1
+  BEFORE INSERT OR UPDATE OR DELETE ON draft.condition_first_living_relationships_v1
+  FOR EACH ROW EXECUTE FUNCTION draft.guard_condition_first_living_history_v1();
+
+CREATE FUNCTION draft.guard_condition_first_living_admission_history_v1()
+RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER
+SET search_path = pg_catalog, draft
+AS $body$
+BEGIN
+  IF TG_OP = 'DELETE' THEN RAISE EXCEPTION 'Admission history cannot be deleted'; END IF;
+  IF NEW.study_id IS DISTINCT FROM OLD.study_id
+     OR NEW.admission_scope IS DISTINCT FROM OLD.admission_scope
+     OR NEW.nonhuman_only IS DISTINCT FROM OLD.nonhuman_only
+     OR NEW.authorized_by IS DISTINCT FROM OLD.authorized_by
+     OR NEW.authorization_reference IS DISTINCT FROM OLD.authorization_reference
+     OR NEW.authorized_at IS DISTINCT FROM OLD.authorized_at
+     OR OLD.revoked_at IS NOT NULL OR NEW.revoked_at IS NULL
+     OR NEW.revocation_reference IS NULL OR length(btrim(NEW.revocation_reference))=0 THEN
+    RAISE EXCEPTION 'Admission changes must be one-way referenced revocation; authorization history is immutable';
+  END IF;
+  RETURN NEW;
+END;
+$body$;
+CREATE TRIGGER guard_condition_first_living_admission_history_v1
+  BEFORE UPDATE OR DELETE ON draft.condition_first_living_study_admissions_v1
+  FOR EACH ROW EXECUTE FUNCTION draft.guard_condition_first_living_admission_history_v1();
 
 -- The inherited draft objects currently have broad anon/authenticated grants
 -- and no RLS. Close those paths BEFORE admitting real animal observations.
