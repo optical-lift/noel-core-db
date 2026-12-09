@@ -1212,7 +1212,7 @@ for fragment in (
     if fragment in harness:
         errors.append('Obsolete matrix assembly/receipt value remains in harness: ' + fragment)
 for fragment in (
-    'b850cb271d8f71860a1f5e002a342d07050467eb',
+    '7c7752a723decaf870ae56350f6fa8aa75aa39e7',
     'matrix_run_root=$matrix_run_root',
     'echo "matrix_overlay_root=$overlay"',
     'scratch="$matrix_run_root/scratch"',
@@ -1228,7 +1228,7 @@ for fragment in (
     if fragment not in workflow:
         errors.append('Titus matrix workflow/cleanup contract missing: ' + fragment)
 for fragment in (
-    'b850cb271d8f71860a1f5e002a342d07050467eb',
+    '7c7752a723decaf870ae56350f6fa8aa75aa39e7',
     'df46c72817f5e741efd5b724c044049a83f51d72',
     'signed_titus_institutional_classroom_matrix=true',
     'titus-institutional-classroom-matrix-local.log',
@@ -1247,7 +1247,7 @@ schedule_pins = (
     'c6550155134b135581703717dde1a1f536afc4ae',
     'c0009cff32cab4fc39b36964bc8a952a19b811ae',
     'edcc59a84890c0708bc5617c6996503c6fbab0f9',
-    '825b6543fcdff6fdd00845cb2ea04d5cc098287b',
+    '965dbecfcc3010e4e0c933b229fefbae25b2fee1',
     'shared_titus_scheduled_offering_delivery_clone_only_v1',
     'Production schema validation request: Shared Titus scheduled Offering delivery',
     'RUN_SIGNED_SCHEDULE_PROBE=1',
