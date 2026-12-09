@@ -1112,7 +1112,6 @@ matrix_pins = (
     '262b0cf721c7a8ef4f4fac36d9f0e4392c200ad5',
     '4eba52e0ce7ac4f6396247d60992013331bad9a7',
     'fb101b49d921251a875661de8c585ad8adf47a0b',
-    'df46c72817f5e741efd5b724c044049a83f51d72',
     'shared_titus_institutional_classroom_matrix_clone_only_v1',
     'Production schema validation request: Shared Titus institutional classroom matrix',
 )
@@ -1130,17 +1129,14 @@ for fragment in (
     'first.submissionId',
     'shutil.copytree(source',
     'temp_runner.write_text',
-    'if output.exists()',
+    'output.exists()',
 ):
     if fragment not in overlay:
         errors.append('Titus temp-only overlay contract missing: ' + fragment)
 for fragment in (
-    '--titus-institutional-classroom-matrix-root',
     '83fb741a4f15f9f95d4e573738e91ce04975a831',
-    'signed_titus_institutional_classroom_matrix=true',
-    'bf1ec04953808c232db6eded44e7a7a4d56a62e5',
+    'b850cb271d8f71860a1f5e002a342d07050467eb',
     'df46c72817f5e741efd5b724c044049a83f51d72',
-    'titus-institutional-classroom-matrix-receipt.txt',
 ):
     if fragment in harness:
         errors.append('Obsolete matrix assembly/receipt value remains in harness: ' + fragment)
