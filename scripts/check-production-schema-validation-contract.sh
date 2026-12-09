@@ -1231,6 +1231,16 @@ for fragment in (
 ):
     if fragment not in workflow:
         errors.append('Titus matrix workflow/cleanup contract missing: ' + fragment)
+for fragment in (
+    '7c7752a723decaf870ae56350f6fa8aa75aa39e7',
+    'db8368b29966cc6d8251925b2522e8daa52de4a6',
+    'signed_titus_institutional_classroom_matrix=true',
+    'titus-institutional-classroom-matrix-local.log',
+    'validate-titus-institution-signed-local.py',
+):
+    if fragment not in harness:
+        errors.append('Titus matrix harness execution contract missing: ' + fragment)
+
 if 'db8368b29966cc6d8251925b2522e8daa52de4a6' not in preflight_regression:
     errors.append('Titus preflight regression must pin the corrected derived runner')
 
