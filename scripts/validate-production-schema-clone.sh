@@ -2508,8 +2508,12 @@ fi
 
 phase="candidate migration postconditions"
 if [ -n "$candidate_validation" ]; then
-  psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$candidate_validation" \
-    >"$artifacts_dir/postconditions.log" 2>&1
+  [[ "$database_url" == "postgresql://postgres:postgres@127.0.0.1:${local_database_port}/postgres" ]]
+  [[ "$local_database_port" =~ ^[0-9]+$ ]]
+  (( local_database_port >= 38000 && local_database_port <= 60999 ))
+  psql "$database_url" -X -v ON_ERROR_STOP=1 \
+    -v HOST=127.0.0.1 -v PORT="$local_database_port" -v DBNAME=postgres \
+    -f "$candidate_validation" >"$artifacts_dir/postconditions.log" 2>&1
 else
   echo "No candidate migration-specific postcondition file is defined for ${version}." \
     >"$artifacts_dir/postconditions.log"
