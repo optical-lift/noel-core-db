@@ -48,10 +48,10 @@ export async function verifySignedSchedule({
  const recurrenceArgs=scheduleArgs(fixture,seriesStableKey);
  const unauthorized=await request(actors.teacher,recurrence,recurrenceArgs,"atlas");
  assertDenied(unauthorized,"non-administrator cannot create the schedule");
- const created=await request(actors.administrator,recurrence,recurrenceArgs,"atlas");
+ const created=await request(scheduler,recurrence,recurrenceArgs,"atlas");
  assertOk(created,"signed administrator recurrence creation");
  assert(created.data.seriesId,"exact recurrence series receipt");
- const materialized=await request(actors.administrator,materialize,{
+ const materialized=await request(scheduler,materialize,{
   p_ledger_id:fixture.ledgerId,p_recurrence_series_id:created.data.seriesId,
   p_start_date:"2027-01-11",p_end_date:"2027-02-14"
  },"atlas");
@@ -64,26 +64,26 @@ export async function verifySignedSchedule({
  // Recurrence materialization binds the Ledger calendar; the explicit signed bind
  // records the required schedule role/metadata through the canonical operation.
  for(const occurrence of occurrences){
-  const bound=await request(actors.administrator,calendarBind,{
+  const bound=await request(scheduler,calendarBind,{
    p_ledger_id:fixture.ledgerId,p_occurrence_id:occurrence.occurrenceId,
    p_role_keys:["teaching"],p_metadata:{fixtureOnly:true},p_provenance:{source:"signed_schedule_probe"}
   },"atlas");
   assertOk(bound,"signed Ledger calendar binding");
  }
- let replayReceipt;
+ let replayReceipt;\n let firstBindArgs=null;
  for(const session of scheduled){
   const args={p_ledger_id:fixture.ledgerId,p_offering_id:offering,
    p_session_number:session.sessionNumber,p_delivery_kind:session.deliveryKind,
    p_unit_id:session.unitId,p_unit_revision_id:session.revisionId,
    p_snapshot_id:fixture.original.snapshotId,p_occurrence_id:session.occurrenceId,
    p_request_id:randomUUID()};
-  const result=await publicRpc(actors.administrator,classBind,args);
+  if(session.sessionNumber===1)firstBindArgs=args;\n  const result=await publicRpc(scheduler,classBind,args);
   assertOk(result,"exact Offering/Class occurrence association");
   if(session.sessionNumber===1){
    replayReceipt=result.data;
-   assert.deepEqual((await publicRpc(actors.administrator,classBind,args)).data,replayReceipt,
+   assert.deepEqual((await publicRpc(scheduler,classBind,args)).data,replayReceipt,
     "identical Class binding replay is idempotent");
-   const conflict=await publicRpc(actors.administrator,classBind,{...args,p_request_id:args.p_request_id,
+   const conflict=await publicRpc(scheduler,classBind,{...args,p_request_id:args.p_request_id,
     p_session_number:99,p_occurrence_id:occurrences[1].occurrenceId});
    assertDenied(conflict,"conflicting replay must be denied");
    const wrongRevision=await publicRpc(actors.administrator,classBind,{...args,p_request_id:randomUUID(),
@@ -156,7 +156,7 @@ export async function verifyRevokedDeliveryRightSchedule({
   p_agreement_id:deliveryRightId,p_decision:"revoke"
  });
  assertOk(revoked,"signed delivery-right revocation");
- const bind=await publicRpc(fixture.administrator,classBind,bindArgs);
+ const bind=await publicRpc(fixture.scheduler??fixture.manager??fixture.administrator,classBind,bindArgs);
  assertDenied(bind,"revoked institutional delivery right blocks Class association");
  const discovery=await publicRpc(fixture.learner,discover,{
   p_offering_id:offering,p_teacher_offer_id:teacherOffer,p_learner_offer_id:learnerOffer
