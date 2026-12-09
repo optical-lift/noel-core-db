@@ -58,32 +58,33 @@ ALTER TABLE draft.condition_first_observatory_condition_observations
 
 CREATE TABLE draft.condition_first_living_relationships_v1 (
   relationship_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  subject_identity_id uuid NOT NULL
-    REFERENCES draft.condition_first_living_identities_v1(living_identity_id)
-    ON DELETE RESTRICT,
-  related_identity_id uuid NOT NULL
-    REFERENCES draft.condition_first_living_identities_v1(living_identity_id)
-    ON DELETE RESTRICT,
+  study_id bigint NOT NULL REFERENCES draft.condition_first_observatory_studies(study_id) ON DELETE RESTRICT,
+  subject_identity_id uuid NOT NULL REFERENCES draft.condition_first_living_identities_v1(living_identity_id) ON DELETE RESTRICT,
+  related_identity_id uuid REFERENCES draft.condition_first_living_identities_v1(living_identity_id) ON DELETE RESTRICT,
+  related_party_reference text,
   relationship_kind text NOT NULL CHECK (relationship_kind IN
-    ('biological_mother','biological_father','maternal_caregiver',
-     'group_member','observed_association','other')),
+    ('biological_mother','biological_father','maternal_caregiver','group_member',
+     'observed_association','ownership','stewardship','other')),
   evidence_basis text NOT NULL CHECK (evidence_basis IN
-    ('direct_observation','original_record','custodian_report',
-     'seller_report','inference')),
+    ('direct_observation','original_record','custodian_report','seller_report','inference')),
   evidence_reference text NOT NULL CHECK (length(btrim(evidence_reference)) > 0),
   asserted_state text NOT NULL DEFAULT 'reported'
-    CHECK (asserted_state IN ('reported','observed','corroborated',
-                              'contested','retracted')),
+    CHECK (asserted_state IN ('reported','observed','corroborated','contested','retracted')),
   observed_at timestamptz,
+  effective_from timestamptz,
+  effective_to timestamptz,
+  supersedes_relationship_id bigint REFERENCES draft.condition_first_living_relationships_v1(relationship_id) ON DELETE RESTRICT,
   recorded_at timestamptz NOT NULL DEFAULT now(),
-  CHECK (subject_identity_id <> related_identity_id)
+  CHECK (subject_identity_id <> related_identity_id),
+  CHECK (effective_to IS NULL OR effective_from IS NULL OR effective_to >= effective_from),
+  CHECK ((relationship_kind IN ('ownership','stewardship') AND related_identity_id IS NULL AND related_party_reference IS NOT NULL AND length(btrim(related_party_reference))>0)
+      OR (relationship_kind NOT IN ('ownership','stewardship') AND related_identity_id IS NOT NULL AND related_party_reference IS NULL))
 );
-CREATE INDEX condition_first_living_relationship_subject_v1_idx
-  ON draft.condition_first_living_relationships_v1(subject_identity_id, relationship_kind);
-CREATE INDEX condition_first_living_relationship_related_v1_idx
-  ON draft.condition_first_living_relationships_v1(related_identity_id);
+CREATE INDEX condition_first_living_relationship_subject_v1_idx ON draft.condition_first_living_relationships_v1(subject_identity_id, relationship_kind, recorded_at);
+CREATE INDEX condition_first_living_relationship_related_v1_idx ON draft.condition_first_living_relationships_v1(related_identity_id) WHERE related_identity_id IS NOT NULL;
+CREATE INDEX condition_first_living_relationship_study_v1_idx ON draft.condition_first_living_relationships_v1(study_id, recorded_at);
 COMMENT ON TABLE draft.condition_first_living_relationships_v1 IS
-  'Evidence-bearing relationship assertions, including competing ancestry claims; reporting a relationship does not certify it.';
+  'Append-only, evidence-bearing ancestry, ownership and stewardship assertions; correction is a linked assertion, never an overwrite.';
 
 CREATE TABLE draft.condition_first_living_evidence_v1 (
   evidence_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -161,6 +162,11 @@ BEGIN
     ELSIF TG_TABLE_NAME = 'condition_first_observatory_condition_observations' THEN
       IF NEW.subject_id IS DISTINCT FROM OLD.subject_id THEN
         RAISE EXCEPTION 'Recorded observation subject cannot be rewritten';
+      END IF;
+      IF NEW.evidence_source_type IS DISTINCT FROM OLD.evidence_source_type
+         OR NEW.condition_domain IS DISTINCT FROM OLD.condition_domain
+         OR NEW.evidence_temporality IS DISTINCT FROM OLD.evidence_temporality THEN
+        RAISE EXCEPTION 'Recorded observation evidence classification cannot be rewritten';
       END IF;
     END IF;
   END IF;
