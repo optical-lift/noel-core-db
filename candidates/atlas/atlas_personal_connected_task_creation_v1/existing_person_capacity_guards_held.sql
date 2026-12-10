@@ -194,12 +194,6 @@ $function$;
 revoke all on function atlas.record_personal_capacity_block_self_api_v1(jsonb) from public,anon;
 grant execute on function atlas.record_personal_capacity_block_self_api_v1(jsonb) to authenticated;
 
-revoke all on function atlas.transition_personal_capacity_block_self_api_v1(uuid,text,text) from public,anon;
-grant execute on function atlas.transition_personal_capacity_block_self_api_v1(uuid,text,text) to authenticated;
-
-revoke all on function atlas.personal_capacity_blocks_self_api_v1(timestamptz,timestamptz,boolean) from public,anon;
-grant execute on function atlas.personal_capacity_blocks_self_api_v1(timestamptz,timestamptz,boolean) to authenticated,service_role;
-
 create or replace function atlas.transition_personal_capacity_block_self_api_v1(
   p_capacity_block_id uuid,
   p_transition text,
@@ -287,14 +281,8 @@ begin
 end
 $function$;
 
-revoke all on function atlas.record_personal_capacity_block_self_api_v1(jsonb) from public,anon;
-grant execute on function atlas.record_personal_capacity_block_self_api_v1(jsonb) to authenticated;
-
 revoke all on function atlas.transition_personal_capacity_block_self_api_v1(uuid,text,text) from public,anon;
 grant execute on function atlas.transition_personal_capacity_block_self_api_v1(uuid,text,text) to authenticated;
-
-revoke all on function atlas.personal_capacity_blocks_self_api_v1(timestamptz,timestamptz,boolean) from public,anon;
-grant execute on function atlas.personal_capacity_blocks_self_api_v1(timestamptz,timestamptz,boolean) to authenticated,service_role;
 
 create or replace function atlas.personal_capacity_blocks_self_api_v1(
   p_start_at timestamptz default null,
@@ -335,32 +323,6 @@ begin
     'id',b.id,'title',b.title,'blockKind',b.block_kind,'startsAt',b.starts_at,'endsAt',b.ends_at,
     'blocksCapacity',b.blocks_capacity,'context',nullif(b.metadata->>'userContext',''),
     'sourceKey',b.source_id,'sourceEvidenceId',case when b.metadata->>'sourceEvidenceId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
-    'createdAt',b.created_at,'updatedAt',b.updated_at
-  ) order by b.starts_at,b.created_at,b.id),'[]'::jsonb)
-  into v_items
-  from atlas.principal_capacity_blocks b
-  where b.principal_id=v_compat_principal_id
-    and b.source_type='principal_self_capacity_v1'
-    and (p_include_inactive or b.blocks_capacity)
-    and (p_start_at is null or b.ends_at>p_start_at)
-    and (p_end_at is null or b.starts_at<p_end_at);
-
-  return jsonb_build_object(
-    'ok',true,
-    'contractVersion','personal_capacity_blocks_self_v1',
-    'personEntityId',v_person_id,
-    'personalAtlasId',v_personal_atlas_id,
-    'count',jsonb_array_length(v_items),
-    'items',v_items,
-    'truthBoundary',jsonb_build_object(
-      'listIsCapacityTruthNotPriorityOrder',true,
-      'contextIsNotConsequence',true,
-      'inactiveRowsRemainHistoricalEvidence',true,
-      'legacyPrincipalStorageOnly',true
-    )
-  );
-end
-$function$; then (select e.id::text from atlas.evidence_records e where e.id=(b.metadata->>'sourceEvidenceId')::uuid and e.scope_kind='person' and e.scope_id=v_person_id) else null end,
     'createdAt',b.created_at,'updatedAt',b.updated_at
   ) order by b.starts_at,b.created_at,b.id),'[]'::jsonb)
   into v_items
