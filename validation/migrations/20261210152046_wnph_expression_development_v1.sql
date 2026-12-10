@@ -18,13 +18,7 @@ DECLARE
   v_other_work_id uuid;
   v_expr_id uuid;
   v_other_expr_id uuid;
-  v_existing_public_expression_id uuid;
-  v_existing_public_asset_id uuid;
-  v_wish_title_before jsonb;
-  v_wish_chapter_before jsonb;
-  v_wish_library_before jsonb;
-  v_media_placement_id uuid := gen_random_uuid();
-  v_media_placement_key text := 'synthetic-unreleased-media-'||gen_random_uuid()::text;
+  v_synthetic_recovery_case_id uuid := gen_random_uuid();
   v_block_id uuid := gen_random_uuid();
   v_second_block_id uuid;
   v_old_decision_id uuid := gen_random_uuid();
@@ -79,6 +73,8 @@ DECLARE
   v_public jsonb;
   v_chapter jsonb;
   v_library jsonb;
+  v_chapter_media_before jsonb;
+  v_library_before jsonb;
   v_review_block_id uuid := gen_random_uuid();
 BEGIN
   IF has_schema_privilege('anon','wnph','USAGE') OR has_schema_privilege('authenticated','wnph','USAGE') THEN
@@ -499,40 +495,24 @@ BEGIN
     RAISE EXCEPTION 'acceptance: completed current-version reconsideration must leave no outstanding queue item and remain in history';
   END IF;
 
-  -- Freeze a chapter-shaped payload, then exercise the actual public title,
-  -- chapter and catalogue readers against later private material. Also preserve
-  -- the real Wish Fairy response as a baseline for a rollback-only media test.
-  v_wish_title_before:=public.wnph_public_title_v1('the-wish-fairy-and-dewy-dear');
-  v_wish_chapter_before:=public.wnph_public_read_chapter_v1('the-wish-fairy-and-dewy-dear',1);
-  v_wish_library_before:=public.wnph_public_library_v1();
-  SELECT r.expression_id,a.id INTO v_existing_public_expression_id,v_existing_public_asset_id
-  FROM wnph.publication_releases r
-  JOIN wnph.expressions published_expression ON published_expression.id=r.expression_id
-  JOIN wnph.publication_source_packages sp ON sp.package_status<>'retired'
-    AND NOT EXISTS(SELECT 1 FROM wnph.publication_source_packages newer WHERE newer.supersedes_package_id=sp.id)
-  JOIN wnph.expressions asset_expression ON asset_expression.id=sp.expression_id
-    AND asset_expression.work_id=published_expression.work_id
-  JOIN wnph.publication_source_assets a ON a.source_package_id=sp.id
-    AND NOT EXISTS(SELECT 1 FROM wnph.publication_source_assets newer WHERE newer.supersedes_asset_id=a.id)
-  WHERE r.public_slug='the-wish-fairy-and-dewy-dear' AND r.release_state='released'
-    AND NOT EXISTS(SELECT 1 FROM wnph.publication_releases superseding WHERE superseding.supersedes_release_id=r.id)
-  ORDER BY r.release_sequence DESC LIMIT 1;
-  IF v_existing_public_expression_id IS NULL OR v_existing_public_asset_id IS NULL THEN
-    RAISE EXCEPTION 'acceptance: Wish Fairy current release or governed active source asset fixture is missing';
+  -- Exercise the installed Recovery Decision guard with a self-contained case.
+  -- It is intentionally not promoted: the fixture has no established Work,
+  -- source/rights/condition qualification, plan or decision basis.
+  INSERT INTO wnph.recovery_cases(id,canonical_key,work_id,initial_scope)
+  VALUES (v_synthetic_recovery_case_id,'synthetic:unqualified-recovery',v_work_id,'acceptance guard only');
+  v_expected_failure:=false;
+  BEGIN
+    INSERT INTO wnph.recovery_decisions(recovery_case_id,decision_outcome,decision_scope,decision_summary)
+    VALUES (v_synthetic_recovery_case_id,'qualify','synthetic guard test','must be rejected before DECISION_REVIEW');
+  EXCEPTION WHEN SQLSTATE 'P0001' THEN v_expected_failure:=true; END;
+  IF NOT v_expected_failure OR EXISTS (
+    SELECT 1 FROM wnph.recovery_decisions WHERE recovery_case_id=v_synthetic_recovery_case_id
+  ) THEN
+    RAISE EXCEPTION 'acceptance: Recovery Decision guard accepted an unqualified synthetic case';
   END IF;
-  INSERT INTO wnph.publication_expression_media_placements(id,expression_id,placement_key,source_asset_id,media_role,
-    sequence_ordinal,anchor_kind,anchor_data,placement_policy,accessibility,evidence)
-  VALUES (v_media_placement_id,v_existing_public_expression_id,v_media_placement_key,v_existing_public_asset_id,
-    'illustration',2147483647,'front_matter','{}'::jsonb,jsonb_build_object('release_state','unreleased'),
-    jsonb_build_object('alt_text','synthetic unreleased media placement'),jsonb_build_object('synthetic',true));
-  IF public.wnph_public_title_v1('the-wish-fairy-and-dewy-dear') IS DISTINCT FROM v_wish_title_before
-     OR public.wnph_public_read_chapter_v1('the-wish-fairy-and-dewy-dear',1) IS DISTINCT FROM v_wish_chapter_before
-     OR public.wnph_public_library_v1() IS DISTINCT FROM v_wish_library_before
-     OR position(v_media_placement_key in v_wish_title_before::text||v_wish_chapter_before::text||v_wish_library_before::text)>0
-     OR position('source_package' in v_wish_title_before::text||v_wish_chapter_before::text||v_wish_library_before::text)>0
-     OR position('source_asset' in v_wish_title_before::text||v_wish_chapter_before::text||v_wish_library_before::text)>0 THEN
-    RAISE EXCEPTION 'acceptance: Wish Fairy public readers changed or exposed private placement/source custody';
-  END IF;
+
+  -- Freeze a self-contained chapter-shaped payload with one authorized media
+  -- placement; subsequent private editorial media proposals must not alter it.
   INSERT INTO wnph.publication_releases(id,release_key,public_slug,work_id,expression_id,release_sequence,release_state,
     render_master_sha256,public_payload,payload_sha256,decision_basis)
   VALUES (v_release_one_id,'synthetic:release:v1','synthetic-public-slug',v_work_id,v_expr_id,1,'released',v_hash,
@@ -544,9 +524,13 @@ BEGIN
      OR v_public#>>'{release,release_sequence}'<>'1'
      OR v_chapter#>>'{blocks,1,text_content}'<>'APPROVED_PUBLIC_TEXT'
      OR v_chapter#>>'{chapter,chapter_title}'<>'Synthetic first chapter'
+     OR v_chapter#>>'{media_placements,0,image,asset_key}'<>'approved-public-cover'
+     OR v_library#>>'{books,0,representative_image,asset_key}'<>'approved-public-cover'
      OR position('synthetic-public-slug' in v_library::text)=0 THEN
     RAISE EXCEPTION 'acceptance: public title, chapter or library failed to read the frozen release';
   END IF;
+  v_chapter_media_before:=v_chapter->'media_placements';
+  v_library_before:=v_library;
 
   -- Later private prose, an unadmitted publication block and a private visual
   -- reference representing an unreleased media placement cannot change readers.
@@ -570,6 +554,8 @@ BEGIN
   v_library:=public.wnph_public_library_v1();
   IF v_public#>>'{bibliographic,title}'<>'Synthetic authorized title v1'
      OR v_chapter#>>'{blocks,1,text_content}'<>'APPROVED_PUBLIC_TEXT'
+     OR v_chapter->'media_placements' IS DISTINCT FROM v_chapter_media_before
+     OR v_library IS DISTINCT FROM v_library_before
      OR position('SYNTHETIC_PRIVATE_LATER_TEXT' in v_public::text||v_chapter::text||v_library::text)>0
      OR position('SYNTHETIC_NONADMITTED_TEXT' in v_public::text||v_chapter::text||v_library::text)>0
      OR position('synthetic-unreleased-placement' in v_public::text||v_chapter::text||v_library::text)>0 THEN
