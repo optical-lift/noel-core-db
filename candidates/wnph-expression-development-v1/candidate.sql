@@ -1193,7 +1193,52 @@ REVOKE ALL ON FUNCTION public.wnph_publication_expression_snapshot_v4(text)
   FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.wnph_publication_expression_snapshot_v4(text) TO service_role;
 
+-- This internal resolver is deliberately not executable by application roles.
+-- Public readers consume only one integrity-checked, exact current release.
+CREATE OR REPLACE FUNCTION wnph.resolve_public_publication_release_v1(p_public_slug text)
+RETURNS SETOF wnph.publication_releases
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path TO 'pg_catalog','wnph','public'
+AS $function$
+  WITH current_candidates AS MATERIALIZED (
+    SELECT r.*
+    FROM wnph.publication_releases r
+    WHERE r.public_slug=p_public_slug
+      AND NOT EXISTS (SELECT 1 FROM wnph.publication_releases s WHERE s.supersedes_release_id=r.id)
+  )
+  SELECT r.*
+  FROM current_candidates r
+  JOIN wnph.expressions e ON e.id=r.expression_id AND e.work_id=r.work_id
+  WHERE (SELECT count(*) FROM current_candidates)=1
+    AND r.release_state='released'
+    AND r.public_payload IS NOT NULL
+    AND r.payload_sha256 IS NOT NULL
+    AND r.payload_sha256=encode(extensions.digest(convert_to(r.public_payload::text,'UTF8'),'sha256'),'hex')
+$function$;
+REVOKE ALL ON FUNCTION wnph.resolve_public_publication_release_v1(text) FROM PUBLIC, anon, authenticated, service_role;
+
 CREATE OR REPLACE FUNCTION public.wnph_publication_release_v1(p_public_slug text)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE SECURITY DEFINER
+SET search_path TO 'pg_catalog','wnph','public'
+AS $function$
+DECLARE v_release wnph.publication_releases%ROWTYPE;
+BEGIN
+  SELECT * INTO v_release FROM wnph.resolve_public_publication_release_v1(p_public_slug);
+  IF v_release.id IS NULL THEN
+    RAISE EXCEPTION 'WNPH public release not found' USING ERRCODE='P0002';
+  END IF;
+  RETURN jsonb_build_object('contract_version','wnph_publication_release_v1',
+    'payload_sha256',v_release.payload_sha256,'payload',v_release.public_payload);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.wnph_publication_release_v1(text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.wnph_publication_release_v1(text) TO service_role;
+
+CREATE OR REPLACE FUNCTION public.wnph_public_title_v1(p_public_slug text)
 RETURNS jsonb
 LANGUAGE plpgsql
 STABLE SECURITY DEFINER
@@ -1201,32 +1246,118 @@ SET search_path TO 'pg_catalog','wnph','public'
 AS $function$
 DECLARE
   v_release wnph.publication_releases%ROWTYPE;
-  v_release_count integer;
+  v_payload jsonb;
 BEGIN
-  IF coalesce(btrim(p_public_slug),'')='' THEN
-    RAISE EXCEPTION 'WNPH public release not found' USING ERRCODE='P0002';
+  SELECT * INTO v_release FROM wnph.resolve_public_publication_release_v1(p_public_slug);
+  IF v_release.id IS NULL THEN
+    RAISE EXCEPTION 'WNPH public title not found' USING ERRCODE='P0002';
   END IF;
-  SELECT count(*) INTO v_release_count
-  FROM wnph.publication_releases r
-  WHERE r.public_slug=p_public_slug
-    AND NOT EXISTS (SELECT 1 FROM wnph.publication_releases s WHERE s.supersedes_release_id=r.id);
-  IF v_release_count<>1 THEN
-    RAISE EXCEPTION 'WNPH public release is absent or ambiguous' USING ERRCODE='P0002';
-  END IF;
-  SELECT r.* INTO STRICT v_release
-  FROM wnph.publication_releases r
-  WHERE r.public_slug=p_public_slug
-    AND NOT EXISTS (SELECT 1 FROM wnph.publication_releases s WHERE s.supersedes_release_id=r.id);
-  IF v_release.release_state<>'released' OR v_release.public_payload IS NULL
-     OR v_release.payload_sha256 IS NULL
-     OR v_release.payload_sha256<>encode(extensions.digest(convert_to(v_release.public_payload::text,'UTF8'),'sha256'),'hex') THEN
-    RAISE EXCEPTION 'WNPH public release not found' USING ERRCODE='P0002';
-  END IF;
-  RETURN jsonb_build_object('contract_version','wnph_publication_release_v1',
-    'payload_sha256',v_release.payload_sha256,'payload',v_release.public_payload);
+  v_payload:=v_release.public_payload;
+  RETURN jsonb_build_object(
+    'contract_version','wnph_public_title_v1',
+    'release',jsonb_build_object('release_key',v_release.release_key,'public_slug',v_release.public_slug,
+      'release_sequence',v_release.release_sequence,'released_at',v_release.released_at,
+      'render_master_sha256',v_release.render_master_sha256,'payload_sha256',v_release.payload_sha256),
+    'bibliographic',v_payload->'bibliographic','rights',coalesce(v_payload->'rights','[]'::jsonb),
+    'chapters',coalesce(v_payload->'chapters','[]'::jsonb),
+    'public_provenance',coalesce(v_payload->'public_provenance','{}'::jsonb));
 END;
 $function$;
-REVOKE ALL ON FUNCTION public.wnph_publication_release_v1(text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.wnph_publication_release_v1(text) TO anon, authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION public.wnph_public_read_chapter_v1(p_public_slug text,p_chapter_number integer)
+RETURNS jsonb
+LANGUAGE plpgsql
+STABLE SECURITY DEFINER
+SET search_path TO 'pg_catalog','wnph','public'
+AS $function$
+DECLARE
+  v_release wnph.publication_releases%ROWTYPE;
+  v_payload jsonb;
+  v_chapter jsonb;
+  v_chapter_key text;
+  v_chapter_path text;
+  v_blocks jsonb;
+  v_media jsonb;
+  v_chapter_count integer;
+BEGIN
+  IF p_chapter_number IS NULL OR p_chapter_number<1 THEN
+    RAISE EXCEPTION 'WNPH public chapter number invalid' USING ERRCODE='22023';
+  END IF;
+  SELECT * INTO v_release FROM wnph.resolve_public_publication_release_v1(p_public_slug);
+  IF v_release.id IS NULL THEN
+    RAISE EXCEPTION 'WNPH public chapter not found' USING ERRCODE='P0002';
+  END IF;
+  v_payload:=v_release.public_payload;
+  SELECT c.value INTO v_chapter
+  FROM jsonb_array_elements(coalesce(v_payload->'chapters','[]'::jsonb)) c(value)
+  WHERE (c.value->>'chapter_number')::integer=p_chapter_number;
+  IF v_chapter IS NULL THEN RAISE EXCEPTION 'WNPH public chapter not found' USING ERRCODE='P0002'; END IF;
+  v_chapter_key:=v_chapter->>'chapter_block_key';
+  SELECT b.value->>'render_path' INTO v_chapter_path
+  FROM jsonb_array_elements(coalesce(v_payload->'ordered_blocks','[]'::jsonb)) b(value)
+  WHERE b.value->>'block_key'=v_chapter_key;
+  IF v_chapter_path IS NULL THEN RAISE EXCEPTION 'WNPH public chapter structure unresolved' USING ERRCODE='P0001'; END IF;
+  SELECT coalesce(jsonb_agg(b.value ORDER BY b.ord),'[]'::jsonb) INTO v_blocks
+  FROM jsonb_array_elements(coalesce(v_payload->'ordered_blocks','[]'::jsonb)) WITH ORDINALITY b(value,ord)
+  WHERE b.value->>'render_path'=v_chapter_path OR b.value->>'render_path' LIKE v_chapter_path||'.%';
+  SELECT coalesce(jsonb_agg(m.value ORDER BY m.ord),'[]'::jsonb) INTO v_media
+  FROM jsonb_array_elements(coalesce(v_payload->'media_placements','[]'::jsonb)) WITH ORDINALITY m(value,ord)
+  WHERE (m.value->'anchor_data'->>'chapter_number')::integer=p_chapter_number;
+  v_chapter_count:=jsonb_array_length(coalesce(v_payload->'chapters','[]'::jsonb));
+  RETURN jsonb_build_object('contract_version','wnph_public_read_chapter_v1',
+    'release',jsonb_build_object('release_key',v_release.release_key,'public_slug',v_release.public_slug,
+      'release_sequence',v_release.release_sequence,'released_at',v_release.released_at,
+      'render_master_sha256',v_release.render_master_sha256),
+    'bibliographic',v_payload->'bibliographic','chapter',v_chapter,'chapter_count',v_chapter_count,
+    'previous_chapter',CASE WHEN p_chapter_number>1 THEN p_chapter_number-1 ELSE NULL END,
+    'next_chapter',CASE WHEN p_chapter_number<v_chapter_count THEN p_chapter_number+1 ELSE NULL END,
+    'blocks',v_blocks,'media_placements',v_media);
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.wnph_public_library_v1()
+RETURNS jsonb
+LANGUAGE sql
+STABLE SECURITY DEFINER
+SET search_path TO 'pg_catalog','wnph','public'
+AS $function$
+WITH release_slugs AS (
+  SELECT DISTINCT r.public_slug FROM wnph.publication_releases r WHERE r.public_slug IS NOT NULL
+), active_releases AS (
+  SELECT r.* FROM release_slugs s
+  CROSS JOIN LATERAL wnph.resolve_public_publication_release_v1(s.public_slug) r
+), books AS (
+  SELECT r.public_slug,r.release_sequence,r.released_at,r.render_master_sha256,r.payload_sha256,
+    r.public_payload->'bibliographic' AS bibliographic,
+    coalesce(jsonb_array_length(r.public_payload->'chapters'),0) AS chapter_count,
+    coalesce(jsonb_array_length(r.public_payload->'media_placements'),0) AS media_count,
+    coalesce(
+      (SELECT m->'image' FROM jsonb_array_elements(coalesce(r.public_payload->'media_placements','[]'::jsonb)) m
+       WHERE m->>'media_role'='interior_color_plate' ORDER BY (m->>'sequence_ordinal')::integer LIMIT 1),
+      (SELECT m->'image' FROM jsonb_array_elements(coalesce(r.public_payload->'media_placements','[]'::jsonb)) m
+       ORDER BY (m->>'sequence_ordinal')::integer LIMIT 1)
+    ) AS representative_image
+  FROM active_releases r
+), public_books AS (
+  SELECT jsonb_build_object('public_slug',public_slug,'release_sequence',release_sequence,'released_at',released_at,
+    'render_master_sha256',render_master_sha256,'payload_sha256',payload_sha256,'bibliographic',bibliographic,
+    'chapter_count',chapter_count,'media_count',media_count,'representative_image',representative_image) AS book,
+    public_slug,released_at,media_count,bibliographic FROM books
+), shelf_rows AS (
+  SELECT 'newly-recovered'::text AS shelf_key,'Newly recovered'::text AS shelf_title,10 AS shelf_order,public_slug FROM public_books
+  UNION ALL SELECT 'illustrated-books','Illustrated books',20,public_slug FROM public_books WHERE media_count>0
+  UNION ALL SELECT 'childrens-books','Children''s books',30,public_slug FROM public_books
+    WHERE lower(coalesce(bibliographic->>'work_type','')) LIKE '%child%'
+), shelves AS (
+  SELECT jsonb_agg(jsonb_build_object('shelf_key',s.shelf_key,'title',s.shelf_title,
+    'book_slugs',(SELECT jsonb_agg(sr.public_slug ORDER BY pb.released_at DESC,sr.public_slug)
+      FROM shelf_rows sr JOIN public_books pb ON pb.public_slug=sr.public_slug WHERE sr.shelf_key=s.shelf_key))
+    ORDER BY s.shelf_order) AS data
+  FROM (SELECT DISTINCT shelf_key,shelf_title,shelf_order FROM shelf_rows) s
+)
+SELECT jsonb_build_object('contract_version','wnph_public_library_v1',
+  'books',coalesce((SELECT jsonb_agg(book ORDER BY released_at DESC,public_slug) FROM public_books),'[]'::jsonb),
+  'shelves',coalesce((SELECT data FROM shelves),'[]'::jsonb))
+$function$;
 
 COMMIT;
