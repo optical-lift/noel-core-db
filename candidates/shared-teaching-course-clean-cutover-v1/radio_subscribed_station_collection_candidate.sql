@@ -105,10 +105,10 @@ BEGIN
  v_now:=clock_timestamp();
  SELECT count(*),coalesce(jsonb_agg(jsonb_build_object(
   'subscriptionId',x.subscription_id,'stationId',x.station_id,
-  'stationName',x.title,'programId',x.program_id) ORDER BY x.station_id,x.subscription_id),'[]'::jsonb)
+  'stationName',x.title,'programId',x.program_id,'programName',x.program_name) ORDER BY x.station_id,x.subscription_id),'[]'::jsonb)
  INTO v_count,v_rows
  FROM (
-  SELECT s.subscription_id,s.station_id,st.title,s.program_id
+  SELECT s.subscription_id,s.station_id,st.title,s.program_id,p.title AS program_name
   FROM titus.radio_subscriptions_v1 s
   JOIN titus.radio_stations_v1 st ON st.station_id=s.station_id AND st.ledger_id=s.ledger_id
   JOIN ledger.ledgers l ON l.id=s.ledger_id AND l.ledger_state='active' AND l.retired_at IS NULL
