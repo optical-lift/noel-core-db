@@ -204,6 +204,7 @@ signed_generated_listening_storage_probe=false
 signed_private_mp3_profile_probe=false
 signed_private_callback_executor_probe=false
 signed_private_callback_runtime_probe=false
+signed_managed_completion_probe=false
 signed_moonwell_application_probe=false
 signed_private_course_working_loop_probe=false
 signed_sk101_course_management_probe=false
@@ -565,6 +566,35 @@ if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_moonwell_applica
   "$app_python" -m pip install --require-hashes --only-binary=:all: -r "$app_runtime/moonwell-application-proof/source/requirements-private-callback.lock"
   "$app_python" -m py_compile "$app_runtime/moonwell-application-proof/"*.py "$app_runtime/moonwell-application-proof/source/"*.py
   signed_moonwell_application_probe=true
+  signed_private_callback_runtime_probe=true
+fi
+
+# Exact held outbound completion proof; only the existing protected local clone.
+if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_outbound_worker_managed_completion_signed_clone_only_v1[.]sql$ ]]; then
+  managed_dir="$repo_root/candidate/candidates/shared-transcript-outbound-worker-v1"
+  managed_native_dir="$repo_root/candidate/candidates/shared-listening-delivery-artifact-v1"
+  managed_signed_proof="$managed_dir/verify_managed_completion_signed.py"
+  if [ "$lane" != shared ] || [ -n "$candidate_fixture" ] || [ -z "$candidate_validation" ] ||
+     [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ] ||
+     [ "$(git -C "$repo_root/candidate" rev-parse HEAD)" != 1164761d4a995377c2344be516ae547f7856da81 ] ||
+     [ "$(git hash-object "$candidate_migration")" != 3d80118077933fcd5d4e3a34a13c61dcaaa3c732 ] ||
+     [ "$(git hash-object "$candidate_validation")" != 8042a323cc17588e1837f2f65eb7bd1ece0aace5 ] ||
+     [ "$(git hash-object "$managed_dir/canonical_outbound_worker_candidate.sql")" != 3d80118077933fcd5d4e3a34a13c61dcaaa3c732 ] ||
+     [ "$(git hash-object "$managed_dir/canonical_outbound_worker_postconditions.sql")" != 8042a323cc17588e1837f2f65eb7bd1ece0aace5 ] ||
+     [ "$(git hash-object "$managed_dir/verify_canonical_outbound_worker_package.py")" != 2379fb638cbd7f818a7aa114338d0bb90e3099a4 ] ||
+     [ "$(git hash-object "$managed_dir/verify_managed_completion_signed.py")" != 75b23fa3dcd94101d213a5eb15b21867ea0cdf05 ] ||
+     [ "$(git hash-object "$managed_native_dir/verify_private_callback_runtime_signed.py")" != 944c6d2bef403abf899f92ce3fa8343bb3860c11 ] ||
+     [ "$(git hash-object "$repo_root/candidates/shared-listening-delivery-artifact-v1/verify_private_callback_runtime_signed.py")" != 944c6d2bef403abf899f92ce3fa8343bb3860c11 ] ||
+     [ "$(git hash-object "$managed_native_dir/verify_private_callback_executor_signed.py")" != 2431a312b1002bc05241bafad1c81da002dfa7df ] ||
+     [ "$(git hash-object "$repo_root/candidates/shared-listening-delivery-artifact-v1/verify_private_callback_executor_signed.py")" != 2431a312b1002bc05241bafad1c81da002dfa7df ] ||
+     [ "$(git hash-object "$managed_native_dir/verify_generated_listening_storage_signed.py")" != e7d3f38887ea1419940bf371f1dbb8aea7b16455 ] ||
+     [ "$(git hash-object "$repo_root/candidates/shared-listening-delivery-artifact-v1/verify_generated_listening_storage_signed.py")" != e7d3f38887ea1419940bf371f1dbb8aea7b16455 ]; then
+    echo 'Refuse unpinned or nonlocal held managed completion proof.' >&2
+    exit 2
+  fi
+  python3 "$managed_dir/verify_canonical_outbound_worker_package.py"
+  python3 -m py_compile "$managed_signed_proof"
+  signed_managed_completion_probe=true
   signed_private_callback_runtime_probe=true
 fi
 
@@ -3493,7 +3523,12 @@ PY_CALLBACK_EXISTING_STORAGE_POLICIES
     # role using the helper's in-memory, loopback-only disposable credential.
     phase="genuine signed runtime login and native Storage proof"
     psql "$database_url" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema'" >"$artifacts_dir/private-callback-local-reload.log" 2>&1
-    if [ "$signed_moonwell_application_probe" = true ]; then
+    if [ "$signed_managed_completion_probe" = true ]; then
+      (cd "$project_dir"; python3 "$managed_signed_proof" --db-url "$database_url" \
+        --output "$artifacts_dir/signed-managed-completion-summary.txt") \
+        >"$artifacts_dir/signed-managed-completion.log" 2>&1
+      test "$(cat "$artifacts_dir/signed-managed-completion-summary.txt")" = 'PASS existing genuine disposable callback LOGIN, signed managed selected completion, exact lease/source/bytes and denied replay, unchanged original callback boundary after cleanup; clone only.'
+    elif [ "$signed_moonwell_application_probe" = true ]; then
       (cd "$project_dir"; "$app_python" "$app_runtime/moonwell-application-proof/verify_private_callback_application_signed.py" \
         --db-url "$database_url" --output "$artifacts_dir/signed-moonwell-application-summary.txt") \
         >"$artifacts_dir/signed-moonwell-application.log" 2>&1
@@ -3601,7 +3636,9 @@ if [ "$pre1_rest_proof" = true ]; then
 fi
 
 
-if [ "$signed_moonwell_application_probe" = true ]; then
+if [ "$signed_managed_completion_probe" = true ]; then
+  printf '\nSIGNED outbound managed completion: genuine existing callback LOGIN; exact source, signed producer, real local Storage, managed lease/receipt, denied replay and credential/grant cleanup. Lease is fixture-issued; no Moonwell LOGIN, actual media, hosted authority or publication. TEST ONLY.\n' >> "$artifacts_dir/summary.md"
+elif [ "$signed_moonwell_application_probe" = true ]; then
   printf '\nSIGNED Moonwell application: exact held source, real psycopg, genuine local GoTrue/Storage metadata and byte parity, canonical first-master/profile, private callbacks/replay/denial, cleanup. TEST ONLY; no production TLS, host activation or publication.\n' >> "$artifacts_dir/summary.md"
 elif [ "$signed_private_callback_runtime_probe" = true ]; then
   printf '\nSIGNED private callback runtime: genuine dedicated password-authenticated loopback LOGIN, exact SET LOCAL two-wrapper transactions, native GoTrue/Storage, direct/unrelated-role denial, transaction reset, temporary password revoked and passwordless ACL postconditions rechecked. TEST ONLY; no production login, media, host or publication.\n' >> "$artifacts_dir/summary.md"
