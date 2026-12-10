@@ -179,6 +179,7 @@ private_cumulative_planning_probe=false
 private_capacity_variant=''
 existing_person_capacity_lifecycle_probe=false
 existing_person_capacity_guard_correction_probe=false
+existing_person_capacity_guard_composed_probe=false
 native_plan_transition_variant=''
 signed_native_work_release_probe=false
 signed_personal_task_amendment_probe=false
@@ -1387,6 +1388,23 @@ if [[ "$(basename "$candidate_migration")" = "20261210214500_atlas_existing_pers
   existing_person_capacity_guard_correction_probe=true
 fi
 
+# Exact extraction-aware Person capacity lifecycle composition, clone only.
+composed_guard_migration="$capacity_dir/../.."
+if [[ "$(basename "$candidate_migration")" = "20261210220000_atlas_person_capacity_extraction_lifecycle_composed_clone_only_v1.sql" ]]; then
+  if [ "$lane" != atlas ] || [ -z "$candidate_fixture" ] || [ -n "$candidate_validation" ] ||
+     [ "$(git -C candidate rev-parse HEAD)" != fa399c5b38b4f249ba4406e6168e96134fcec9d9 ] ||
+     [ "$(git hash-object "$candidate_migration")" != 0452024669b2630ecf77bc2be8293fc7e15a2646 ] ||
+     [ "$(git hash-object "$candidate_fixture")" != 78a163e06573a85fbdaf7c4e62dfbd0dfe4ccd5d ] ||
+     [ "$(git hash-object "$guard_correction_proof")" != 823887cd2002aeca839dced7070d94a49f13e708 ] ||
+     [ "$(git hash-object "$repo_root/scripts/validate-atlas-c1-signed-http.py")" != 1b82e698705e473280f1fc55b0e762bce243effb ] ||
+     [ "$(git hash-object "$repo_root/scripts/validate-atlas-work-prerequisite-signed-http.py")" != eb3bbfb45848a7fca90cc503e153f1451d8d7471 ] ||
+     [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ]; then
+    echo 'REFUSE unpinned or privileged composed Person capacity lifecycle clone proof' >&2
+    exit 2
+  fi
+  existing_person_capacity_guard_composed_probe=true
+fi
+
 # Exact native plan transition, held scratch candidate only.
 native_plan_transition_proof="$repo_root/candidates/atlas/atlas_personal_connected_task_creation_v1/validate_signed_native_plan_transition.py"
 if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_atlas_native_plan_transition_(baseline|consolidated)_clone_only_v1[.]sql$ ]]; then
@@ -2013,6 +2031,7 @@ while [ "$startup_attempt" -le "$startup_max_attempts" ]; do
        [ -n "$private_capacity_variant" ] ||
        [ "$existing_person_capacity_lifecycle_probe" = true ] ||
        [ "$existing_person_capacity_guard_correction_probe" = true ] ||
+       [ "$existing_person_capacity_guard_composed_probe" = true ] ||
        [ -n "$native_plan_transition_variant" ] ||
        [ "$signed_native_work_release_probe" = true ] ||
        [ "$signed_personal_task_amendment_probe" = true ] ||
@@ -3436,14 +3455,17 @@ if [ -n "$private_capacity_variant" ]; then
   sha256sum "$artifacts_dir/private-person-capacity-trace.json" >"$artifacts_dir/private-person-capacity-trace.sha256"
 fi
 
-if [ "$existing_person_capacity_guard_correction_probe" = true ]; then
+if [ "$existing_person_capacity_guard_correction_probe" = true ] || [ "$existing_person_capacity_guard_composed_probe" = true ]; then
   phase="existing Person capacity lifecycle guard correction"
+  proof_args=()
+  if [ "$existing_person_capacity_guard_composed_probe" = true ]; then proof_args+=(--expect-extracted); fi
   [[ "$database_url" =~ ^postgresql://postgres:postgres@127[.]0[.]0[.]1:[0-9]+/postgres$ ]]
   psql "$database_url" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema'" \
     >"$artifacts_dir/existing-person-capacity-guard-correction-reload.log" 2>&1
   python3 "$capacity_dir/validate_existing_person_capacity_lifecycle_guard_correction.py" \
     --db-url "$database_url" --output "$artifacts_dir/existing-person-capacity-guard-correction-receipt.txt" \
     --trace-output "$artifacts_dir/existing-person-capacity-guard-correction-trace.json" \
+    "${proof_args[@]}" \
     >"$artifacts_dir/existing-person-capacity-guard-correction-local.log" 2>&1
   grep -Fxq 'PASS existing Person capacity lifecycle under genuine local session claims and authenticated SQL role; no Work mutations' \
     "$artifacts_dir/existing-person-capacity-guard-correction-receipt.txt"
