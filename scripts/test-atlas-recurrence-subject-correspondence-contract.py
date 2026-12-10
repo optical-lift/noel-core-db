@@ -102,7 +102,12 @@ for fragment in (
     "a6c87d586cd1205583ac1b430de90a0a241f1844",
     "d81fafd42e4165104f393226d24c3ed4825fe323",
     '"*_${migration_name}.sql"',
-    "merge-base --is-ancestor \"$recurrence_head\" FETCH_HEAD",
+    "verify-exact-git-provenance.py",
+    "--admitted-commit f49b576335ec8cabc2b2371f34066b080c70ad65",
+    "--validator-commit \"$validator_head\"",
+    "--pin candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/candidate.sql=a6c87d586cd1205583ac1b430de90a0a241f1844",
+    "--pin candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/reproduction.sql=f8cb04cd4b42fde27347b559aec6777ad120c5e5",
+    "--pin candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/postconditions.sql=f37480189b098a52e43533155987e34517192a29",
 ):
     assert fragment in workflow, f"dependent protected package provenance missing: {fragment}"
 schedule_branch = workflow.index("# Exact scheduled Offering acceptance package")
