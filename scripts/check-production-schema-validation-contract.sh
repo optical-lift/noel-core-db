@@ -1343,8 +1343,10 @@ for fragment in (
 # later stages whenever either pinned SQL proof fails.
 for fragment in (
     'shared_titus_scheduled_offering_delivery_subject_correspondence_clone_only_v1',
-    "'reproduction_blob':'f8cb04cd4b42fde27347b559aec6777ad120c5e5'",
-    "'postconditions_blob':'f37480189b098a52e43533155987e34517192a29'",
+    "'reproduction_blob':'541874a36566e527e909ab8e0144efd5298a413f'",
+    "'postconditions_blob':'41ed2468526c71461228a7c84ddc24e910208454'",
+    'reproduction_v2.sql=541874a36566e527e909ab8e0144efd5298a413f',
+    'postconditions_v2.sql=41ed2468526c71461228a7c84ddc24e910208454',
     "'derived_schedule_probe_blob':'3b8376caccfb55d49c0809778c128a74c3674854'",
     "'derived_validator_blob':'5c41e016672461f175d8383ef6570571f85fcbe0'",
     "'derived_runner_blob':'599454f91fd083275ecf2b5f8362965a3044cd12'",
@@ -1356,6 +1358,8 @@ for fragment in (
     'expected_composition=d81fafd42e4165104f393226d24c3ed4825fe323',
     'expected_composition=965dbecfcc3010e4e0c933b229fefbae25b2fee1',
     'recurrence-baseline-reproduction-receipt.txt',
+    'reproduction_v2.sql',
+    'postconditions_v2.sql',
     'recurrence-postconditions-receipt.txt',
     'titus-signed-recurrence-receipt.txt',
     'PASS signed recurrence concurrency, replay, calendar privacy, recurrence discovery, and unauthorized materialization denial',
