@@ -82,4 +82,3 @@ with tempfile.TemporaryDirectory(prefix="titus-schedule-assembly-source-") as tm
     if corrected.read_bytes() != corrected_expected:
         raise SystemExit("source regression: corrected assembly omitted or reordered the transaction-mode correction")
 print("PASS extracted workflow migration assembly emits real line breaks")
-
