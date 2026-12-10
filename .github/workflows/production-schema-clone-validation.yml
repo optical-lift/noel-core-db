@@ -463,10 +463,10 @@ jobs:
           if title == 'Production schema validation request: Atlas existing Person capacity lifecycle guard correction':
               expected = {'diagnostic_scope':'atlas_existing_person_capacity_lifecycle_guard_correction_clone_only_v1',
                           'release_lane':'atlas','production_target':'zirqkouammpwxlqfbsvf',
-                          'candidate_sha':'badfb760b9ae3e5fb40e49dceac1cee47724f3ff',
-                          'migration_blob':'1e44eb0d715467f92f2f33470a33f910dc364560',
+                          'candidate_sha':'2e6db9b5ea25aeacafb0e825935d4608c77d1838',
+                          'migration_blob':'d0a16d71573fed484ca2152a4542ffde2df52844',
                           'fixture_blob':'78a163e06573a85fbdaf7c4e62dfbd0dfe4ccd5d',
-                          'proof_blob':'006b3c5cf0cf7021c4df98ca68873447e809cd00'}
+                          'proof_blob':'6b055516c2f1207d329676d651b768d5aac5115c'}
               if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
                   raise SystemExit('Exact owner-held existing Person capacity guard correction clone authorization required')
               with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
