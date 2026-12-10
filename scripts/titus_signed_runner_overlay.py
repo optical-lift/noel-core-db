@@ -12,6 +12,47 @@ def replace_once(source: str, old: str, new: str, label: str) -> str:
         raise SystemExit("REFUSE unexpected "+label+" source anchor")
     return source.replace(old,new,1)
 
+PARTICIPATION_DENIED_OLD=''' const denied=async(actor,request)=>{
+  const r=await rpc(actor,endpoint,request);assert.equal(r.status,403);
+ };'''
+PARTICIPATION_DENIED_NEW=''' const denied=async(actor,request)=>{
+  const r=await rpc(actor,endpoint,request);
+  assert.equal(r.status,403,"institutional participation denial must be HTTP 403");
+  assert.equal(r.data?.code,"42501","institutional participation denial must be authorization SQLSTATE 42501");
+ };'''
+SEALED_READ_OLD=''' await denied(learner,{p_invitation_id:issued.invitationId,p_unit_id:fixture.original.unitId});'''
+SEALED_READ_NEW=''' const withdrawnRead=await rpc(learner,"shared_teaching_private_study_sealed_unit_read_self_api_v1",{
+  p_invitation_id:issued.invitationId,p_unit_id:fixture.original.unitId});
+ assert.equal(withdrawnRead.status,403,"withdrawn learner cannot retrieve issued sealed Class");
+ assert.equal(withdrawnRead.data?.code,"42501","withdrawn Class access must fail through canonical authority");'''
+ANSWER_DENIAL_OLD=''' assert.equal(hidden.status,403,"withdrawn Offering teacher cannot read the submission");'''
+ANSWER_DENIAL_NEW=''' assert.equal(hidden.status,403,"withdrawn Offering teacher cannot read the submission");
+ assert.equal(hidden.data?.code,"42501","withdrawn submission read must fail through canonical authority");'''
+RACE_ISSUE_DENIAL_OLD=''' assert([200,403].includes(issueResult.status),"competing issue must either serialize before or deny after withdrawal");'''
+RACE_ISSUE_DENIAL_NEW=''' assert([200,403].includes(issueResult.status),"competing issue must either serialize before or deny after withdrawal");
+ if(issueResult.status===403)assert.equal(issueResult.data?.code,"42501","post-withdrawal issue denial must be canonical authorization");'''
+RACE_RETRY_DENIAL_OLD=''' assert.equal(retry.status,403,"no issue replay may authorize after withdrawal");'''
+RACE_RETRY_DENIAL_NEW=''' assert.equal(retry.status,403,"no issue replay may authorize after withdrawal");
+ assert.equal(retry.data?.code,"42501","post-withdrawal issue replay must fail through canonical authority");'''
+RACE_READ_DENIAL_OLD=''' assert.equal(read.status,403,"withdrawn learner cannot read even if issue won the race");'''
+RACE_READ_DENIAL_NEW=''' assert.equal(read.status,403,"withdrawn learner cannot read even if issue won the race");
+ assert.equal(read.data?.code,"42501","withdrawn learner read must fail through canonical authority");'''
+
+def patch_participation_probe(source: str) -> str:
+    source=replace_once(source,PARTICIPATION_DENIED_OLD,PARTICIPATION_DENIED_NEW,
+                        "participation authorization denial helper")
+    source=replace_once(source,SEALED_READ_OLD,SEALED_READ_NEW,
+                        "withdrawn sealed-Class read endpoint")
+    source=replace_once(source,ANSWER_DENIAL_OLD,ANSWER_DENIAL_NEW,
+                        "withdrawn submission authorization code")
+    source=replace_once(source,RACE_ISSUE_DENIAL_OLD,RACE_ISSUE_DENIAL_NEW,
+                        "race issue denial SQLSTATE")
+    source=replace_once(source,RACE_RETRY_DENIAL_OLD,RACE_RETRY_DENIAL_NEW,
+                        "race replay denial SQLSTATE")
+    source=replace_once(source,RACE_READ_DENIAL_OLD,RACE_READ_DENIAL_NEW,
+                        "race read denial SQLSTATE")
+    return source
+
 WITNESS_OLD='''const witness=sql=>JSON.parse(execFileSync("psql",[db,"-X","-At","-v","ON_ERROR_STOP=1","-c",sql],{
  encoding:"utf8",env:{...process.env,PGOPTIONS:"-c default_transaction_read_only=on"}
 }).trim());'''

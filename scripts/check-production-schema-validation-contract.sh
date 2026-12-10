@@ -1161,6 +1161,7 @@ for fragment in (
     'cat-file',
     'previous.replace(prior_stage,current_stage,1).replace(prior_receipt,current_receipt,1)!=validator',
     'DERIVED_RUNNER="db8368b29966cc6d8251925b2522e8daa52de4a6"',
+    'DERIVED_PARTICIPATION="91809706fbe68d9b3c2ab2ac1de56077488a0ee8"',
     'shutil.copytree(source',
     'runner.write_text',
     'out.exists()',
@@ -1172,6 +1173,25 @@ for fragment in (
 for fragment in ('crossCursor.status,403','crossCursor.data?.code,"42501"','second.submissionId','first.submissionId'):
     if fragment not in runner_overlay:
         errors.append('Titus signed runner isolation overlay missing: ' + fragment)
+withdrawal_contract = Path('scripts/test-titus-institutional-withdrawal-contract.mjs').read_text()
+for fragment in (
+    '91809706fbe68d9b3c2ab2ac1de56077488a0ee8',
+    '4d057865ab2b66e796edfb39d00c48b5d073e91e',
+    'PGRST202',
+    'wrong_sqlstate',
+    'verifyInstitutionParticipationEnd',
+    'verifyCompetingIssueWithdrawal',
+    'originalB',
+    'originalC',
+):
+    if fragment not in withdrawal_contract:
+        errors.append('Titus institutional withdrawal strict regression missing: ' + fragment)
+for fragment in ('91809706fbe68d9b3c2ab2ac1de56077488a0ee8',):
+    if fragment not in harness or fragment not in workflow:
+        errors.append('Titus institutional derived participation pin missing from clone admission: ' + fragment)
+for fragment in ('4d057865ab2b66e796edfb39d00c48b5d073e91e',):
+    if fragment not in harness or fragment not in workflow:
+        errors.append('Titus scheduled derived participation pin missing from clone admission: ' + fragment)
 # Cleanup authority is allocated before any fallible matrix source checks,
 # and its always-step is constrained to the exact mktemp child of RUNNER_TEMP.
 for fragment in (
@@ -1306,6 +1326,7 @@ for fragment in (
     'derived_runner_blob',
     'signed_setup_blob',
     'signed_participation_blob',
+    'derived_participation_blob',
 ):
     if fragment not in workflow:
         errors.append('Scheduled request admission does not bind the reviewed overlay: ' + fragment)
@@ -1353,6 +1374,11 @@ python3 scripts/prepare-titus-scheduled-offering-overlay.py \
   --candidate-matrix-dir "$schedule_matrix_candidate_dir" \
   --candidate-schedule-dir "$schedule_candidate_dir" \
   --candidate-root "$schedule_test_root" --output-root "$schedule_overlay"
+node scripts/test-titus-institutional-withdrawal-contract.mjs \
+  "$matrix_candidate_dir/signed_participation_probe.mjs" \
+  "$matrix_overlay/candidates/shared-titus-institution-delivery-rights-v1/signed_participation_probe.mjs" \
+  "$schedule_matrix_candidate_dir/signed_participation_probe.mjs" \
+  "$schedule_overlay/candidates/shared-titus-institution-delivery-rights-v1/signed_participation_probe.mjs"
 node scripts/test-titus-participation-witness.mjs \
   "$matrix_candidate_dir/run_institution_scenario.mjs" \
   "$matrix_overlay/candidates/shared-titus-institution-delivery-rights-v1/run_institution_scenario.mjs" \

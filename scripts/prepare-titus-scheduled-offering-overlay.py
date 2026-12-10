@@ -3,7 +3,7 @@
 from __future__ import annotations
 import argparse,shutil
 from pathlib import Path
-from titus_signed_runner_overlay import git_blob_sha,patch_schedule_runner
+from titus_signed_runner_overlay import git_blob_sha,patch_schedule_runner,patch_participation_probe
 
 MATRIX_PINS={
  "run_institution_scenario.mjs":"c0009cff32cab4fc39b36964bc8a952a19b811ae",
@@ -20,6 +20,7 @@ SCHEDULE_PINS={
  "schedule_contract.test.mjs":"c6550155134b135581703717dde1a1f536afc4ae",
 }
 DERIVED_RUNNER="650e590489d6a5e2a7b81be654cde96b05fb486d"
+DERIVED_PARTICIPATION="4d057865ab2b66e796edfb39d00c48b5d073e91e"
 DERIVED_SETUP="a96dff6c1bb5932abbb66a89c5d6cb76be470307"
 CLASS_HELPER="795dbf7d72ac7cf9e64e047cab2bf3e4eebbb0ef"
 C1_HELPER="1b82e698705e473280f1fc55b0e762bce243effb"
@@ -57,6 +58,9 @@ def main():
  matrix_out=out/"candidates/shared-titus-institution-delivery-rights-v1"
  schedule_out=out/"candidates/shared-teaching-offering-occurrence-v1"
  shutil.copytree(matrix,matrix_out);shutil.copytree(schedule,schedule_out)
+ participation=matrix_out/"signed_participation_probe.mjs"
+ participation.write_text(patch_participation_probe(participation.read_text()))
+ if git_blob_sha(participation)!=DERIVED_PARTICIPATION: raise SystemExit("REFUSE derived scheduled participation probe hash mismatch")
  helper=Path(__file__).parent/"titus-schedule-class-outline.mjs"
  if git_blob_sha(helper)!=CLASS_HELPER: raise SystemExit("REFUSE class-outline helper hash mismatch")
  shutil.copy2(helper,out/"scripts"/helper.name)
@@ -71,5 +75,5 @@ def main():
  if git_blob_sha(setup)!=DERIVED_SETUP: raise SystemExit("REFUSE derived 12-Class setup hash mismatch")
  if git_blob_sha(matrix/"run_institution_scenario.mjs")!=MATRIX_PINS["run_institution_scenario.mjs"] or git_blob_sha(matrix/"signed_institution_setup.mjs")!=MATRIX_PINS["signed_institution_setup.mjs"]:
   raise SystemExit("REFUSE candidate source was modified")
- print("PASS scheduling source pins, signed witness overlay, exact 12-Class sealed snapshot, and immutable candidate sources")
+ print("PASS scheduling source pins, signed witness and participation overlays, exact 12-Class sealed snapshot, and immutable candidate sources")
 if __name__=="__main__": main()

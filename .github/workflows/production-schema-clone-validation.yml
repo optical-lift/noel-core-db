@@ -62,6 +62,7 @@ jobs:
                           'signed_runner_blob':'c0009cff32cab4fc39b36964bc8a952a19b811ae',
                           'signed_setup_blob':'d5d5fe944f42085a3c4d3acfd9e7f88a4d935aae',
                           'signed_participation_blob':'9f84a64023b019c85d07926b838bc730139d9333',
+                          'derived_participation_blob':'4d057865ab2b66e796edfb39d00c48b5d073e91e',
                           'derived_runner_blob':'650e590489d6a5e2a7b81be654cde96b05fb486d',
                           'derived_setup_blob':'a96dff6c1bb5932abbb66a89c5d6cb76be470307',
                           'class_outline_helper_blob':'795dbf7d72ac7cf9e64e047cab2bf3e4eebbb0ef',
@@ -807,6 +808,7 @@ jobs:
             test "$(git hash-object candidate/scripts/validate-atlas-c1-signed-http.py)" = 1b82e698705e473280f1fc55b0e762bce243effb
             python3 scripts/prepare-titus-classroom-matrix-overlay.py \
               --candidate-dir "$matrix" --candidate-root candidate --output-root "$overlay"
+            test "$(git hash-object "$overlay/candidates/shared-titus-institution-delivery-rights-v1/signed_participation_probe.mjs")" = 91809706fbe68d9b3c2ab2ac1de56077488a0ee8
             (cd "$scratch"; supabase init --force; supabase migration new shared_titus_institutional_classroom_matrix_clone_only_v1)
             mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_shared_titus_institutional_classroom_matrix_clone_only_v1.sql')
             test "${#scratch_files[@]}" = 1
@@ -885,6 +887,7 @@ jobs:
               --candidate-root candidate \
               --output-root "$overlay"
             test "$(git hash-object "$overlay/candidates/shared-titus-institution-delivery-rights-v1/run_institution_scenario.mjs")" = 650e590489d6a5e2a7b81be654cde96b05fb486d
+            test "$(git hash-object "$overlay/candidates/shared-titus-institution-delivery-rights-v1/signed_participation_probe.mjs")" = 4d057865ab2b66e796edfb39d00c48b5d073e91e
             test "$(git hash-object "$overlay/candidates/shared-titus-institution-delivery-rights-v1/signed_institution_setup.mjs")" = a96dff6c1bb5932abbb66a89c5d6cb76be470307
             test "$(git hash-object "$overlay/scripts/titus-schedule-class-outline.mjs")" = 795dbf7d72ac7cf9e64e047cab2bf3e4eebbb0ef
             test "$(git hash-object "$overlay/scripts/validate-atlas-c1-signed-http.py")" = 1b82e698705e473280f1fc55b0e762bce243effb

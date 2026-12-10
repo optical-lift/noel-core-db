@@ -674,6 +674,7 @@ if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_titus_institutio
      [ "$(git hash-object "$matrix_source/signed_rights_probe.mjs")" != 8aa046c83718bb9aea6d1bfadb9d27a5c8b4cc38 ] ||
      [ -z "$titus_institutional_classroom_matrix_root" ] ||
      [ "$(git hash-object "$titus_institutional_classroom_matrix_root/candidates/shared-titus-institution-delivery-rights-v1/run_institution_scenario.mjs")" != db8368b29966cc6d8251925b2522e8daa52de4a6 ] ||
+     [ "$(git hash-object "$titus_institutional_classroom_matrix_root/candidates/shared-titus-institution-delivery-rights-v1/signed_participation_probe.mjs")" != 91809706fbe68d9b3c2ab2ac1de56077488a0ee8 ] ||
      [ "$(git hash-object "$titus_institutional_classroom_matrix_root/candidates/shared-titus-institution-delivery-rights-v1/validate-titus-institution-signed-local.py")" != fb101b49d921251a875661de8c585ad8adf47a0b ] ||
      [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ]; then
     echo 'Refuse unpinned or privileged institutional classroom matrix proof.' >&2
@@ -708,6 +709,7 @@ if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_titus_scheduled_
      [ "$(git hash-object "$schedule_source/signed_schedule_probe.mjs")" != 0150e5bf742c85ee3a5f00e1a09ac26d8cf7b0c3 ] ||
      [ "$(git hash-object "$schedule_source/schedule_contract.test.mjs")" != c6550155134b135581703717dde1a1f536afc4ae ] ||
      [ "$(git hash-object "$runtime_root/shared-titus-institution-delivery-rights-v1/run_institution_scenario.mjs")" != 650e590489d6a5e2a7b81be654cde96b05fb486d ] ||
+     [ "$(git hash-object "$runtime_root/shared-titus-institution-delivery-rights-v1/signed_participation_probe.mjs")" != 4d057865ab2b66e796edfb39d00c48b5d073e91e ] ||
      [ "$(git hash-object "$runtime_root/shared-titus-institution-delivery-rights-v1/validate-titus-institution-signed-local.py")" != edcc59a84890c0708bc5617c6996503c6fbab0f9 ] ||
      [ "$(git hash-object "$runtime_root/shared-teaching-offering-occurrence-v1/candidate.sql")" != 6f530d5ad125d074a69eaf6b9dcd411bc586da2b ] ||
      [ "$(git hash-object "$runtime_root/shared-teaching-offering-occurrence-v1/fixture.json")" != 0b6124ee5aaba39dfce8c34e98f4af51d5b4db47 ] ||
