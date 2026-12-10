@@ -46,6 +46,7 @@ def main():
     parser.add_argument("--db-url", required=True)
     parser.add_argument("--output", required=True)
     parser.add_argument("--trace-output", required=True)
+    parser.add_argument("--expect-extracted", action="store_true")
     args = parser.parse_args()
     check(bool(re.fullmatch(r"postgres(?:ql)?://[^@]+@127[.]0[.]0[.]1:[0-9]+/postgres", args.db_url)),
           "Disposable loopback database required")
@@ -64,6 +65,16 @@ def main():
               "Current-session guard missing from " + signature)
         check(sql(f"select has_function_privilege('authenticated',to_regprocedure({lit(signature)}),'execute')::text") == "true",
               "Existing authenticated execute missing")
+    calculation_helper = "atlas.principal_capacity_day_calculation_internal_v1"
+    calculation_sig = calculation_helper + "(uuid,date)"
+    has_extracted = sql(f"select (to_regprocedure({lit(calculation_sig)}) is not null)::text") == "true"
+    if args.expect_extracted:
+        check(has_extracted, "Composed extraction helper missing")
+        check(sql(f"select (position({lit(calculation_helper)} in pg_get_functiondef(to_regprocedure({lit(READ+"(uuid,date)")})))>0)::text") == "true",
+              "Capacity day-state wrapper must delegate to the admitted extracted calculation")
+        trace_extracted = True
+    else:
+        trace_extracted = has_extracted
     helper = "atlas.require_current_auth_session_v1"
     helper_sig = helper + "(uuid)"
     check(sql(f"select (to_regprocedure({lit(helper_sig)}) is not null)::text") == "true",
@@ -266,7 +277,7 @@ def main():
         elif code != "42501":
             gaps.append(label + " returned unexpected SQLSTATE " + code)
     check(before == snapshot(), "Capacity lifecycle must not change original Work or plans")
-    Path(args.trace_output).write_text(json.dumps({"trace":trace,"gaps":gaps}, sort_keys=True)+"\n")
+    Path(args.trace_output).write_text(json.dumps({"trace":trace,"gaps":gaps,"extractedCalculation":trace_extracted}, sort_keys=True)+"\n")
     receipt = ("FAIL existing Person capacity guard gaps: " + "; ".join(gaps) if gaps else
                "PASS existing Person capacity lifecycle under genuine local session claims and authenticated SQL role; no Work mutations")
     Path(args.output).write_text(receipt+"\n")
