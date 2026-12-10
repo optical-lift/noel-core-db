@@ -44,6 +44,8 @@ with tempfile.TemporaryDirectory(prefix="titus-schedule-assembly-source-") as tm
     u1 = root / "u1"
     matrix = root / "matrix"
     schedule = root / "schedule"
+    correction = root / "scheduled_discovery_transaction_mode.sql"
+    recurrence = root / "recurrence-correction/candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/candidate.sql"
     out = root / "composed.sql"
     fixture_bytes = {}
     for i, name in enumerate(names, start=1):
@@ -52,13 +54,32 @@ with tempfile.TemporaryDirectory(prefix="titus-schedule-assembly-source-") as tm
         data = f"-- source-{i}\n".encode()
         path.write_bytes(data)
         fixture_bytes[name] = data
+    correction.write_bytes(b"-- correction\n")
+    recurrence.parent.mkdir(parents=True, exist_ok=True)
+    recurrence.write_bytes(b"-- recurrence\n")
     env = os.environ.copy()
     env.update({"u1": str(u1), "matrix": str(matrix), "schedule": str(schedule),
                 "candidate_migration": str(out),
-                "MIGRATION_VERSION": "held-titus-scheduled-offering-delivery"})
-    subprocess.run(["bash", "-c", "set -euo pipefail\n" + snippet], env=env, check=True)
+                "MIGRATION_VERSION": "held-titus-scheduled-offering-delivery",
+                "schedule_discovery_correction": str(correction),
+                "recurrence_correction": str(root / "recurrence-correction")})
+    subprocess.run(["bash", "-c", "set -euo pipefail\n" + snippet], cwd=root, env=env, check=True)
     expected = b"SET app.shared_course_clone = 'approved';\n\n" + b"\n".join(fixture_bytes[name] for name in names)
     actual = out.read_bytes()
     if actual != expected:
         raise SystemExit("source regression: extracted workflow assembly emitted unexpected migration bytes")
+
+    corrected = root / "corrected.sql"
+    corrected_env = env | {"candidate_migration": str(corrected),
+                           "MIGRATION_VERSION": "held-titus-scheduled-offering-delivery-subject-correspondence"}
+    subprocess.run(["bash", "-c", "set -euo pipefail\n" + snippet], cwd=root, env=corrected_env, check=True)
+    corrected_expected = (
+        b"SET app.shared_course_clone = 'approved';\n\n"
+        + recurrence.read_bytes() + b"\n"
+        + b"\n".join(fixture_bytes[name] for name in names)
+        + b"\n" + correction.read_bytes()
+    )
+    if corrected.read_bytes() != corrected_expected:
+        raise SystemExit("source regression: corrected assembly omitted or reordered the transaction-mode correction")
 print("PASS extracted workflow migration assembly emits real line breaks")
+
