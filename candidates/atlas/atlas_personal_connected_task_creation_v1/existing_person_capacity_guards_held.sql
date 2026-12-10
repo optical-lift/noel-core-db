@@ -323,13 +323,11 @@ begin
     'id',b.id,'title',b.title,'blockKind',b.block_kind,'startsAt',b.starts_at,'endsAt',b.ends_at,
     'blocksCapacity',b.blocks_capacity,'context',nullif(b.metadata->>'userContext',''),
     'sourceKey',b.source_id,'sourceEvidenceId',case
-      when b.metadata->>'sourceEvidenceId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-       and exists(
-         select 1 from atlas.evidence_records e
-         where e.id=(b.metadata->>'sourceEvidenceId')::uuid
-           and e.scope_kind='person' and e.scope_id=v_person_id
-       )
-      then (b.metadata->>'sourceEvidenceId')::uuid
+      when b.metadata->>'sourceEvidenceId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then (
+        select e.id from atlas.evidence_records e
+        where e.id=(b.metadata->>'sourceEvidenceId')::uuid
+          and e.scope_kind='person' and e.scope_id=v_person_id
+      )
       else null
     end,
     'createdAt',b.created_at,'updatedAt',b.updated_at
