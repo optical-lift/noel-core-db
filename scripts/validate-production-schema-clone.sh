@@ -1389,7 +1389,6 @@ if [[ "$(basename "$candidate_migration")" = "20261210214500_atlas_existing_pers
 fi
 
 # Exact extraction-aware Person capacity lifecycle composition, clone only.
-composed_guard_migration="$capacity_dir/../.."
 if [[ "$(basename "$candidate_migration")" = "20261210220000_atlas_person_capacity_extraction_lifecycle_composed_clone_only_v1.sql" ]]; then
   if [ "$lane" != atlas ] || [ -z "$candidate_fixture" ] || [ -n "$candidate_validation" ] ||
      [ "$(git -C candidate rev-parse HEAD)" != fa399c5b38b4f249ba4406e6168e96134fcec9d9 ] ||
