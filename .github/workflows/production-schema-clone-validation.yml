@@ -408,6 +408,58 @@ jobs:
               raise SystemExit(0)
 
           # Exact held cumulative Person evidence; independent fresh clone, no release.
+          # Exact private Person capacity extraction parity, each mode requires its own fresh clone.
+          if title == 'Production schema validation request: Atlas private Person capacity parity baseline':
+              expected = {'diagnostic_scope':'atlas_private_person_capacity_parity_baseline_clone_only_v1',
+                          'release_lane':'atlas','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'113a33b054cea82dc6cc96a34f093472aa4fe17b',
+                          'fixture_blob':'78a163e06573a85fbdaf7c4e62dfbd0dfe4ccd5d',
+                          'baseline_blob':'5bc0f80426baba3dcc2d33d0e346d8f4efcc8884',
+                          'extracted_blob':'095f3849ad2f4134bc94279942e9440d533cc75a',
+                          'proof_blob':'5fe379f7404a99170e6c1d068c63c0a9440acbfe',
+                          'foundation_blob':'2554236737e7dba3c6b6167745ce89c338cdcaec',
+                          'evidence_blob':'619bd89edf7a3535b68f32f9fea33c05519910c1',
+                          'cumulative_proof_blob':'64b5329e4c546d1a79c84401018139b080f539c0',
+                          'plan_proof_blob':'b20dbb75ab4453fd1f5d374c07d66bdbba880956'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held Person private capacity baseline clone authorization required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-private-person-capacity-baseline\nrelease_lane=atlas\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
+          if title == 'Production schema validation request: Atlas private Person capacity parity extracted':
+              expected = {'diagnostic_scope':'atlas_private_person_capacity_parity_extracted_clone_only_v1',
+                          'release_lane':'atlas','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'113a33b054cea82dc6cc96a34f093472aa4fe17b',
+                          'fixture_blob':'78a163e06573a85fbdaf7c4e62dfbd0dfe4ccd5d',
+                          'baseline_blob':'5bc0f80426baba3dcc2d33d0e346d8f4efcc8884',
+                          'extracted_blob':'095f3849ad2f4134bc94279942e9440d533cc75a',
+                          'proof_blob':'5fe379f7404a99170e6c1d068c63c0a9440acbfe',
+                          'foundation_blob':'2554236737e7dba3c6b6167745ce89c338cdcaec',
+                          'evidence_blob':'619bd89edf7a3535b68f32f9fea33c05519910c1',
+                          'cumulative_proof_blob':'64b5329e4c546d1a79c84401018139b080f539c0',
+                          'plan_proof_blob':'b20dbb75ab4453fd1f5d374c07d66bdbba880956'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held Person private capacity extracted clone authorization required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-private-person-capacity-extracted\nrelease_lane=atlas\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
+          if title == 'Production schema validation request: Atlas existing Person capacity lifecycle':
+              expected = {'diagnostic_scope':'atlas_existing_person_capacity_lifecycle_clone_only_v1',
+                          'release_lane':'atlas','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'1a85315598f7da9852f74a059b130811266f3e35',
+                          'fixture_blob':'78a163e06573a85fbdaf7c4e62dfbd0dfe4ccd5d',
+                          'proof_blob':'14d27bce0c7f850a03640252e0382a4e6066e822'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held existing Person capacity lifecycle clone authorization required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-existing-person-capacity-lifecycle\nrelease_lane=atlas\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
           if title == 'Production schema validation request: Atlas held cumulative Person planning evidence':
               expected = {'diagnostic_scope':'atlas_personal_cumulative_planning_evidence_clone_only_v1',
                           'release_lane':'atlas','production_target':'zirqkouammpwxlqfbsvf',
@@ -1875,6 +1927,98 @@ jobs:
             {
               echo "path=$candidate_migration"
               echo "actual_version=$version"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Private Person capacity parity. Both requests share exact sources and
+          # fixture but use separate owner-authorized, fresh disposable clones.
+          if [[ "$RELEASE_LANE" == "atlas" && ( "$MIGRATION_VERSION" == "held-private-person-capacity-baseline" || "$MIGRATION_VERSION" == "held-private-person-capacity-extracted" ) ]]; then
+            test "$(git -C candidate rev-parse HEAD)" = 113a33b054cea82dc6cc96a34f093472aa4fe17b
+            native_dir="candidate/candidates/atlas/atlas_personal_connected_task_creation_v1"
+            foundation="$native_dir/native_plan_transition_consolidation_held.sql"
+            evidence="$native_dir/personal_cumulative_planning_evidence_held.sql"
+            baseline="$native_dir/private_capacity_calculation_baseline_held.sql"
+            extracted="$native_dir/private_capacity_calculation_extracted_held.sql"
+            proof="$native_dir/validate_private_capacity_calculation_parity.py"
+            cumulative_proof="$native_dir/validate_private_cumulative_planning_evidence.py"
+            plan_proof="$native_dir/validate_signed_native_plan_transition.py"
+            fixture="validation/fixtures/20261030194205_atlas_native_work_edit_date_unified_release_20261030.sql"
+            test "$(git hash-object "$foundation")" = 2554236737e7dba3c6b6167745ce89c338cdcaec
+            test "$(git hash-object "$evidence")" = 619bd89edf7a3535b68f32f9fea33c05519910c1
+            test "$(git hash-object "$baseline")" = 5bc0f80426baba3dcc2d33d0e346d8f4efcc8884
+            test "$(git hash-object "$extracted")" = 095f3849ad2f4134bc94279942e9440d533cc75a
+            test "$(git hash-object "$proof")" = 5fe379f7404a99170e6c1d068c63c0a9440acbfe
+            test "$(git hash-object "$cumulative_proof")" = 64b5329e4c546d1a79c84401018139b080f539c0
+            test "$(git hash-object "$plan_proof")" = b20dbb75ab4453fd1f5d374c07d66bdbba880956
+            test "$(git hash-object "$fixture")" = 78a163e06573a85fbdaf7c4e62dfbd0dfe4ccd5d
+            test "$(git hash-object scripts/validate-atlas-c1-signed-http.py)" = 1b82e698705e473280f1fc55b0e762bce243effb
+            test "$(git hash-object scripts/validate-atlas-work-prerequisite-signed-http.py)" = eb3bbfb45848a7fca90cc503e153f1451d8d7471
+            if [[ "$MIGRATION_VERSION" == "held-private-person-capacity-baseline" ]]; then
+              capacity_sql="$baseline"
+              variant=baseline
+              scratch_name=atlas_private_person_capacity_baseline_clone_only_v1
+            else
+              capacity_sql="$extracted"
+              variant=extracted
+              scratch_name=atlas_private_person_capacity_extracted_clone_only_v1
+            fi
+            scratch="$(mktemp -d "$RUNNER_TEMP/private-person-capacity.XXXXXX")"
+            (cd "$scratch"; supabase init --force; supabase migration new "$scratch_name")
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name "*_$scratch_name.sql")
+            test "${#scratch_files[@]}" -eq 1
+            candidate_migration="${scratch_files[0]}"
+            version="$(basename "$candidate_migration" | cut -d_ -f1)"
+            [[ "$version" =~ ^[0-9]{14}$ ]]
+            cat "$foundation" "$evidence" "$capacity_sql" > "$candidate_migration"
+            bash scripts/check-migration-release-lane.sh "$version" atlas "$candidate_migration"
+            held_dir="candidates/atlas/atlas_personal_connected_task_creation_v1"
+            mkdir -p "$held_dir"
+            cp "$foundation" "$evidence" "$baseline" "$extracted" "$proof" "$cumulative_proof" "$plan_proof" "$held_dir/"
+            cmp "$foundation" "$held_dir/native_plan_transition_consolidation_held.sql"
+            cmp "$evidence" "$held_dir/personal_cumulative_planning_evidence_held.sql"
+            cmp "$capacity_sql" "$held_dir/private_capacity_calculation_${variant}_held.sql"
+            cmp "$proof" "$held_dir/validate_private_capacity_calculation_parity.py"
+            cmp "$fixture" validation/fixtures/20261030194205_atlas_native_work_edit_date_unified_release_20261030.sql
+            python3 -m py_compile "$held_dir/validate_private_capacity_calculation_parity.py"
+            sha256sum "$foundation" "$evidence" "$capacity_sql" "$candidate_migration" "$fixture" "$proof"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$version"
+              echo "fixture_path=$fixture"
+              echo "validation_path="
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$RELEASE_LANE" == "atlas" && "$MIGRATION_VERSION" == "held-existing-person-capacity-lifecycle" ]]; then
+            test "$(git -C candidate rev-parse HEAD)" = 1a85315598f7da9852f74a059b130811266f3e35
+            proof="candidate/candidates/atlas/atlas_personal_connected_task_creation_v1/validate_existing_person_capacity_lifecycle.py"
+            fixture="validation/fixtures/20261030194205_atlas_native_work_edit_date_unified_release_20261030.sql"
+            test "$(git hash-object "$proof")" = 14d27bce0c7f850a03640252e0382a4e6066e822
+            test "$(git hash-object "$fixture")" = 78a163e06573a85fbdaf7c4e62dfbd0dfe4ccd5d
+            test "$(git hash-object scripts/validate-atlas-c1-signed-http.py)" = 1b82e698705e473280f1fc55b0e762bce243effb
+            test "$(git hash-object scripts/validate-atlas-work-prerequisite-signed-http.py)" = eb3bbfb45848a7fca90cc503e153f1451d8d7471
+            scratch="$(mktemp -d "$RUNNER_TEMP/existing-person-capacity-lifecycle.XXXXXX")"
+            (cd "$scratch"; supabase init --force; supabase migration new atlas_existing_person_capacity_lifecycle_clone_only_v1)
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_atlas_existing_person_capacity_lifecycle_clone_only_v1.sql')
+            test "${#scratch_files[@]}" -eq 1
+            candidate_migration="${scratch_files[0]}"
+            version="$(basename "$candidate_migration" | cut -d_ -f1)"
+            [[ "$version" =~ ^[0-9]{14}$ ]]
+            printf '%s\n' '-- HELD clone-only lifecycle witness; no schema mutation.' 'SELECT 1;' > "$candidate_migration"
+            bash scripts/check-migration-release-lane.sh "$version" atlas "$candidate_migration"
+            held_dir="candidates/atlas/atlas_personal_connected_task_creation_v1"
+            mkdir -p "$held_dir"
+            cp "$proof" "$held_dir/validate_existing_person_capacity_lifecycle.py"
+            cmp "$proof" "$held_dir/validate_existing_person_capacity_lifecycle.py"
+            python3 -m py_compile "$held_dir/validate_existing_person_capacity_lifecycle.py"
+            sha256sum "$candidate_migration" "$fixture" "$proof"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$version"
+              echo "fixture_path=$fixture"
+              echo "validation_path="
             } >> "$GITHUB_OUTPUT"
             exit 0
           fi

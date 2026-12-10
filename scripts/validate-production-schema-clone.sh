@@ -176,6 +176,8 @@ signed_native_work_journal_probe=false
 signed_native_original_work_comments_probe=false
 signed_care_single_done_probe=false
 private_cumulative_planning_probe=false
+private_capacity_variant=''
+existing_person_capacity_lifecycle_probe=false
 native_plan_transition_variant=''
 signed_native_work_release_probe=false
 signed_personal_task_amendment_probe=false
@@ -1249,6 +1251,60 @@ if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_atlas_personal_cumulati
   private_cumulative_planning_probe=true
 fi
 
+# Exact independent private Person capacity calculation variants.
+# Each capacity mode is a separate fresh clone. Compare complete normalized traces externally.
+private_capacity_proof="$repo_root/candidates/atlas/atlas_personal_connected_task_creation_v1/validate_private_capacity_calculation_parity.py"
+capacity_dir="$repo_root/candidates/atlas/atlas_personal_connected_task_creation_v1"
+if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_atlas_private_person_capacity_(baseline|extracted)_clone_only_v1[.]sql$ ]]; then
+  private_capacity_variant="${BASH_REMATCH[1]}"
+  if [ "$private_capacity_variant" = baseline ]; then
+    expected_capacity_sql=5bc0f80426baba3dcc2d33d0e346d8f4efcc8884
+  else
+    expected_capacity_sql=095f3849ad2f4134bc94279942e9440d533cc75a
+  fi
+  if [ "$lane" != atlas ] || [ -z "$candidate_fixture" ] || [ -n "$candidate_validation" ] ||
+     [ ! -s "$private_capacity_proof" ] ||
+     [ "$(git hash-object "$capacity_dir/native_plan_transition_consolidation_held.sql")" != 2554236737e7dba3c6b6167745ce89c338cdcaec ] ||
+     [ "$(git hash-object "$capacity_dir/personal_cumulative_planning_evidence_held.sql")" != 619bd89edf7a3535b68f32f9fea33c05519910c1 ] ||
+     [ "$(git hash-object "$capacity_dir/validate_private_cumulative_planning_evidence.py")" != 64b5329e4c546d1a79c84401018139b080f539c0 ] ||
+     [ "$(git hash-object "$capacity_dir/validate_signed_native_plan_transition.py")" != b20dbb75ab4453fd1f5d374c07d66bdbba880956 ] ||
+     [ "$(git hash-object "$capacity_dir/private_capacity_calculation_baseline_held.sql")" != 5bc0f80426baba3dcc2d33d0e346d8f4efcc8884 ] ||
+     [ "$(git hash-object "$capacity_dir/private_capacity_calculation_extracted_held.sql")" != 095f3849ad2f4134bc94279942e9440d533cc75a ] ||
+     [ "$(git hash-object "$private_capacity_proof")" != 5fe379f7404a99170e6c1d068c63c0a9440acbfe ] ||
+     [ "$(git hash-object "$candidate_fixture")" != 78a163e06573a85fbdaf7c4e62dfbd0dfe4ccd5d ] ||
+     [ "$(git hash-object "$repo_root/scripts/validate-atlas-c1-signed-http.py")" != 1b82e698705e473280f1fc55b0e762bce243effb ] ||
+     [ "$(git hash-object "$repo_root/scripts/validate-atlas-work-prerequisite-signed-http.py")" != eb3bbfb45848a7fca90cc503e153f1451d8d7471 ] ||
+     [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ]; then
+    echo 'REFUSE unpinned or privileged private Person capacity clone proof' >&2
+    exit 2
+  fi
+  if [ "$private_capacity_variant" = baseline ]; then
+    cmp -s "$candidate_migration" <(cat "$capacity_dir/native_plan_transition_consolidation_held.sql" "$capacity_dir/personal_cumulative_planning_evidence_held.sql" "$capacity_dir/private_capacity_calculation_baseline_held.sql") || {
+      echo 'REFUSE modified baseline private Person capacity migration bytes' >&2; exit 2;
+    }
+  else
+    cmp -s "$candidate_migration" <(cat "$capacity_dir/native_plan_transition_consolidation_held.sql" "$capacity_dir/personal_cumulative_planning_evidence_held.sql" "$capacity_dir/private_capacity_calculation_extracted_held.sql") || {
+      echo 'REFUSE modified extracted private Person capacity migration bytes' >&2; exit 2;
+    }
+  fi
+fi
+
+if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_atlas_existing_person_capacity_lifecycle_clone_only_v1[.]sql$ ]]; then
+  lifecycle_proof="$capacity_dir/validate_existing_person_capacity_lifecycle.py"
+  expected_migration="$(printf '%s\n' '-- HELD clone-only lifecycle witness; no schema mutation.' 'SELECT 1;')"
+  if [ "$lane" != atlas ] || [ -z "$candidate_fixture" ] || [ -n "$candidate_validation" ] ||
+     [ ! -s "$lifecycle_proof" ] ||
+     [ "$(git hash-object "$lifecycle_proof")" != 14d27bce0c7f850a03640252e0382a4e6066e822 ] ||
+     [ "$(git hash-object "$candidate_fixture")" != 78a163e06573a85fbdaf7c4e62dfbd0dfe4ccd5d ] ||
+     [ "$(cat "$candidate_migration")" != "$expected_migration" ] ||
+     [ "$(git hash-object "$repo_root/scripts/validate-atlas-work-prerequisite-signed-http.py")" != eb3bbfb45848a7fca90cc503e153f1451d8d7471 ] ||
+     [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ]; then
+    echo 'REFUSE unpinned or privileged existing Person capacity lifecycle clone proof' >&2
+    exit 2
+  fi
+  existing_person_capacity_lifecycle_probe=true
+fi
+
 # Exact native plan transition, held scratch candidate only.
 native_plan_transition_proof="$repo_root/candidates/atlas/atlas_personal_connected_task_creation_v1/validate_signed_native_plan_transition.py"
 if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_atlas_native_plan_transition_(baseline|consolidated)_clone_only_v1[.]sql$ ]]; then
@@ -1872,6 +1928,8 @@ while [ "$startup_attempt" -le "$startup_max_attempts" ]; do
        [ "$signed_native_original_work_comments_probe" = true ] ||
        [ "$signed_care_single_done_probe" = true ] ||
        [ "$private_cumulative_planning_probe" = true ] ||
+       [ -n "$private_capacity_variant" ] ||
+       [ "$existing_person_capacity_lifecycle_probe" = true ] ||
        [ -n "$native_plan_transition_variant" ] ||
        [ "$signed_native_work_release_probe" = true ] ||
        [ "$signed_personal_task_amendment_probe" = true ] ||
@@ -3278,6 +3336,37 @@ if [ "$private_cumulative_planning_probe" = true ]; then
     --output "$artifacts_dir/private-cumulative-planning-receipt.txt" \
     >"$artifacts_dir/private-cumulative-planning-local.log" 2>&1
   test "$(cat "$artifacts_dir/private-cumulative-planning-receipt.txt")" = 'PASS private cumulative nominal evidence: two institutions, Household, exact exclusion, unknown duration, overlapping capacity math, no fit or placement authority, revoked session denial. Second-institution and Household plan rows are clone fixture evidence, not signed plan authoring or universal fit proof.'
+fi
+
+if [ -n "$private_capacity_variant" ]; then
+  phase="private Person capacity calculation $private_capacity_variant parity"
+  [[ "$database_url" =~ ^postgresql://postgres:postgres@127[.]0[.]0[.]1:[0-9]+/postgres$ ]]
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema'" \
+    >"$artifacts_dir/private-person-capacity-reload.log" 2>&1
+  python3 "$private_capacity_proof" --variant "$private_capacity_variant" \
+    --db-url "$database_url" --output "$artifacts_dir/private-person-capacity-receipt.txt" \
+    --trace-output "$artifacts_dir/private-person-capacity-trace.json" \
+    >"$artifacts_dir/private-person-capacity-local.log" 2>&1
+  test "$(cat "$artifacts_dir/private-person-capacity-receipt.txt")" = 'PASS private cumulative nominal evidence: two institutions, Household, exact exclusion, unknown duration, overlapping capacity math, no fit or placement authority, revoked session denial. Second-institution and Household plan rows are clone fixture evidence, not signed plan authoring or universal fit proof.'
+  test -s "$artifacts_dir/private-person-capacity-trace.json"
+  python3 -m json.tool "$artifacts_dir/private-person-capacity-trace.json" >/dev/null
+  sha256sum "$artifacts_dir/private-person-capacity-trace.json" >"$artifacts_dir/private-person-capacity-trace.sha256"
+fi
+
+if [ "$existing_person_capacity_lifecycle_probe" = true ]; then
+  # No signed public read API acceptance; this is a local SQL-role lifecycle witness.
+  phase="existing Person capacity lifecycle and guard diagnostics"
+  [[ "$database_url" =~ ^postgresql://postgres:postgres@127[.]0[.]0[.]1:[0-9]+/postgres$ ]]
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema'" \
+    >"$artifacts_dir/existing-person-capacity-reload.log" 2>&1
+  python3 "$capacity_dir/validate_existing_person_capacity_lifecycle.py" \
+    --db-url "$database_url" --output "$artifacts_dir/existing-person-capacity-receipt.txt" \
+    --trace-output "$artifacts_dir/existing-person-capacity-trace.json" \
+    >"$artifacts_dir/existing-person-capacity-local.log" 2>&1
+  grep -Fxq 'PASS existing Person capacity lifecycle under genuine local session claims and authenticated SQL role; no Work mutations' "$artifacts_dir/existing-person-capacity-receipt.txt"
+  test -s "$artifacts_dir/existing-person-capacity-trace.json"
+  python3 -m json.tool "$artifacts_dir/existing-person-capacity-trace.json" >/dev/null
+  sha256sum "$artifacts_dir/existing-person-capacity-trace.json" >"$artifacts_dir/existing-person-capacity-trace.sha256"
 fi
 
 if [ -n "$native_plan_transition_variant" ]; then
