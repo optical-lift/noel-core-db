@@ -749,7 +749,7 @@ if [[ "$candidate_migration_name" =~ ^[0-9]{14}_shared_titus_scheduled_offering_
       --admitted-repo "$repo_root" \
       --admitted-commit f49b576335ec8cabc2b2371f34066b080c70ad65 \
       --validator-commit "$VALIDATOR_HEAD" \
-      --pin candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/candidate.sql=a6c87d586cd1205583ac1b430de90a0a241f1844 \
+      --source-pin candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/candidate.sql=a6c87d586cd1205583ac1b430de90a0a241f1844 \
       --pin candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/reproduction.sql=f8cb04cd4b42fde27347b559aec6777ad120c5e5 \
       --pin candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/postconditions.sql=f37480189b098a52e43533155987e34517192a29
   elif [ "$universal_recurrence_proof" = true ]; then
