@@ -24,10 +24,11 @@ begin
     'Fictional recurrence fixture','active');
   insert into ledger.recurrence_series(
     id,ledger_id,stable_key,title,occurrence_type,frequency,interval_count,timezone_name,
-    effective_start_date,weekdays,month_ordinals,all_day,series_state
+    effective_start_date,weekdays,month_ordinals,all_day,local_start_time,local_end_time,series_state
   ) values(
     series_id,ledger_id,'validation-recurrence-series-'||v_case,'Fictional recurrence fixture',
-    'teaching_session','daily',1,'UTC',date '2027-01-11','{}'::smallint[],'{}'::smallint[],true,'active'
+    'teaching_session','daily',1,'UTC',date '2027-01-11','{}'::smallint[],'{}'::smallint[],false,
+    time '19:00',time '20:30','active'
   );
   insert into ledger.recurrence_instances(
     id,recurrence_series_id,source_local_date,local_date,expected_start_at,expected_end_at,schedule_state
@@ -39,17 +40,38 @@ begin
 end
 $$;
 
-create function pg_temp.recurrence_local_entity_v1(p_id uuid,p_label text)
+create function pg_temp.recurrence_local_entity_v1(p_id uuid,p_label text,p_context_id uuid)
 returns void
 language sql
 as $$
   insert into local_intel.entities(
-    id,stable_key,entity_type,name,status,verification_state,metadata
+    id,stable_key,entity_type,name,status,verification_state,metadata,local_context_id
   ) values(
     p_id,'validation-recurrence-local-'||p_label,'organization',
     'Fictional Local Intel correspondence fixture','active','source_verified',
-    '{"validationFixture":true}'::jsonb
+    '{"validationFixture":true}'::jsonb,p_context_id
   )
+$$;
+
+create function pg_temp.recurrence_local_context_v1()
+returns uuid
+language plpgsql
+as $$
+declare
+  v_suffix text:=replace(gen_random_uuid()::text,'-','');
+  v_organization uuid;
+  v_context uuid;
+begin
+  insert into atlas.organizations(stable_key,name,metadata)
+  values('validation-recurrence-org-'||v_suffix,'Fictional recurrence validation organization',
+    '{"validationFixture":true}'::jsonb)
+  returning id into v_organization;
+  insert into local_intel.local_contexts(stable_key,organization_id,name,metadata)
+  values('validation-recurrence-context-'||v_suffix,v_organization,
+    'Fictional recurrence validation context','{"validationFixture":true}'::jsonb)
+  returning id into v_context;
+  return v_context;
+end
 $$;
 
 create function pg_temp.recurrence_expect_denial_v1(p_instance uuid,p_subject uuid,p_series uuid,p_state text)
@@ -99,7 +121,12 @@ declare
   v_after local_intel.occurrences%rowtype;
   v_local_id uuid;
   v_other_subject uuid;
+  v_local_context_id uuid;
 begin
+  -- All Local Intel fixture entities live in one isolated fictional context.
+  -- The no-correspondence canonical institutional Subject below is never
+  -- associated with this context or represented by a Local Intel entity.
+  v_local_context_id:=pg_temp.recurrence_local_context_v1();
   -- No Local Intel identity is a valid canonical schedule subject.
   select * into v_no_map from pg_temp.recurrence_fixture_v1('no-local-intel');
   v_result:=ledger.materialize_recurrence_instance_service_v1(v_no_map.instance_id);
@@ -113,7 +140,7 @@ begin
 
   -- Same-ID UUIDs require an explicit binding and retain that exact association.
   select * into v_same from pg_temp.recurrence_fixture_v1('same-id-map');
-  perform pg_temp.recurrence_local_entity_v1(v_same.subject_id,'same-id');
+  perform pg_temp.recurrence_local_entity_v1(v_same.subject_id,'same-id',v_local_context_id);
   insert into compatibility.legacy_bindings(
     legacy_schema,legacy_table,legacy_key,disposition,new_schema,new_table,new_id,basis
   ) values('local_intel','entities',v_same.subject_id::text,'maps_to','reality','entities',
@@ -127,7 +154,7 @@ begin
   -- A different historical UUID is accepted only through its exact registry row.
   select * into v_different from pg_temp.recurrence_fixture_v1('different-id-map');
   v_local_id:=gen_random_uuid();
-  perform pg_temp.recurrence_local_entity_v1(v_local_id,'different-id');
+  perform pg_temp.recurrence_local_entity_v1(v_local_id,'different-id',v_local_context_id);
   insert into compatibility.legacy_bindings(
     legacy_schema,legacy_table,legacy_key,disposition,new_schema,new_table,new_id,basis
   ) values('local_intel','entities',v_local_id::text,'maps_to','reality','entities',
@@ -140,7 +167,7 @@ begin
 
   -- Equal UUIDs with no compatibility row are not an identity assertion.
   select * into v_equal_unmapped from pg_temp.recurrence_fixture_v1('equal-id-unmapped');
-  perform pg_temp.recurrence_local_entity_v1(v_equal_unmapped.subject_id,'equal-unmapped');
+  perform pg_temp.recurrence_local_entity_v1(v_equal_unmapped.subject_id,'equal-unmapped',v_local_context_id);
   v_result:=ledger.materialize_recurrence_instance_service_v1(v_equal_unmapped.instance_id);
   v_occurrence_id:=(v_result->>'occurrenceId')::uuid;
   if not exists(select 1 from local_intel.occurrences o where o.id=v_occurrence_id and o.entity_id is null) then
@@ -151,13 +178,21 @@ begin
   select * into v_ambiguous from pg_temp.recurrence_fixture_v1('ambiguous-map');
   v_local_id:=gen_random_uuid();
   v_other_subject:=gen_random_uuid();
-  perform pg_temp.recurrence_local_entity_v1(v_local_id,'ambiguous-a');
-  perform pg_temp.recurrence_local_entity_v1(gen_random_uuid(),'ambiguous-b');
+  perform pg_temp.recurrence_local_entity_v1(v_local_id,'ambiguous-a',v_local_context_id);
+  perform pg_temp.recurrence_local_entity_v1(gen_random_uuid(),'ambiguous-b',v_local_context_id);
   insert into compatibility.legacy_bindings(
     legacy_schema,legacy_table,legacy_key,disposition,new_schema,new_table,new_id,basis
   ) values
     ('local_intel','entities',v_local_id::text,'maps_to','reality','entities',v_ambiguous.subject_id,'{"validationFixture":true}'::jsonb),
     ('local_intel','entities',(select e.id::text from local_intel.entities e where e.stable_key='validation-recurrence-local-ambiguous-b'),'maps_to','reality','entities',v_ambiguous.subject_id,'{"validationFixture":true}'::jsonb);
+  perform pg_temp.recurrence_expect_denial_v1(v_ambiguous.instance_id,v_ambiguous.subject_id,v_ambiguous.series_id,'23514');
+
+  -- A matching-target row with a malformed Local Intel UUID is denied.
+  select * into v_ambiguous from pg_temp.recurrence_fixture_v1('malformed-map');
+  insert into compatibility.legacy_bindings(
+    legacy_schema,legacy_table,legacy_key,disposition,new_schema,new_table,new_id,basis
+  ) values('local_intel','entities','not-a-uuid','maps_to','reality','entities',
+    v_ambiguous.subject_id,'{"validationFixture":true}'::jsonb);
   perform pg_temp.recurrence_expect_denial_v1(v_ambiguous.instance_id,v_ambiguous.subject_id,v_ambiguous.series_id,'23514');
 
   -- A canonical-target mapping whose legacy row is absent is dangling.
@@ -175,7 +210,7 @@ begin
   insert into reality.entities(id,stable_key,entity_kind,display_name,identity_state,metadata)
   values(v_other_subject,'validation-recurrence-other-'||v_other_subject,'organization',
     'Fictional competing Subject','canonical','{"validationFixture":true}'::jsonb);
-  perform pg_temp.recurrence_local_entity_v1(v_local_id,'contradictory');
+  perform pg_temp.recurrence_local_entity_v1(v_local_id,'contradictory',v_local_context_id);
   insert into compatibility.legacy_bindings(
     legacy_schema,legacy_table,legacy_key,disposition,new_schema,new_table,new_id,basis
   ) values
@@ -194,7 +229,7 @@ begin
   v_occurrence_id:=(v_result->>'occurrenceId')::uuid;
   select * into v_before from local_intel.occurrences where id=v_occurrence_id;
   v_local_id:=gen_random_uuid();
-  perform pg_temp.recurrence_local_entity_v1(v_local_id,'replay-history');
+  perform pg_temp.recurrence_local_entity_v1(v_local_id,'replay-history',v_local_context_id);
   insert into compatibility.legacy_bindings(
     legacy_schema,legacy_table,legacy_key,disposition,new_schema,new_table,new_id,basis
   ) values('local_intel','entities',v_local_id::text,'maps_to','reality','entities',
@@ -234,7 +269,7 @@ begin
     raise exception 'Existing internal/signed recurrence function privilege posture changed.';
   end if;
 
-  raise notice 'PASS optional Subject correspondence, denial atomicity, replay/history, canonical bindings, and private public-calendar projection';
+  raise notice 'PASS optional Subject correspondence, malformed mapping denial, denial atomicity, replay/history, canonical bindings, and private public-calendar projection';
 end
 $$;
 
