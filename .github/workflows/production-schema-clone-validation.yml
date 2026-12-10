@@ -2075,6 +2075,28 @@ jobs:
             exit 0
           fi
 
+          # Exact corrected existing Person capacity lifecycle package. Resolve the
+          # admitted migration and its exact fictional fixture from the immutable checkout.
+          if [[ "$RELEASE_LANE" == "atlas" && "$MIGRATION_VERSION" == "20261210214500" ]]; then
+            test "$(git -C candidate rev-parse HEAD)" = 588256e9d8cc16f17dd8836624458e86b646f2f4
+            candidate_migration="candidate/supabase/migrations/20261210214500_atlas_existing_person_capacity_lifecycle_guard_correction_clone_only_v1.sql"
+            fixture="candidate/validation/fixtures/20261030194205_atlas_native_work_edit_date_unified_release_20261030.sql"
+            proof="candidate/candidates/atlas/atlas_personal_connected_task_creation_v1/validate_existing_person_capacity_lifecycle_guard_correction.py"
+            test "$(git hash-object "$candidate_migration")" = 7852bf8ec02c8d9f444a918977a3e608904c1589
+            test "$(git hash-object "$fixture")" = 78a163e06573a85fbdaf7c4e62dfbd0dfe4ccd5d
+            test "$(git hash-object "$proof")" = 823887cd2002aeca839dced7070d94a49f13e708
+            test "$(git hash-object scripts/validate-atlas-c1-signed-http.py)" = 1b82e698705e473280f1fc55b0e762bce243effb
+            test "$(git hash-object scripts/validate-atlas-work-prerequisite-signed-http.py)" = eb3bbfb45848a7fca90cc503e153f1451d8d7471
+            bash scripts/check-migration-release-lane.sh "$MIGRATION_VERSION" "$RELEASE_LANE" "$candidate_migration"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$MIGRATION_VERSION"
+              echo "fixture_path=$fixture"
+              echo "validation_path="
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
           # Cumulative evidence: apply the proven consolidation then private reader.
           # The earlier mutating transition probe must not run on this fresh fixture.
           if [[ "$RELEASE_LANE" == "atlas" && "$MIGRATION_VERSION" == "held-personal-cumulative-planning-evidence" ]]; then
