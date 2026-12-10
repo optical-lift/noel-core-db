@@ -403,16 +403,33 @@ BEGIN
     RAISE EXCEPTION 'acceptance: unverified cross-domain locator was represented as verified';
   END IF;
 
-  -- An unrelated owner decision cannot authorize artwork; only exact asset identity can.
+  -- An inconsistent outer hash is rejected before approval authorization is evaluated.
   v_expected_failure := false;
   BEGIN
-    PERFORM public.wnph_record_expression_development_operation_v1(v_workspace_key,7,'synthetic:wrong-visual-approval',jsonb_build_array(
+    PERFORM public.wnph_record_expression_development_operation_v1(v_workspace_key,7,'synthetic:inconsistent-visual-hash',jsonb_build_array(
       jsonb_build_object('event_id',gen_random_uuid(),'event_kind','visual_reference','record_key','cover-art',
         'payload',jsonb_build_object('status','owner_approved_reference','sha256',repeat('d',64),
           'private_storage_uri','private://synthetic/cover-v1','asset_identity',v_asset_identity,
           'approval_decision_event_id',v_visual_decision_id))));
+  EXCEPTION WHEN SQLSTATE '22023' THEN v_expected_failure := true; END;
+  IF NOT v_expected_failure THEN RAISE EXCEPTION 'acceptance: inconsistent visual asset hash was accepted'; END IF;
+  IF (SELECT current_revision FROM wnph.expression_development_workspaces WHERE canonical_key=v_workspace_key)<>7 THEN
+    RAISE EXCEPTION 'acceptance: rejected inconsistent visual hash advanced workspace revision';
+  END IF;
+
+  -- An unrelated owner decision cannot authorize a correctly identified asset.
+  v_expected_failure := false;
+  BEGIN
+    PERFORM public.wnph_record_expression_development_operation_v1(v_workspace_key,7,'synthetic:wrong-visual-approval',jsonb_build_array(
+      jsonb_build_object('event_id',gen_random_uuid(),'event_kind','visual_reference','record_key','cover-art',
+        'payload',jsonb_build_object('status','owner_approved_reference','sha256',repeat('b',64),
+          'private_storage_uri','private://synthetic/cover-v1','asset_identity',v_asset_identity,
+          'approval_decision_event_id',v_visual_decision_id))));
   EXCEPTION WHEN SQLSTATE '55000' THEN v_expected_failure := true; END;
   IF NOT v_expected_failure THEN RAISE EXCEPTION 'acceptance: unrelated owner decision authorized arbitrary artwork'; END IF;
+  IF (SELECT current_revision FROM wnph.expression_development_workspaces WHERE canonical_key=v_workspace_key)<>7 THEN
+    RAISE EXCEPTION 'acceptance: rejected unrelated visual approval advanced workspace revision';
+  END IF;
   v_result := public.wnph_record_expression_development_operation_v1(v_workspace_key,7,'synthetic:visual-approval',jsonb_build_array(
     jsonb_build_object('event_id',v_old_decision_id,'event_kind','editorial_decision','record_key','approve-cover',
       'payload',jsonb_build_object('issue','Approve exact synthetic cover','selected',jsonb_build_object('asset_identity',v_asset_identity),
