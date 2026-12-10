@@ -83,4 +83,3 @@ changed = corrected_body.replace("reproduction_blob: 541874a36566e527e909ab8e014
 run(corrected_title, changed, False)
 run(corrected_title, corrected_body + "\nextra_machine_field: forbidden", False)
 print("PASS exact legacy and corrected owner-request parsers; corrected proof pins fail closed")
-
