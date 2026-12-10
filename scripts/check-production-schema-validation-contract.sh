@@ -1463,6 +1463,41 @@ if not (harness.index('universal recurrence expected baseline failure reproducti
         harness.index('universal recurrence correspondence PostgreSQL postconditions') <
         harness.index('phase="signed Titus scheduled Offering delivery on disposable clone"')):
     errors.append('Corrected schedule proof stages are not sequential and fail-closed')
+
+# Track D is a separate request scope which composes only accepted Track C in
+# phase one and loads the held capacity package only after positive pre-cap checks.
+capacity_pins = (
+    'shared_titus_offering_capacity_clone_only_v1',
+    'Production schema validation request: Shared Titus held Offering capacity',
+    '081ac5e1675e19c7bc37c176028de36a36450468',
+    'aa81cda8c550892041f566b8caecf58bcaf75d7a',
+    '76520bb8643985c76d0ba32ddd5c552b467dea3a975d1d8b818baba03d60b867',
+    'e7cb76810d1f84fecaa1163bc785429196f0f5ee',
+    '31cde623796e4350deffd078b3892760316cd6ce9587373cdab8da145be9339f',
+    '4fc5cafdabfcf21a455068c9fb26b7df0f393d64',
+    'a35f9f3d27bef5623af18ab5598b62991da3c538',
+    'b3f3c7a79d1fee8c5d120c260553d4b02260d8b8',
+    '7308cf4f97d963d0c4de25538ce80049ba72e539',
+    'run_signed_capacity_probe=1',
+    '--titus-offering-capacity-probe',
+    'RUN_SIGNED_CAPACITY_PROBE',
+    'titus-offering-capacity-receipt.txt',
+)
+for fragment in capacity_pins:
+    if fragment not in workflow and fragment not in harness:
+        errors.append('Exact held capacity carrier pin or distinct protected scope missing: ' + fragment)
+capacity_overlay = Path('scripts/prepare-titus-offering-capacity-overlay.py').read_text()
+for fragment in (
+    'CAPACITY_PINS', 'DERIVED_PINS', '--overlay-ready',
+    'prepareSignedCapacityLearners', 'runTwoPhaseSignedCapacityClone',
+    'RUN_SIGNED_CAPACITY_PROBE', 'restoreFixtureCalendarBindings',
+    'verifyPersonalTeachingCompatibility', 'assertHistoryMutationDenied',
+    'pre-capacity learner can retrieve each exact previously issued sealed Class',
+    'pre-capacity learner can discover the current scheduled Offering',
+    'phaseOne:{independentConsentedLearners:participants.length',
+):
+    if fragment not in capacity_overlay and fragment not in harness:
+        errors.append('Two-phase capacity overlay source/precondition wiring missing: ' + fragment)
 if errors:
     print('Production schema validation contract FAILED:')
     for error in errors:
@@ -1538,6 +1573,7 @@ node --test "$schedule_overlay/candidates/shared-teaching-offering-occurrence-v1
 # Execute the exact schedule migration assembly block using harmless SQL fixtures.
 python3 scripts/test-titus-schedule-migration-assembly.py
 python3 scripts/test-titus-recurrence-request-parser.py
+python3 scripts/test-titus-offering-capacity-request.py
 
 # Execute exact classroom and schedule assembly blocks from the protected workflow.
 python3 scripts/test-titus-classroom-dependency-order.py

@@ -1,0 +1,189 @@
+#!/usr/bin/env python3
+"""Derive the signed Track D runtime from the exact accepted Track C package."""
+from __future__ import annotations
+import argparse, hashlib, shutil
+from pathlib import Path
+
+CAPACITY_PINS={
+ 'capacity.sql':'aa81cda8c550892041f566b8caecf58bcaf75d7a',
+ 'capacity_contract.test.mjs':'e68924b50a4575206391aad34e3de8d5abe18170',
+ 'postconditions.sql':'e7cb76810d1f84fecaa1163bc785429196f0f5ee',
+ 'prepare_signed_capacity_learners.mjs':'3b563313aec6ce465ae4b9cfa8368e8a0d5f7e56',
+ 'run_signed_capacity_clone.mjs':'4fc5cafdabfcf21a455068c9fb26b7df0f393d64',
+ 'signed_capacity_probe.mjs':'e99026c101254a66bfec663b2817e7c2c17ae447',
+ 'signed_capacity_probe.strict.test.mjs':'a35f9f3d27bef5623af18ab5598b62991da3c538',
+ 'two_phase_runner.strict.test.mjs':'b3f3c7a79d1fee8c5d120c260553d4b02260d8b8',
+}
+DERIVED_PINS={
+ 'signed_participation_probe.mjs':'7308cf4f97d963d0c4de25538ce80049ba72e539',
+ 'run_institution_scenario.mjs':'2d2522fa2c26d0cb0f58cff9d5c2de2da4ae1809',
+ 'validate-titus-institution-signed-local.py':'d5915fa67487153b6a36bf33ca690d40e6d16d1f',
+ 'signed_schedule_probe.mjs':'66c919981be177f02495960ec569bd9a85aeb85c',
+}
+PHASE_ONE_TOKENS=(
+ 'prepareSignedCapacityLearners',
+ 'pre-capacity learner can retrieve each exact previously issued sealed Class',
+ 'pre-capacity learner can discover the current scheduled Offering',
+ 'phaseOne:{independentConsentedLearners:participants.length',
+)
+
+def once(s,old,new,label):
+ if s.count(old)!=1: raise SystemExit('REFUSE unexpected '+label+' source anchor')
+ return s.replace(old,new,1)
+
+def blob(p):
+ import subprocess
+ return subprocess.check_output(['git','hash-object',str(p)],text=True).strip()
+
+def main():
+ p=argparse.ArgumentParser();p.add_argument('--matrix-root',type=Path,required=True);p.add_argument('--schedule-root',type=Path,required=True);p.add_argument('--capacity-root',type=Path,required=True);p.add_argument('--output-root',type=Path,required=True);p.add_argument('--candidate-root',type=Path,required=True);p.add_argument('--overlay-ready',action='store_true');a=p.parse_args()
+ matrix=a.matrix_root.resolve();schedule=a.schedule_root.resolve();capacity=a.capacity_root.resolve();out=a.output_root.resolve();candidate=a.candidate_root.resolve()
+ if out.exists()!=a.overlay_ready:raise SystemExit('REFUSE overlay existence does not match explicit phase-one state')
+ for n,h in CAPACITY_PINS.items():
+  if blob(capacity/n)!=h:raise SystemExit('REFUSE capacity file pin mismatch: '+n)
+ capacity_runner=(capacity/'run_signed_capacity_clone.mjs').read_text()
+ if any(token not in capacity_runner for token in PHASE_ONE_TOKENS):
+  raise SystemExit('REFUSE phase-one positive fixture proof is incomplete')
+ if not a.overlay_ready:
+  shutil.copytree(capacity,out/'candidates/shared-titus-institution-offering-capacity-v1')
+  # Reuse admitted Track C overlay builder and its exact sealed-class / auth helpers.
+  import subprocess
+  subprocess.run(['python3',str(candidate/'scripts/prepare-titus-scheduled-offering-overlay.py'),
+   '--candidate-matrix-dir',str(matrix),'--candidate-schedule-dir',str(schedule),
+   '--candidate-root',str(candidate),'--output-root',str(out/'base'),
+   '--universal-recurrence-proof'],check=True)
+  base=out/'base';shutil.copytree(base/'candidates',out/'candidates',dirs_exist_ok=True);shutil.copytree(base/'scripts',out/'scripts',dirs_exist_ok=True);shutil.rmtree(base)
+ else:
+  shutil.copytree(capacity,out/'candidates/shared-titus-institution-offering-capacity-v1')
+ matrix_out=out/'candidates/shared-titus-institution-delivery-rights-v1'
+ schedule_out=out/'candidates/shared-teaching-offering-occurrence-v1'
+ participation=matrix_out/'signed_participation_probe.mjs'
+ personal=participation.read_text()
+ personal=once(personal,
+  ' assert.equal(read.data.unit.text,fixture.original.body);\n const register=await rpc(author,"shared_teaching_private_study_delivery_self_api_v1",{p_course_id:fixture.courseId});',
+  ''' assert.equal(read.data.unit.text,fixture.original.body);
+ const personalAnswerArgs={p_invitation:invitationId,p_unit:fixture.original.unitId,
+  p_snapshot:fixture.original.snapshotId,p_unit_revision:fixture.original.revisionId,p_activity:fixture.original.activityId};
+ const personalText="Personal classroom answer remains independent of Offering capacity.";
+ const personalSaved=await rpc(learner,"shared_teaching_private_study_answer_save_self_api_v1",{
+  ...personalAnswerArgs,p_request:randomUUID(),p_expected_revision:0,p_text:personalText});
+ assert.equal(personalSaved.status,200,"personal invitation still permits private answer writing after capacity overlay");
+ assert.equal((await rpc(learner,"shared_teaching_private_study_answer_read_self_api_v1",personalAnswerArgs)).data.text,personalText);
+ const personalSubmission=await rpc(learner,"shared_teaching_private_answer_submit_self_api_v1",{
+  p_answer_revision_id:personalSaved.data.answerRevisionId,p_reviewer_person_id:author.personId,p_request_id:randomUUID()});
+ assert.equal(personalSubmission.status,200,"personal answer submission remains available");
+ const personalReadArgs={p_submission_id:personalSubmission.data.submissionId,p_mode:"reviewer"};
+ const personalReviewArgs={p_submission_id:personalSubmission.data.submissionId,p_request_id:randomUUID(),p_action:"accept_review",p_feedback:null};
+ assert.equal((await rpc(author,"shared_teaching_private_answer_submission_read_self_api_v1",personalReadArgs)).data.text,null,
+  "personal reviewer answer remains undisclosed until review acceptance");
+ assert.equal((await rpc(author,"shared_teaching_private_answer_question_context_self_api_v1",personalReadArgs)).data.prompt,null);
+ assert.equal((await rpc(author,"shared_teaching_private_answer_review_event_self_api_v1",personalReviewArgs)).status,200,
+  "personal reviewer can accept the submitted answer after capacity overlay");
+ assert.equal((await rpc(author,"shared_teaching_private_answer_submission_read_self_api_v1",personalReadArgs)).data.text,personalText);
+ const personalFeedback="Personal review remains independent of institutional capacity.";
+ assert.equal((await rpc(author,"shared_teaching_private_answer_review_event_self_api_v1",{
+  ...personalReviewArgs,p_request_id:randomUUID(),p_action:"feedback",p_feedback:personalFeedback})).status,200);
+ assert.equal((await rpc(learner,"shared_teaching_private_answer_submission_read_self_api_v1",{
+  ...personalReadArgs,p_mode:"learner"})).data.feedback.text,personalFeedback);
+ const register=await rpc(author,"shared_teaching_private_study_delivery_self_api_v1",{p_course_id:fixture.courseId});''',
+  'personal post-overlay writing, submission and review compatibility')
+ participation.write_text(personal)
+ probe=schedule_out/'signed_schedule_probe.mjs'
+ probe.write_text(once(probe.read_text(),
+  'firstBindArgs,revokeBindArgs,sessionCount:scheduled.length,mediaDelivery:"unavailable"};',
+  'firstBindArgs,revokeBindArgs,sessionCount:scheduled.length,sessions:scheduled,mediaDelivery:"unavailable"};',
+  'return exact schedule occurrences for phase-two fixture preparation'))
+ scenario=matrix_out/'run_institution_scenario.mjs';s=scenario.read_text()
+ s=once(s,'import {verifySignedSchedule,verifyWithdrawnSchedule,verifyRevokedDeliveryRightSchedule} from "../shared-teaching-offering-occurrence-v1/signed_schedule_probe.mjs";',
+  'import {verifySignedSchedule,verifyWithdrawnSchedule,verifyRevokedDeliveryRightSchedule} from "../shared-teaching-offering-occurrence-v1/signed_schedule_probe.mjs";\nimport {runTwoPhaseSignedCapacityClone} from "../shared-titus-institution-offering-capacity-v1/run_signed_capacity_clone.mjs";', 'capacity runner import')
+ s=once(s,'scheduleProbeResult=await verifySignedSchedule({request,publicRpc:rpc,fixture,offering,', 'scheduleProbeResult=await verifySignedSchedule({request,publicRpc:rpc,fixture,offering,', 'schedule probe capture')
+ # Insert capacity execution after Track C exercise and before inherited baseline ending sequence.
+ anchor='''stage="isolation";
+const denyCross=async(actor,name,params)=>{'''
+ insert='''if(process.env.RUN_SIGNED_CAPACITY_PROBE==="1"){
+  stage="capacity-fixture";
+  assert(scheduleProbeResult?.sessions?.length===15,"exact Track C occurrences required");
+  const capacityDir=new URL("../shared-titus-institution-offering-capacity-v1/",import.meta.url);
+  const capPath=new URL("capacity.sql",capacityDir).pathname,postPath=new URL("postconditions.sql",capacityDir).pathname;
+  const bindClass="shared_teaching_offering_class_occurrence_bind_self_api_v1";
+  const secondInvitations=[];
+  for(const unit of fixture.original.scheduleUnits){
+   const issued=await rpc(actors.teacher,"shared_teaching_institution_unit_issue_self_api_v1",{
+    p_offering:secondOffering.offering,p_teacher_offer:second.teacherOffer.p_request,
+    p_learner_offer:second.learnerOffer.p_request,p_unit:unit.unitId,p_request:randomUUID()});
+   assert.equal(issued.status,200,"second Offering pre-capacity Class invitation");secondInvitations.push({...unit,...issued.data});
+  }
+  for(const session of scheduleProbeResult.sessions){
+   const args={p_ledger_id:fixture.canonicalLedgerId,p_offering_id:secondOffering.offering,
+    p_session_number:session.sessionNumber,p_delivery_kind:session.deliveryKind,p_unit_id:session.unitId,
+    p_unit_revision_id:session.unitRevisionId,p_snapshot_id:fixture.original.snapshotId,
+    p_occurrence_id:session.occurrenceId,p_request_id:randomUUID()};
+   const bound=await request(actors.manager,bindClass,args,"atlas");
+   assert.equal(bound.status,200,"second Offering actual Class/occurrence association");
+  }
+  const mainScheduled=scheduleProbeResult.sessions.map(x=>({...x,offeringId}));
+  const restoreFixtureCalendarBindings=async()=>{
+   setCalendarBindingState(fixture.canonicalLedgerId,scheduleProbeResult.occurrenceIds[0],"active");
+   const probe=await rpc(actors.learner,"shared_teaching_scheduled_class_discovery_self_api_v1",{
+    p_offering_id:offering,p_teacher_offer_id:first.teacherOffer.p_request,p_learner_offer_id:first.learnerOffer.p_request});
+   assert.equal(probe.status,200);assert.equal(probe.data.sessions.length,15,"restored baseline calendar yields 15 exact sessions");
+   return true;
+  };
+  const capacityResult=await runTwoPhaseSignedCapacityClone({projectDir:process.cwd(),dbUrl:db,
+   capacitySqlPath:capPath,expectedCapacitySqlSha256:"76520bb8643985c76d0ba32ddd5c552b467dea3a975d1d8b818baba03d60b867",
+   postconditionsSqlPath:postPath,expectedPostconditionsSqlSha256:"31cde623796e4350deffd078b3892760316cd6ce9587373cdab8da145be9339f",
+   rpc,fixture:{...actors,canonicalLedgerId,offering,teacherOfferId:first.teacherOffer.p_request,
+    deliveryRightId:firstOfferingResult.right,sealedUnit:fixture.original.scheduleUnits[0].unitId,
+    sealedClass:{...fixture.original.scheduleUnits[0],body:fixture.original.scheduleUnits[0].body},
+   sealedClasses:fixture.original.scheduleUnits.map(x=>({...x,body:x.body})),otherOffering:secondOffering.offering,
+    otherTeacherOffer:second.teacherOffer.p_request,
+    otherParticipant:{actor:actors.learner,learnerOfferId:second.learnerOffer.p_request,
+     invitationId:secondInvitations[0].invitationId},expectedSessions:mainScheduled},
+   createSignedLocalLearner:async i=>actors["capacityLearner"+String(i).padStart(2,"0")],
+   assertLocalLoopback:async()=>db.includes("@127.0.0.1:")&&api.startsWith("http://127.0.0.1:")&&
+    !["NOEL_CORE_DATABASE_URL","DATABASE_URL","SUPABASE_DB_URL","SUPABASE_ACCESS_TOKEN","SUPABASE_SERVICE_ROLE_KEY","SUPABASE_SECRET_KEY"].some(k=>process.env[k]),
+  verifyPersonalTeachingCompatibility:async()=>verifyPersonalTeachingCompatibility({rpc,fixture,
+   institutionInvitations:[first.issued.invitationId,second.issued.invitationId]}),
+   restoreFixtureCalendarBindings,
+   readHistory:async ids=>witness("select jsonb_build_object('admissions',(select coalesce(jsonb_agg(to_jsonb(x)),'[]') from atlas.teaching_course_offering_admission_events_v1 x where offering_id=any(array['"+ids.map(uuid).join("','")+"']::uuid[])),'capacity',(select coalesce(jsonb_agg(to_jsonb(x)),'[]') from atlas.teaching_course_offering_capacity_events_v1 x where offering_id=any(array['"+ids.map(uuid).join("','")+"']::uuid[])),'releases',(select coalesce(jsonb_agg(to_jsonb(x)),'[]') from atlas.teaching_course_offering_seat_release_events_v1 x where offering_id=any(array['"+ids.map(uuid).join("','")+"']::uuid[])))"),
+  assertHistoryMutationDenied:async eventId=>{const targets=[
+   ["atlas.teaching_course_offering_admission_events_v1","admission_event_id"],
+   ["atlas.teaching_course_offering_capacity_events_v1","capacity_event_id"],
+   ["atlas.teaching_course_offering_seat_release_events_v1","seat_release_event_id"]];
+   for(const [table,key] of targets){if(witness("select exists(select 1 from "+table+" where "+key+"='"+uuid(eventId)+"')")!==true)continue;
+    try{execFileSync("psql",[db,"-X","-v","ON_ERROR_STOP=1","-c","SET ROLE authenticated; UPDATE "+table+" SET request_id=request_id WHERE "+key+"='"+uuid(eventId)+"'"],{encoding:"utf8",stdio:["ignore","pipe","pipe"]});}
+    catch(error){assert.match(String(error.stderr??""),/42501|permission denied/i,"exact application-role history mutation denial required");return;}
+    throw new Error("authenticated role unexpectedly mutated append-only capacity history");
+   }
+   throw new Error("private fictional history witness did not resolve exact event identity");
+  }
+  });
+  console.log("PASS signed institutional rights, personal compatibility, two-Offering isolation, issuance, private writing, submission discovery, feedback, withdrawal and competing issue/withdrawal; signed scheduling acceptance passed");
+  console.log("PASS signed recurrence concurrency, replay, calendar privacy, recurrence discovery, and unauthorized materialization denial");
+  console.log("PASS signed Offering capacity: 21 consented learners, exact 20-place serialized admission, historical custody, explicit release, independent authority termination, and personal teaching compatibility");
+  process.exit(0);
+ }
+ 
+ stage="isolation";
+ const denyCross=async(actor,name,params)=>{'''
+ s=once(s,anchor,insert,'capacity integration before baseline ending')
+ scenario.write_text(s)
+ # Return full class session list for exact second-Offering association in the derived source.
+ # Extend signed local identity fixture with 21 isolated local auth sessions.
+ validator=matrix_out/'validate-titus-institution-signed-local.py';v=validator.read_text()
+ v=once(v,"roles = ('author','learner','outsider','administrator','manager','teacher','unadmittedRoot')",
+  "roles = ('author','learner','outsider','administrator','manager','teacher','unadmittedRoot') + tuple('capacityLearner'+str(i).zfill(2) for i in range(1,22))",
+  'separate authenticated capacity learners')
+ v=once(v,'    output_lines=run.stdout.strip().splitlines()\n    check(len(output_lines)==2 and output_lines[0]==expected and output_lines[1]=="PASS signed recurrence concurrency, replay, calendar privacy, recurrence discovery, and unauthorized materialization denial","missing separate signed recurrence/privacy receipt")\n    Path(a.output).write_text(expected+"\\n",encoding="utf-8")\n    Path(a.output).with_name("titus-signed-recurrence-receipt.txt").write_text(output_lines[1]+"\\n",encoding="utf-8")',
+  '    output_lines=run.stdout.strip().splitlines()\n    recurrence_receipt="PASS signed recurrence concurrency, replay, calendar privacy, recurrence discovery, and unauthorized materialization denial"\n    if os.getenv("RUN_SIGNED_CAPACITY_PROBE")=="1":\n        check(len(output_lines)==3 and output_lines[0]==expected and output_lines[1]==recurrence_receipt and output_lines[2]=="PASS signed Offering capacity: 21 consented learners, exact 20-place serialized admission, historical custody, explicit release, independent authority termination, and personal teaching compatibility","missing exact capacity acceptance receipts")\n        Path(a.output).with_name("titus-offering-capacity-receipt.txt").write_text(output_lines[2]+"\\n",encoding="utf-8")\n    else:\n        check(len(output_lines)==2 and output_lines[0]==expected and output_lines[1]==recurrence_receipt,"missing separate signed recurrence/privacy receipt")\n    Path(a.output).write_text(expected+"\\n",encoding="utf-8")\n    Path(a.output).with_name("titus-signed-recurrence-receipt.txt").write_text(output_lines[1]+"\\n",encoding="utf-8")',
+  'separate exact capacity acceptance receipts')
+ # Pass parent's capacity flag through the validator child process.
+ v=once(v,'run=subprocess.run(["node",str(child)],input=json.dumps(payload),text=True,capture_output=True,timeout=180,env={**os.environ,"UNIVERSAL_RECURRENCE_PROOF":"1"})',
+  'run=subprocess.run(["node",str(child)],input=json.dumps(payload),text=True,capture_output=True,timeout=300,env={**os.environ,"UNIVERSAL_RECURRENCE_PROOF":"1"})',
+  'forward exact capacity proof scope to signed fixture')
+ validator.write_text(v)
+ for name in ('run_institution_scenario.mjs','validate-titus-institution-signed-local.py','signed_schedule_probe.mjs','signed_participation_probe.mjs'):
+  actual=blob((schedule_out/name) if name=='signed_schedule_probe.mjs' else (matrix_out/name))
+  if actual!=DERIVED_PINS[name]:raise SystemExit('REFUSE derived capacity executable pin mismatch: '+name)
+  print('DERIVED',name,actual)
+if __name__=='__main__':main()

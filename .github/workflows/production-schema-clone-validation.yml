@@ -43,12 +43,50 @@ jobs:
           body = os.environ.get('ISSUE_BODY', '')
           fields = {}
           for raw in body.splitlines():
-              match = re.fullmatch(r'([a-z_]+):\s*([^\s]+)\s*', raw)
+              match = re.fullmatch(r'([a-z_][a-z0-9_]*):\s*([^\s]+)\s*', raw)
               if match:
                   key, value = match.groups()
                   if key in fields and fields[key] != value:
                       raise SystemExit(f'duplicate conflicting field: {key}')
                   fields[key] = value
+
+          if title == 'Production schema validation request: Shared Titus held Offering capacity':
+              expected = {'diagnostic_scope':'shared_titus_offering_capacity_clone_only_v1',
+                          'release_lane':'shared','production_target':'zirqkouammpwxlqfbsvf',
+                          'phase_one_composition':'90a7489ff0b032db091581b473b159d32e0881f9',
+                          'candidate_sha':'839b36dc9dfcfb6aab47998875ceb0ba295d1bad',
+                          'foundation_candidate_sha':'4e0585e1db414365db3f4fd957548cb64acf2d9b',
+                          'recurrence_candidate_sha':'e8377482ce37cba6f27b70fa63d97bb20f5b66aa',
+                          'schedule_discovery_correction_blob':'b3de1f95ff36cf3a46315ad276e90e4c71d5a445',
+                          'capacity_candidate_sha':'081ac5e1675e19c7bc37c176028de36a36450468',
+                          'capacity_sql_blob':'aa81cda8c550892041f566b8caecf58bcaf75d7a',
+                          'capacity_sql_sha256':'76520bb8643985c76d0ba32ddd5c552b467dea3a975d1d8b818baba03d60b867',
+                          'capacity_postconditions_blob':'e7cb76810d1f84fecaa1163bc785429196f0f5ee',
+                          'capacity_postconditions_sha256':'31cde623796e4350deffd078b3892760316cd6ce9587373cdab8da145be9339f',
+                          'capacity_probe_blob':'e99026c101254a66bfec663b2817e7c2c17ae447',
+                          'capacity_preparer_blob':'3b563313aec6ce465ae4b9cfa8368e8a0d5f7e56',
+                          'capacity_runner_blob':'4fc5cafdabfcf21a455068c9fb26b7df0f393d64',
+                          'capacity_contract_blob':'e68924b50a4575206391aad34e3de8d5abe18170',
+                          'capacity_strict_probe_blob':'a35f9f3d27bef5623af18ab5598b62991da3c538',
+                          'capacity_strict_runner_blob':'b3f3c7a79d1fee8c5d120c260553d4b02260d8b8',
+                          'derived_validator_blob':'d5915fa67487153b6a36bf33ca690d40e6d16d1f',
+                          'derived_runner_blob':'2d2522fa2c26d0cb0f58cff9d5c2de2da4ae1809',
+                          'derived_schedule_probe_blob':'66c919981be177f02495960ec569bd9a85aeb85c',
+                          'capacity_derived_participation_blob':'7308cf4f97d963d0c4de25538ce80049ba72e539',
+                          'class_outline_helper_blob':'795dbf7d72ac7cf9e64e047cab2bf3e4eebbb0ef',
+                          'receipt_validator_blob':'edcc59a84890c0708bc5617c6996503c6fbab0f9',
+                          'fixture_blob':'0b6124ee5aaba39dfce8c34e98f4af51d5b4db47',
+                          'schedule_sql_blob':'6f530d5ad125d074a69eaf6b9dcd411bc586da2b',
+                          'schedule_test_blob':'c6550155134b135581703717dde1a1f536afc4ae',
+                          'recurrence_sql_blob':'a6c87d586cd1205583ac1b430de90a0a241f1844'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held two-phase Titus capacity authorization required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-titus-offering-capacity\nrelease_lane=shared\n')
+                  for key in ('candidate_sha','capacity_candidate_sha','recurrence_candidate_sha','schedule_discovery_correction_blob'):
+                      handle.write(key+'='+expected[key]+'\n')
+                  handle.write('universal_recurrence_proof=1\nrun_signed_capacity_probe=1\n')
+              raise SystemExit(0)
 
           if title == 'Production schema validation request: Shared Titus scheduled Offering delivery':
               expected = {'diagnostic_scope':'shared_titus_scheduled_offering_delivery_clone_only_v1',
@@ -879,7 +917,7 @@ jobs:
           fetch-depth: 1
 
       - name: Checkout pinned held Titus U1 dependencies
-        if: steps.request.outputs.migration_version == 'held-titus-institution-foundation' || steps.request.outputs.migration_version == 'held-titus-institutional-classroom-matrix' || steps.request.outputs.migration_version == 'held-titus-scheduled-offering-delivery' || steps.request.outputs.migration_version == 'held-titus-scheduled-offering-delivery-subject-correspondence'
+        if: steps.request.outputs.migration_version == 'held-titus-institution-foundation' || steps.request.outputs.migration_version == 'held-titus-institutional-classroom-matrix' || steps.request.outputs.migration_version == 'held-titus-scheduled-offering-delivery' || steps.request.outputs.migration_version == 'held-titus-scheduled-offering-delivery-subject-correspondence' || steps.request.outputs.migration_version == 'held-titus-offering-capacity'
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: 9847add22ef2174ddfa302453dad86d82a7e8c5a
@@ -888,11 +926,20 @@ jobs:
           fetch-depth: 1
 
       - name: Checkout held canonical recurrence correction
-        if: steps.request.outputs.migration_version == 'held-titus-scheduled-offering-delivery-subject-correspondence'
+        if: steps.request.outputs.migration_version == 'held-titus-scheduled-offering-delivery-subject-correspondence' || steps.request.outputs.migration_version == 'held-titus-offering-capacity'
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ steps.request.outputs.recurrence_candidate_sha }}
           path: recurrence-correction
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Checkout exact held Titus capacity source
+        if: steps.request.outputs.migration_version == 'held-titus-offering-capacity'
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ steps.request.outputs.capacity_candidate_sha }}
+          path: capacity-source
           persist-credentials: false
           fetch-depth: 1
 
@@ -975,7 +1022,7 @@ jobs:
 
           # Exact scheduled Offering acceptance package, admitted only through
           # this existing protected disposable-clone carrier.
-          if [[ "$RELEASE_LANE" == "shared" && ( "$MIGRATION_VERSION" == "held-titus-scheduled-offering-delivery" || "$MIGRATION_VERSION" == "held-titus-scheduled-offering-delivery-subject-correspondence" ) ]]; then
+          if [[ "$RELEASE_LANE" == "shared" && ( "$MIGRATION_VERSION" == "held-titus-scheduled-offering-delivery" || "$MIGRATION_VERSION" == "held-titus-scheduled-offering-delivery-subject-correspondence" || "$MIGRATION_VERSION" == "held-titus-offering-capacity" ) ]]; then
             schedule_run_root="$(mktemp -d "$RUNNER_TEMP/titus-scheduled-offering.XXXXXX")"
             overlay="$schedule_run_root/overlay"
             scratch="$schedule_run_root/scratch"
@@ -983,6 +1030,7 @@ jobs:
               echo "matrix_run_root=$schedule_run_root"
               echo "matrix_overlay_root=$overlay"
               echo "run_signed_schedule_probe=1"
+              if [[ "$MIGRATION_VERSION" == "held-titus-offering-capacity" ]]; then echo "run_signed_capacity_probe=1"; fi
             } >> "$GITHUB_OUTPUT"
             mkdir -m 700 "$scratch"
             test ! -e "$overlay"
@@ -997,7 +1045,7 @@ jobs:
             git -C candidate cat-file -e "$foundation_head^{commit}"
             git -C candidate merge-base --is-ancestor "$foundation_head" "$expected_head"
             test "$(git -C candidate rev-parse HEAD)" = "$expected_head"
-            if [[ "$MIGRATION_VERSION" == "held-titus-scheduled-offering-delivery-subject-correspondence" ]]; then
+            if [[ "$MIGRATION_VERSION" == "held-titus-scheduled-offering-delivery-subject-correspondence" || "$MIGRATION_VERSION" == "held-titus-offering-capacity" ]]; then
               recurrence_head="e8377482ce37cba6f27b70fa63d97bb20f5b66aa"
               test "$(git -C recurrence-correction rev-parse HEAD)" = "$recurrence_head"
               git fetch --no-tags --deepen=64 origin "$validator_head"
@@ -1047,7 +1095,7 @@ jobs:
             test "$(git hash-object "$schedule/schedule_contract.test.mjs")" = c6550155134b135581703717dde1a1f536afc4ae
             test "$(git hash-object candidate/scripts/validate-atlas-c1-signed-http.py)" = 1b82e698705e473280f1fc55b0e762bce243effb
             overlay_args=()
-            if [[ "$MIGRATION_VERSION" == "held-titus-scheduled-offering-delivery-subject-correspondence" ]]; then
+            if [[ "$MIGRATION_VERSION" == "held-titus-scheduled-offering-delivery-subject-correspondence" || "$MIGRATION_VERSION" == "held-titus-offering-capacity" ]]; then
               overlay_args+=(--universal-recurrence-proof)
             fi
             python3 scripts/prepare-titus-scheduled-offering-overlay.py \
@@ -1066,8 +1114,27 @@ jobs:
             else
               test "$(git hash-object "$overlay/candidates/shared-titus-institution-delivery-rights-v1/run_institution_scenario.mjs")" = 650e590489d6a5e2a7b81be654cde96b05fb486d
             fi
+            if [[ "$MIGRATION_VERSION" == "held-titus-offering-capacity" ]]; then
+              test "$(git -C capacity-source rev-parse HEAD)" = 081ac5e1675e19c7bc37c176028de36a36450468
+              cap="capacity-source/candidates/shared-titus-institution-offering-capacity-v1"
+              test "$(git hash-object "$cap/capacity.sql")" = aa81cda8c550892041f566b8caecf58bcaf75d7a
+              test "$(git hash-object "$cap/postconditions.sql")" = e7cb76810d1f84fecaa1163bc785429196f0f5ee
+              test "$(git hash-object "$cap/signed_capacity_probe.mjs")" = e99026c101254a66bfec663b2817e7c2c17ae447
+              test "$(git hash-object "$cap/run_signed_capacity_clone.mjs")" = 4fc5cafdabfcf21a455068c9fb26b7df0f393d64
+              test "$(git hash-object "$cap/prepare_signed_capacity_learners.mjs")" = 3b563313aec6ce465ae4b9cfa8368e8a0d5f7e56
+              test "$(git hash-object "$cap/capacity_contract.test.mjs")" = e68924b50a4575206391aad34e3de8d5abe18170
+              test "$(git hash-object "$cap/signed_capacity_probe.strict.test.mjs")" = a35f9f3d27bef5623af18ab5598b62991da3c538
+              test "$(git hash-object "$cap/two_phase_runner.strict.test.mjs")" = b3f3c7a79d1fee8c5d120c260553d4b02260d8b8
+              python3 scripts/prepare-titus-offering-capacity-overlay.py \
+                --matrix-root "$matrix" --schedule-root "$schedule" --capacity-root "$cap" \
+                --candidate-root candidate --output-root "$overlay" --overlay-ready
+              test "$(git hash-object "$overlay/candidates/shared-titus-institution-delivery-rights-v1/run_institution_scenario.mjs")" = 2d2522fa2c26d0cb0f58cff9d5c2de2da4ae1809
+              test "$(git hash-object "$overlay/candidates/shared-titus-institution-delivery-rights-v1/validate-titus-institution-signed-local.py")" = d5915fa67487153b6a36bf33ca690d40e6d16d1f
+              test "$(git hash-object "$overlay/candidates/shared-titus-institution-delivery-rights-v1/signed_participation_probe.mjs")" = 7308cf4f97d963d0c4de25538ce80049ba72e539
+              test "$(git hash-object "$overlay/candidates/shared-teaching-offering-occurrence-v1/signed_schedule_probe.mjs")" = 66c919981be177f02495960ec569bd9a85aeb85c
+            fi
             migration_name="shared_titus_scheduled_offering_delivery_clone_only_v1"
-            if [[ "$MIGRATION_VERSION" == "held-titus-scheduled-offering-delivery-subject-correspondence" ]]; then
+            if [[ "$MIGRATION_VERSION" == "held-titus-scheduled-offering-delivery-subject-correspondence" || "$MIGRATION_VERSION" == "held-titus-offering-capacity" ]]; then
               migration_name="shared_titus_scheduled_offering_delivery_subject_correspondence_clone_only_v1"
             fi
             (cd "$scratch"; supabase init --force; supabase migration new "$migration_name")
@@ -1078,7 +1145,7 @@ jobs:
             [[ "$version" =~ ^[0-9]{14}$ ]]
             {
               printf '%s\n' "SET app.shared_course_clone = 'approved';"
-              if [[ "$MIGRATION_VERSION" == "held-titus-scheduled-offering-delivery-subject-correspondence" ]]; then
+              if [[ "$MIGRATION_VERSION" == "held-titus-scheduled-offering-delivery-subject-correspondence" || "$MIGRATION_VERSION" == "held-titus-offering-capacity" ]]; then
                 printf '\n'; cat recurrence-correction/candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/candidate.sql
               fi
               printf '\n'; cat "$u1/titus_account_context_candidate.sql"
@@ -1092,11 +1159,11 @@ jobs:
               printf '\n'; cat "$matrix/classroom_issuance.sql"
               printf '\n'; cat "$matrix/classroom_discovery.sql"
               printf '\n'; cat "$schedule/candidate.sql"
-              if [[ "$MIGRATION_VERSION" == "held-titus-scheduled-offering-delivery-subject-correspondence" ]]; then
+              if [[ "$MIGRATION_VERSION" == "held-titus-scheduled-offering-delivery-subject-correspondence" || "$MIGRATION_VERSION" == "held-titus-offering-capacity" ]]; then
                 printf '\n'; cat "$schedule_discovery_correction"
               fi
             } > "$candidate_migration"
-            if [[ "$MIGRATION_VERSION" == "held-titus-scheduled-offering-delivery-subject-correspondence" ]]; then
+            if [[ "$MIGRATION_VERSION" == "held-titus-scheduled-offering-delivery-subject-correspondence" || "$MIGRATION_VERSION" == "held-titus-offering-capacity" ]]; then
               # Historical pre-correction composition retained for provenance: d81fafd42e4165104f393226d24c3ed4825fe323
               test "$(git hash-object "$candidate_migration")" = 90a7489ff0b032db091581b473b159d32e0881f9
             else
@@ -2866,11 +2933,13 @@ jobs:
           CANDIDATE_VALIDATION: ${{ steps.migration.outputs.validation_path }}
           MATRIX_OVERLAY_ROOT: ${{ steps.migration.outputs.matrix_overlay_root }}
           RUN_SIGNED_SCHEDULE_PROBE: ${{ steps.migration.outputs.run_signed_schedule_probe }}
+          RUN_SIGNED_CAPACITY_PROBE: ${{ steps.migration.outputs.run_signed_capacity_probe }}
           UNIVERSAL_RECURRENCE_PROOF: ${{ steps.request.outputs.universal_recurrence_proof }}
           VALIDATOR_HEAD: ${{ steps.migration.outputs.validator_head }}
         run: |
           set -euo pipefail
           if [[ "${RUN_SIGNED_SCHEDULE_PROBE:-}" == "1" ]]; then export RUN_SIGNED_SCHEDULE_PROBE=1; fi
+          if [[ "${RUN_SIGNED_CAPACITY_PROBE:-}" == "1" ]]; then export RUN_SIGNED_CAPACITY_PROBE=1; fi
           args=(
             --migration-version "$MIGRATION_VERSION"
             --release-lane "$RELEASE_LANE"
@@ -2890,6 +2959,9 @@ jobs:
           fi
           if [[ "${UNIVERSAL_RECURRENCE_PROOF:-}" == "1" ]]; then
             args+=(--universal-recurrence-proof)
+          fi
+          if [[ "${RUN_SIGNED_CAPACITY_PROBE:-}" == "1" ]]; then
+            args+=(--titus-offering-capacity-probe)
           fi
           bash scripts/validate-production-schema-clone.sh "${args[@]}"
 
