@@ -645,7 +645,7 @@ END $owner_preflight$;
 -- This is a proof of a candidate migration-only correction, not an
 -- authorization to add SET/INHERIT/CREATE to a live role or runtime.
 GRANT fixture_outbound_migration_writer TO fixture_outbound_migration_admin
- WITH SET TRUE, INHERIT TRUE;
+ WITH SET TRUE, INHERIT TRUE GRANTED BY fixture_outbound_migration_admin;
 DO $create_preflight$
 BEGIN
  IF NOT pg_has_role(current_user,'fixture_outbound_migration_writer','SET')
@@ -661,13 +661,15 @@ GRANT CREATE ON SCHEMA fixture_outbound_migration_schema TO fixture_outbound_mig
 ALTER FUNCTION fixture_outbound_migration_schema.fixed() OWNER TO fixture_outbound_migration_writer;
 CREATE OR REPLACE FUNCTION fixture_outbound_migration_schema.fixed() RETURNS integer LANGUAGE sql AS 'SELECT 2';
 REVOKE CREATE ON SCHEMA fixture_outbound_migration_schema FROM fixture_outbound_migration_writer;
-GRANT fixture_outbound_migration_writer TO fixture_outbound_migration_admin
- WITH SET FALSE, INHERIT FALSE;
+REVOKE fixture_outbound_migration_writer FROM fixture_outbound_migration_admin
+ GRANTED BY fixture_outbound_migration_admin;
 DO $owner_postflight$
 BEGIN
  IF pg_has_role(current_user,'fixture_outbound_migration_writer','SET')
  OR pg_has_role(current_user,'fixture_outbound_migration_writer','USAGE')
  OR has_schema_privilege('fixture_outbound_migration_writer','fixture_outbound_migration_schema','CREATE')
+ OR (SELECT count(*) FROM pg_auth_members m JOIN pg_roles r ON r.oid=m.roleid WHERE r.rolname='fixture_outbound_migration_writer')<>1
+ OR NOT EXISTS(SELECT 1 FROM pg_auth_members m JOIN pg_roles r ON r.oid=m.roleid JOIN pg_roles u ON u.oid=m.member JOIN pg_roles g ON g.oid=m.grantor WHERE r.rolname='fixture_outbound_migration_writer' AND u.rolname=current_user AND g.rolname<>current_user AND m.admin_option AND NOT m.set_option AND NOT m.inherit_option)
  OR (SELECT pg_get_userbyid(proowner) FROM pg_proc
  WHERE oid='fixture_outbound_migration_schema.fixed()'::regprocedure)
  IS DISTINCT FROM 'fixture_outbound_migration_writer'

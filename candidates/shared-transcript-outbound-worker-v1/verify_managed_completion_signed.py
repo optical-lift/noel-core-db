@@ -121,7 +121,7 @@ class SignedManaged:
         if changed:
             edge=self.proof.admin("SELECT m.admin_option::text||':'||m.set_option::text||':'||m.inherit_option::text FROM pg_auth_members m JOIN pg_roles r ON r.oid=m.roleid JOIN pg_roles u ON u.oid=m.member WHERE r.rolname="+lit(WRITER)+" AND u.rolname='postgres';")
             require(edge==["true:false:false"],"Unexpected writer creator membership")
-            self.proof.admin("GRANT "+WRITER+" TO postgres WITH SET TRUE, INHERIT FALSE;")
+            self.proof.admin("GRANT "+WRITER+" TO postgres WITH SET TRUE, INHERIT FALSE GRANTED BY postgres;")
         try:
             rows=self.proof.admin("BEGIN; SET LOCAL ROLE "+WRITER+
                 "; SELECT transcript_core.apply_outbound_job_lease_v1("+uid(self.job)+",'claim',"+uid(worker)+",0,NULL)::text; COMMIT;")
@@ -131,8 +131,9 @@ class SignedManaged:
             require(claim["status"]=="processing" and claim["attempt"]==1,"Fixture lease not acquired")
         finally:
             if changed:
-                self.proof.admin("GRANT "+WRITER+" TO postgres WITH SET FALSE, INHERIT FALSE;")
-                require(self.proof.admin("SELECT pg_has_role('postgres',"+lit(WRITER)+",'SET')::text;")==prior,
+                self.proof.admin("REVOKE "+WRITER+" FROM postgres GRANTED BY postgres;")
+                require(self.proof.admin("SELECT pg_has_role('postgres',"+lit(WRITER)+",'SET')::text;")==prior and
+                        self.proof.admin("SELECT count(*) FROM pg_auth_members m JOIN pg_roles r ON r.oid=m.roleid WHERE r.rolname="+lit(WRITER)+";")==["1"],
                         "Fixture SET membership not restored")
 
     def adapted(self,intent):
