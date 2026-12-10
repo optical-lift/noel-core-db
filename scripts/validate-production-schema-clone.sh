@@ -3819,4 +3819,3 @@ if [ "$signed_existing_person_auth_claim_probe" = true ]; then
   printf '\nSIGNED existing Person new Auth binding: actual local GoTrue recipient, native Ledger steward, wrong-email, repeated claim and revoked-session checks passed.\n' \
     >> "$artifacts_dir/summary.md"
 fi
-
