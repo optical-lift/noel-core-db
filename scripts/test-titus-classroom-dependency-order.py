@@ -74,6 +74,7 @@ def exercise(label: str, marker: str, ordered_sources: list[str]) -> None:
             "matrix": str(root / "matrix"),
             "schedule": str(root / "schedule"),
             "recurrence_correction": str(root / "recurrence-correction"),
+            "schedule_discovery_correction": str(root / "schedule-discovery-correction.sql"),
             "candidate_migration": str(out),
             "MIGRATION_VERSION": (
                 "held-titus-institutional-classroom-matrix"
@@ -85,6 +86,8 @@ def exercise(label: str, marker: str, ordered_sources: list[str]) -> None:
                 )
             ),
         })
+        correction = root / "schedule-discovery-correction.sql"
+        correction.write_bytes(b"-- schedule-discovery-correction\n")
         subprocess.run(
             ["bash", "-c", "set -euo pipefail\n" + snippet],
             env=env,
@@ -95,6 +98,8 @@ def exercise(label: str, marker: str, ordered_sources: list[str]) -> None:
             b"SET app.shared_course_clone = 'approved';\n"
             + b"".join(b"\n" + fixtures[name] for name in ordered_sources)
         )
+        if label == "schedule-with-recurrence":
+            expected += b"\n" + correction.read_bytes()
         if out.read_bytes() != expected:
             raise SystemExit(f"{label}: extracted workflow emitted unexpected migration bytes")
 

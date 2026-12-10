@@ -194,6 +194,7 @@ def pinned_composition_regression(tmp: Path) -> None:
         "u1": str(u1_root / "candidates/shared-teaching-course-clean-cutover-v1"),
         "matrix": str(schedule_root / "candidates/shared-titus-institution-delivery-rights-v1"),
         "schedule": str(schedule_root / "candidates/shared-teaching-offering-occurrence-v1"),
+        "schedule_discovery_correction": str(ROOT / "candidates/shared-teaching-offering-occurrence-v1/scheduled_discovery_transaction_mode.sql"),
         "candidate_migration": str(out),
         "MIGRATION_VERSION": "held-titus-scheduled-offering-delivery",
     })
@@ -218,7 +219,7 @@ def pinned_composition_regression(tmp: Path) -> None:
     })
     run(["bash", "-c", "set -euo pipefail\n" + compose], cwd=tmp, env=corrected_env)
     corrected_hash = run(["git", "hash-object", str(corrected)], cwd=ROOT).stdout.strip()
-    if corrected_hash != "d81fafd42e4165104f393226d24c3ed4825fe323":
+    if corrected_hash != "90a7489ff0b032db091581b473b159d32e0881f9":
         raise SystemExit(f"dependent corrected composition changed: {corrected_hash}")
 
 

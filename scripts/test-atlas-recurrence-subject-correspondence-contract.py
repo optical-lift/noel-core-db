@@ -17,6 +17,9 @@ REPRODUCTION = CANDIDATE_DIR / "reproduction.sql"
 POSTCONDITIONS = CANDIDATE_DIR / "postconditions.sql"
 REPRODUCTION_V2 = CANDIDATE_DIR / "reproduction_v2.sql"
 POSTCONDITIONS_V2 = CANDIDATE_DIR / "postconditions_v2.sql"
+SCHEDULE_CANDIDATE_DIR = ROOT / "candidates/shared-teaching-offering-occurrence-v1"
+SCHEDULE_CANDIDATE = SCHEDULE_CANDIDATE_DIR / "candidate.sql"
+SCHEDULE_CORRECTION = SCHEDULE_CANDIDATE_DIR / "scheduled_discovery_transaction_mode.sql"
 WORKFLOW = ROOT / ".github/workflows/production-schema-clone-validation.yml"
 
 base = BASE.read_text(encoding="utf-8")
@@ -26,6 +29,17 @@ post = POSTCONDITIONS.read_text(encoding="utf-8")
 reproduction_v2 = REPRODUCTION_V2.read_text(encoding="utf-8")
 post_v2 = POSTCONDITIONS_V2.read_text(encoding="utf-8")
 workflow = WORKFLOW.read_text(encoding="utf-8")
+
+schedule_source = subprocess.check_output([
+    "git", "show", "839b36dc9dfcfb6aab47998875ceb0ba295d1bad:candidates/shared-teaching-offering-occurrence-v1/candidate.sql"
+], cwd=ROOT, text=True)
+assert "shared_teaching_scheduled_class_discovery_self_api_v1(" in schedule_source
+discovery_start = schedule_source.index("CREATE FUNCTION public.shared_teaching_scheduled_class_discovery_self_api_v1(")
+discovery_header = schedule_source[discovery_start:schedule_source.index("AS $read$", discovery_start)]
+assert "LANGUAGE plpgsql STABLE SECURITY DEFINER" in discovery_header, "original schedule discovery must remain STABLE"
+assert SCHEDULE_CORRECTION.read_text(encoding="utf-8") == (
+    "ALTER FUNCTION public.shared_teaching_scheduled_class_discovery_self_api_v1(uuid, uuid, uuid) VOLATILE;\n"
+), "transaction-mode correction must be exactly one approved statement"
 
 
 def function_body(source: str, name: str) -> str:
@@ -115,6 +129,7 @@ def blob(path: Path) -> str:
 # Historical proof packets remain byte-exact; v2 is the only execution path.
 assert blob(REPRODUCTION) == "f8cb04cd4b42fde27347b559aec6777ad120c5e5"
 assert blob(POSTCONDITIONS) == "f37480189b098a52e43533155987e34517192a29"
+assert blob(SCHEDULE_CORRECTION) == "b3de1f95ff36cf3a46315ad276e90e4c71d5a445"
 assert fixture_constructor(reproduction_v2) == fixture_constructor(post_v2), \
     "baseline and postcondition SQL must share the corrected native Ledger constructor"
 constructor = fixture_constructor(reproduction_v2)
@@ -173,7 +188,9 @@ for fragment in (
     "shared_titus_scheduled_offering_delivery_subject_correspondence_clone_only_v1",
     "e8377482ce37cba6f27b70fa63d97bb20f5b66aa",
     "a6c87d586cd1205583ac1b430de90a0a241f1844",
-    "d81fafd42e4165104f393226d24c3ed4825fe323",
+    "90a7489ff0b032db091581b473b159d32e0881f9",
+    "90a7489ff0b032db091581b473b159d32e0881f9",
+    "b3de1f95ff36cf3a46315ad276e90e4c71d5a445",
     '"*_${migration_name}.sql"',
     "verify-exact-git-provenance.py",
     "--admitted-commit f49b576335ec8cabc2b2371f34066b080c70ad65",

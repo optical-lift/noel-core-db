@@ -102,11 +102,13 @@ required = [
     'Production schema validation request: Shared Titus scheduled Offering delivery with universal recurrence correspondence',
     'recurrence_candidate_sha',
     'recurrence_source_blob',
+    'schedule_discovery_correction_blob',
     'held-titus-scheduled-offering-delivery-subject-correspondence',
     'Checkout held canonical recurrence correction',
     'path: recurrence-correction',
     'candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/candidate.sql',
     'd81fafd42e4165104f393226d24c3ed4825fe323',
+    '90a7489ff0b032db091581b473b159d32e0881f9',
 ]
 for fragment in required:
     if fragment not in workflow:
@@ -1392,6 +1394,7 @@ for fragment in (
     'shared_titus_scheduled_offering_delivery_subject_correspondence_clone_only_v1',
     "'reproduction_blob':'541874a36566e527e909ab8e0144efd5298a413f'",
     "'postconditions_blob':'41ed2468526c71461228a7c84ddc24e910208454'",
+    "'schedule_discovery_correction_blob':'b3de1f95ff36cf3a46315ad276e90e4c71d5a445'",
     'reproduction_v2.sql=541874a36566e527e909ab8e0144efd5298a413f',
     'postconditions_v2.sql=41ed2468526c71461228a7c84ddc24e910208454',
     "'derived_schedule_probe_blob':'3b8376caccfb55d49c0809778c128a74c3674854'",
@@ -1403,6 +1406,7 @@ for fragment in (
 for fragment in (
     'universal_recurrence_proof=false',
     'expected_composition=d81fafd42e4165104f393226d24c3ed4825fe323',
+    'expected_composition=90a7489ff0b032db091581b473b159d32e0881f9',
     'expected_composition=965dbecfcc3010e4e0c933b229fefbae25b2fee1',
     'recurrence-baseline-reproduction-receipt.txt',
     'reproduction_v2.sql',
