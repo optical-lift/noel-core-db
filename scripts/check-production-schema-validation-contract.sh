@@ -282,6 +282,7 @@ for fragment in (
 for fragment in (
     'REFUSE unpinned or privileged private Person capacity clone proof',
     'REFUSE unpinned or privileged existing Person capacity lifecycle clone proof',
+    'REFUSE unpinned or privileged composed Person capacity lifecycle clone proof',
     'private_capacity_variant',
     'existing_person_capacity_lifecycle_probe',
     'existing_person_capacity_guard_composed_probe',
