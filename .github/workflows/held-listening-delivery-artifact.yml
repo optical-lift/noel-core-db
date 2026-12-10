@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - "candidates/shared-listening-delivery-artifact-v1/**"
+      - "candidates/shared-transcript-outbound-worker-v1/**"
       - "validation/shared-listening-delivery-artifact-v1/**"
       - ".github/workflows/held-listening-delivery-artifact.yml"
 permissions:
@@ -69,4 +70,59 @@ jobs:
           # Actual password-authenticated dedicated role on the SAME disposable PG17 service.
           # Temporary credential stays in memory and is removed before success.
           python3 candidates/shared-listening-delivery-artifact-v1/verify_private_callback_runtime_signed.py --isolated --db-url postgresql://postgres:ephemeral-fixture-only@127.0.0.1:5432/postgres
+          # Held pure lease kernel, no canonical job writes or new runtime grants.
+          # Existing fixture already establishes all five denial principals.
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/job_persistence_fixture.sql
+          # Same disposable PostgreSQL service; exact atomic assembly rollback before staged proof.
+          python3 candidates/shared-transcript-outbound-worker-v1/verify_canonical_outbound_worker_package.py
+          atomic_sql="$(mktemp)"
+          python3 candidates/shared-transcript-outbound-worker-v1/verify_canonical_outbound_worker_package.py --rollback-only >"$atomic_sql"
+          psql -X -v ON_ERROR_STOP=1 -f "$atomic_sql"
+          rm -f "$atomic_sql"
+          echo "PASS exact atomic package applied and rolled back before staged proof"
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/lease_transition_kernel.sql
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/lease_transition_kernel_proof.sql
+          # Canonical-row persistence tranche, still synthetic only.
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/job_persistence_candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/job_persistence_proof.sql
+          # Source identity/authorization gate; no submission or worker grant.
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/job_source_authority_candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/job_source_authority_proof.sql
+          # Internal workspace assignment and source-bound job submission.
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/job_submission_candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/job_submission_proof.sql
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/job_assignment_revision_proof.sql
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/worker_identity_candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/worker_identity_proof.sql
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/worker_recovery_candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/worker_recovery_proof.sql
+          # Actual simultaneous PostgreSQL connections on the existing disposable service.
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/worker_concurrency_fixture.sql
+          python3 candidates/shared-transcript-outbound-worker-v1/worker_concurrency_proof.py
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/native_completion_fence_candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/native_completion_fence_proof.sql
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/native_completion_contention_fixture.sql
+          python3 candidates/shared-transcript-outbound-worker-v1/native_completion_contention_proof.py
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/render_input_validation_candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/render_input_validation_proof.sql
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/render_intent_persistence_candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/render_intent_persistence_proof.sql
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/render_acquisition_candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/render_acquisition_proof.sql
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/render_atomic_completion_candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/render_atomic_completion_proof.sql
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/native_completion_fence_proof.sql
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/render_recovery_candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/render_recovery_proof.sql
+          # Same disposable PG17 service and existing callback LOGIN proof;
+          # exact third-function temporary grant, revoked before exit.
+          python3 candidates/shared-transcript-outbound-worker-v1/verify_managed_completion_signed.py --isolated --db-url postgresql://postgres:ephemeral-fixture-only@127.0.0.1:5432/postgres
+          # Same isolated service, actual worker and callback LOGIN; fictional Auth only.
+          python3 candidates/shared-transcript-outbound-worker-v1/verify_worker_login.py --isolated --db-url postgresql://postgres:ephemeral-fixture-only@127.0.0.1:5432/postgres
+          # Existing selected callback, actual application psycopg transaction and fixed transport.
+          proof_dir=candidates/shared-transcript-outbound-worker-v1/application-proof
+          python3 "$proof_dir/verify_source_pins.py"
+          python3 -m venv "$RUNNER_TEMP/held-selected-app-python"
+          "$RUNNER_TEMP/held-selected-app-python/bin/python" -m pip install --require-hashes --only-binary=:all: -r "$proof_dir/source/requirements-private-callback.lock"
+          env -u PGHOST -u PGPORT -u PGUSER -u PGPASSWORD -u PGDATABASE "$RUNNER_TEMP/held-selected-app-python/bin/python" "$proof_dir/verify_selected_application.py" --isolated --db-url postgresql://postgres:ephemeral-fixture-only@127.0.0.1:5432/postgres
           echo "Synthetic isolated PostgreSQL only; no production clone, real signed Auth, media, publication or release."

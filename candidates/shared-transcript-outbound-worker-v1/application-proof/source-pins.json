@@ -1,0 +1,14 @@
+{
+  "transcript_core_commit": "9c34c60d32c8cb6e7142225bc373edd54ca308a0",
+  "source": {
+    "outbound_worker.py": "7fc4210112d4866fd4ca9d6e2b8927759b72af0e",
+    "outbound_job_transport.py": "be56074241b475fb388b7c41f705b0acd8a93db9",
+    "native_listening_source_evidence.py": "a9b7d149c61d0dc5275cf33fc310493063d7fce6",
+    "private_native_callback_executor.py": "07fed6d6cd996cc9070d93216a4da61573fe010c",
+    "private_native_callback_transaction.py": "a8bf3b4aa8175b97243c1c11342989b85c205ad7",
+    "private_native_callback_host.py": "586c6f6cd1df098bdd8e8e48a8baaf354b23d707",
+    "requirements-private-callback.lock": "f67223728d8d87f2c38d9890725b46594dcd5e57"
+  },
+  "previous_application_helper_commit": "420ded1cfbe5b9a5fa218fddb590068bd12674cf",
+  "previous_application_helper_blob": "87686a932ce804a12357f1b3e7fffdc17ed46b3d"
+}
