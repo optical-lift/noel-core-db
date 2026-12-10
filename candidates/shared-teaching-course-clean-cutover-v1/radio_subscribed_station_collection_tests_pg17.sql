@@ -53,8 +53,8 @@ BEGIN
  OR r->'subscriptions'->0->>'stationId' IS DISTINCT FROM 'f3000000-0000-4000-8000-000000000001'
  OR r->'subscriptions'->2->>'stationId' IS DISTINCT FROM 'f3000000-0000-4000-8000-000000000002'
  OR r->'subscriptions'->0->>'programName' IS DISTINCT FROM 'First fictional program'
- OR r->'subscriptions'->2->>'programId' IS DISTINCT FROM 'null'::jsonb
- OR r->'subscriptions'->2->>'programName' IS DISTINCT FROM 'null'::jsonb
+ OR r->'subscriptions'->2->>'programId' IS DISTINCT FROM NULL
+ OR r->'subscriptions'->2->>'programName' IS DISTINCT FROM NULL
  THEN RAISE EXCEPTION 'subscription projection missing or mixed station originals'; END IF;
 END $subscriber$;
 -- The Course author and membership issuer gets no subscriptions by those facts.
