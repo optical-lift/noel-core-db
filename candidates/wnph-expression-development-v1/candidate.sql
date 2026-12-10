@@ -1053,16 +1053,23 @@ BEGIN
   ) ORDER BY CASE p.scope_kind WHEN 'publishing_house' THEN 1 WHEN 'development_mode' THEN 2 WHEN 'methodology' THEN 3 WHEN 'expression' THEN 4 ELSE 5 END,p.canonical_key,p.profile_version),'[]'::jsonb)
   INTO v_profiles
   FROM wnph.expression_development_profiles p
-  WHERE NOT EXISTS (SELECT 1 FROM wnph.expression_development_profiles n WHERE n.supersedes_profile_id=p.id)
-    AND ((p.scope_kind='publishing_house')
-      OR (p.scope_kind='development_mode' AND p.scope_key=v_workspace.development_mode)
-      OR (p.scope_kind='methodology' AND EXISTS (
-        SELECT 1 FROM wnph.expression_development_workspace_profiles a WHERE a.workspace_id=v_workspace.id
-          AND a.profile_id=p.id AND a.application_status='adopted'
-          AND NOT EXISTS (SELECT 1 FROM wnph.expression_development_workspace_profiles z WHERE z.supersedes_link_id=a.id)))
-      OR (p.scope_kind='expression' AND p.scope_expression_id=v_workspace.expression_id)
-      OR (p.scope_kind='passage' AND p.scope_expression_id=v_workspace.expression_id
-        AND p.scope_key=ANY(coalesce(p_context_block_keys,ARRAY[]::text[]))));
+  WHERE (
+    -- An adopted methodology is a pinned version. Newer profile versions do
+    -- not replace it until a new adoption link explicitly supersedes it.
+    (p.scope_kind='methodology' AND EXISTS (
+      SELECT 1 FROM wnph.expression_development_workspace_profiles a
+      WHERE a.workspace_id=v_workspace.id AND a.profile_id=p.id AND a.application_status='adopted'
+        AND NOT EXISTS (SELECT 1 FROM wnph.expression_development_workspace_profiles z WHERE z.supersedes_link_id=a.id)))
+    OR (
+      p.scope_kind<>'methodology'
+      AND NOT EXISTS (SELECT 1 FROM wnph.expression_development_profiles n WHERE n.supersedes_profile_id=p.id)
+      AND ((p.scope_kind='publishing_house')
+        OR (p.scope_kind='development_mode' AND p.scope_key=v_workspace.development_mode)
+        OR (p.scope_kind='expression' AND p.scope_expression_id=v_workspace.expression_id)
+        OR (p.scope_kind='passage' AND p.scope_expression_id=v_workspace.expression_id
+          AND p.scope_key=ANY(coalesce(p_context_block_keys,ARRAY[]::text[]))))
+    )
+  );
 
   WITH ordered AS (
     SELECT e.id,e.workspace_id,e.event_kind,e.record_key,e.payload,o.revision,e.event_ordinal,
