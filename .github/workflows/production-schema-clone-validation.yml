@@ -471,6 +471,20 @@ jobs:
                   handle.write('candidate_sha='+expected['candidate_sha']+'\n')
               raise SystemExit(0)
 
+          if title == 'Production schema validation request: Atlas existing Person capacity lifecycle guard correction':
+              expected = {'diagnostic_scope':'atlas_existing_person_capacity_lifecycle_guard_correction_clone_only_v1',
+                          'release_lane':'atlas','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'588256e9d8cc16f17dd8836624458e86b646f2f4',
+                          'migration_blob':'7852bf8ec02c8d9f444a918977a3e608904c1589',
+                          'fixture_blob':'78a163e06573a85fbdaf7c4e62dfbd0dfe4ccd5d',
+                          'proof_blob':'823887cd2002aeca839dced7070d94a49f13e708'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held existing Person capacity guard correction clone authorization required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=20261210214500\nrelease_lane=atlas\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
           if title == 'Production schema validation request: Atlas held cumulative Person planning evidence':
               expected = {'diagnostic_scope':'atlas_personal_cumulative_planning_evidence_clone_only_v1',
                           'release_lane':'atlas','production_target':'zirqkouammpwxlqfbsvf',
