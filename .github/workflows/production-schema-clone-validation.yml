@@ -81,8 +81,8 @@ jobs:
                           'foundation_candidate_sha':'4e0585e1db414365db3f4fd957548cb64acf2d9b',
                           'recurrence_candidate_sha':'e8377482ce37cba6f27b70fa63d97bb20f5b66aa',
                           'recurrence_source_blob':'a6c87d586cd1205583ac1b430de90a0a241f1844',
-                          'reproduction_blob':'f8cb04cd4b42fde27347b559aec6777ad120c5e5',
-                          'postconditions_blob':'f37480189b098a52e43533155987e34517192a29',
+                          'reproduction_blob':'541874a36566e527e909ab8e0144efd5298a413f',
+                          'postconditions_blob':'41ed2468526c71461228a7c84ddc24e910208454',
                           'derived_schedule_probe_blob':'3b8376caccfb55d49c0809778c128a74c3674854',
                           'derived_validator_blob':'5c41e016672461f175d8383ef6570571f85fcbe0',
                           'schedule_sql_blob':'6f530d5ad125d074a69eaf6b9dcd411bc586da2b',
@@ -913,7 +913,9 @@ jobs:
                 --validator-commit "$validator_head" \
                 --source-pin candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/candidate.sql=a6c87d586cd1205583ac1b430de90a0a241f1844 \
                 --pin candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/reproduction.sql=f8cb04cd4b42fde27347b559aec6777ad120c5e5 \
-                --pin candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/postconditions.sql=f37480189b098a52e43533155987e34517192a29
+                --pin candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/postconditions.sql=f37480189b098a52e43533155987e34517192a29 \
+                --pin candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/reproduction_v2.sql=541874a36566e527e909ab8e0144efd5298a413f \
+                --pin candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/postconditions_v2.sql=41ed2468526c71461228a7c84ddc24e910208454
             fi
             test "$(git -C titus-u1 rev-parse HEAD)" = 9847add22ef2174ddfa302453dad86d82a7e8c5a
             u1="titus-u1/candidates/shared-teaching-course-clean-cutover-v1"
