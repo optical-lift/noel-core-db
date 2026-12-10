@@ -273,7 +273,7 @@ for fragment in (
     'REFUSE unpinned or privileged existing Person capacity lifecycle clone proof',
     'private_capacity_variant',
     'existing_person_capacity_lifecycle_probe',
-    'private_person_capacity_extracted_clone_only_v1',
+    'private_person_capacity_(baseline|extracted)_clone_only_v1',
     'atlas_existing_person_capacity_lifecycle_clone_only_v1',
     'PASS existing Person capacity lifecycle under genuine local session claims and authenticated SQL role; no Work mutations',
     'complete normalized traces externally',
