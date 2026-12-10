@@ -172,6 +172,9 @@ def pinned_composition_regression(tmp: Path) -> None:
     candidate_archive(schedule_root)
     u1_root.mkdir()
     u1_commit = "9847add22ef2174ddfa302453dad86d82a7e8c5a"
+    # Source CI starts from a shallow checkout. Fetch the separately pinned
+    # held U1 tree with ordinary repository read access before archiving it.
+    run(["git", "fetch", "--no-tags", "--depth=1", "origin", u1_commit], cwd=ROOT)
     members = ["candidates/shared-teaching-course-clean-cutover-v1"]
     archive = subprocess.run(["git", "archive", u1_commit, *members], cwd=ROOT,
                              check=True, stdout=subprocess.PIPE).stdout
