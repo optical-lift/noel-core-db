@@ -322,7 +322,16 @@ begin
   select coalesce(jsonb_agg(jsonb_build_object(
     'id',b.id,'title',b.title,'blockKind',b.block_kind,'startsAt',b.starts_at,'endsAt',b.ends_at,
     'blocksCapacity',b.blocks_capacity,'context',nullif(b.metadata->>'userContext',''),
-    'sourceKey',b.source_id,'sourceEvidenceId',case when b.metadata->>'sourceEvidenceId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
+    'sourceKey',b.source_id,'sourceEvidenceId',case
+      when b.metadata->>'sourceEvidenceId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+       and exists(
+         select 1 from atlas.evidence_records e
+         where e.id=(b.metadata->>'sourceEvidenceId')::uuid
+           and e.scope_kind='person' and e.scope_id=v_person_id
+       )
+      then (b.metadata->>'sourceEvidenceId')::uuid
+      else null
+    end,
     'createdAt',b.created_at,'updatedAt',b.updated_at
   ) order by b.starts_at,b.created_at,b.id),'[]'::jsonb)
   into v_items
@@ -485,3 +494,4 @@ begin
   );
 end;
 $function$;
+
