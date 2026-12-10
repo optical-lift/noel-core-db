@@ -6,6 +6,7 @@ to the candidate; this test makes sure those packets and key boundaries remain
 present in ordinary source CI.
 """
 from pathlib import Path
+import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -176,6 +177,7 @@ for fragment in (
     '"*_${migration_name}.sql"',
     "verify-exact-git-provenance.py",
     "--admitted-commit f49b576335ec8cabc2b2371f34066b080c70ad65",
+    "--admitted-commit 16f9cef372fd3aad28f70a247c7331ea022167bf",
     "--validator-commit \"$validator_head\"",
     "--source-pin candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/candidate.sql=a6c87d586cd1205583ac1b430de90a0a241f1844",
     "--pin candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/reproduction.sql=f8cb04cd4b42fde27347b559aec6777ad120c5e5",
@@ -184,6 +186,56 @@ for fragment in (
     "--pin candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/postconditions_v2.sql=41ed2468526c71461228a7c84ddc24e910208454",
 ):
     assert fragment in workflow, f"dependent protected package provenance missing: {fragment}"
+
+
+def provenance_commands(text: str) -> list[list[str]]:
+    lines = text.splitlines()
+    commands = []
+    for index, line in enumerate(lines):
+        if "verify-exact-git-provenance.py" not in line:
+            continue
+        chunk = [line]
+        cursor = index
+        while chunk[-1].rstrip().endswith("\\") and cursor + 1 < len(lines):
+            cursor += 1
+            chunk.append(lines[cursor])
+        commands.append(chunk)
+    return commands
+
+
+def check_split_admissions(text: str, source_label: str) -> None:
+    commands = provenance_commands(text)
+    assert len(commands) == 2, f"{source_label} must invoke both exact provenance admissions"
+    old, revised = commands
+    old_text, revised_text = "\n".join(old), "\n".join(revised)
+    assert "--admitted-commit f49b576335ec8cabc2b2371f34066b080c70ad65" in old_text
+    assert "--admitted-commit 16f9cef372fd3aad28f70a247c7331ea022167bf" in revised_text
+    old_pins = re.findall(r"--pin (\S+)", old_text)
+    revised_pins = re.findall(r"--pin (\S+)", revised_text)
+    assert old_pins == [
+        "candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/reproduction.sql=f8cb04cd4b42fde27347b559aec6777ad120c5e5",
+        "candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/postconditions.sql=f37480189b098a52e43533155987e34517192a29",
+    ], f"{source_label} original admission contains the wrong proof group"
+    assert revised_pins == [
+        "candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/reproduction_v2.sql=541874a36566e527e909ab8e0144efd5298a413f",
+        "candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/postconditions_v2.sql=41ed2468526c71461228a7c84ddc24e910208454",
+    ], f"{source_label} revised admission contains the wrong proof group"
+    source_commit = ("--source-commit \"$recurrence_head\"" if "$recurrence_head" in old_text
+                     else "--source-commit e8377482ce37cba6f27b70fa63d97bb20f5b66aa")
+    validator_commit = ("--validator-commit \"$validator_head\"" if "$validator_head" in old_text
+                        else "--validator-commit \"$VALIDATOR_HEAD\"")
+    shared = (
+        source_commit,
+        validator_commit,
+        "--source-pin candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/candidate.sql=a6c87d586cd1205583ac1b430de90a0a241f1844",
+    )
+    for fragment in shared:
+        assert fragment in old_text and fragment in revised_text, \
+            f"{source_label} provenance invocations diverged: {fragment}"
+
+
+check_split_admissions(workflow, "protected workflow")
+check_split_admissions((ROOT / "scripts/validate-production-schema-clone.sh").read_text(), "local harness")
 schedule_branch = workflow.index("# Exact scheduled Offering acceptance package")
 if workflow.index("cat recurrence-correction/candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/candidate.sql", schedule_branch) > workflow.index('cat "$u1/titus_account_context_candidate.sql"', schedule_branch):
     raise AssertionError("recurrence correction must precede Titus SQL in the dependent composition")

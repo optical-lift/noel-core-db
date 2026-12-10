@@ -11,11 +11,58 @@ fi
 
 python3 - <<'PY'
 from pathlib import Path
+import re
 
 workflow = Path('.github/workflows/production-schema-clone-validation.yml').read_text()
 harness = Path('scripts/validate-production-schema-clone.sh').read_text()
 comparator = Path('scripts/compare-schema-lint.py').read_text()
 errors = []
+
+def provenance_commands(source):
+    lines = source.splitlines()
+    commands = []
+    for index, line in enumerate(lines):
+        if 'verify-exact-git-provenance.py' not in line:
+            continue
+        command = [line]
+        cursor = index
+        while command[-1].rstrip().endswith('\\') and cursor + 1 < len(lines):
+            cursor += 1
+            command.append(lines[cursor])
+        commands.append('\n'.join(command))
+    return commands
+
+def check_split_provenance(source, label):
+    commands = provenance_commands(source)
+    if len(commands) != 2:
+        errors.append(f'{label} must run both original and revised provenance admissions')
+        return
+    original, revised = commands
+    expected_original = [
+        'candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/reproduction.sql=f8cb04cd4b42fde27347b559aec6777ad120c5e5',
+        'candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/postconditions.sql=f37480189b098a52e43533155987e34517192a29',
+    ]
+    expected_revised = [
+        'candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/reproduction_v2.sql=541874a36566e527e909ab8e0144efd5298a413f',
+        'candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/postconditions_v2.sql=41ed2468526c71461228a7c84ddc24e910208454',
+    ]
+    if '--admitted-commit f49b576335ec8cabc2b2371f34066b080c70ad65' not in original:
+        errors.append(f'{label} original proofs must use their original admission')
+    if '--admitted-commit 16f9cef372fd3aad28f70a247c7331ea022167bf' not in revised:
+        errors.append(f'{label} revised proofs must use the revised admission')
+    if re.findall(r'--pin (\S+)', original) != expected_original:
+        errors.append(f'{label} original admission has an incorrect proof-pin group')
+    if re.findall(r'--pin (\S+)', revised) != expected_revised:
+        errors.append(f'{label} revised admission has an incorrect proof-pin group')
+    source_commit = '--source-commit "$recurrence_head"' if '$recurrence_head' in original else '--source-commit e8377482ce37cba6f27b70fa63d97bb20f5b66aa'
+    validator_commit = '--validator-commit "$validator_head"' if '$validator_head' in original else '--validator-commit "$VALIDATOR_HEAD"'
+    source_pin = '--source-pin candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/candidate.sql=a6c87d586cd1205583ac1b430de90a0a241f1844'
+    for fragment in (source_commit, validator_commit, source_pin):
+        if fragment not in original or fragment not in revised:
+            errors.append(f'{label} provenance invocations diverge at {fragment}')
+
+check_split_provenance(workflow, 'Protected workflow')
+check_split_provenance(harness, 'Local harness')
 
 on_block = workflow.split('on:', 1)[1].split('\npermissions:', 1)[0] if 'on:' in workflow and '\npermissions:' in workflow else ''
 if 'issues:' not in on_block:
