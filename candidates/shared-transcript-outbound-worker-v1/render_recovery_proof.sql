@@ -645,7 +645,7 @@ END $owner_preflight$;
 -- This is a proof of a candidate migration-only correction, not an
 -- authorization to add SET/INHERIT/CREATE to a live role or runtime.
 GRANT fixture_outbound_migration_writer TO fixture_outbound_migration_admin
- WITH ADMIN TRUE, SET TRUE, INHERIT TRUE;
+ WITH SET TRUE, INHERIT TRUE;
 DO $create_preflight$
 BEGIN
  IF NOT pg_has_role(current_user,'fixture_outbound_migration_writer','SET')
@@ -662,7 +662,7 @@ ALTER FUNCTION fixture_outbound_migration_schema.fixed() OWNER TO fixture_outbou
 CREATE OR REPLACE FUNCTION fixture_outbound_migration_schema.fixed() RETURNS integer LANGUAGE sql AS 'SELECT 2';
 REVOKE CREATE ON SCHEMA fixture_outbound_migration_schema FROM fixture_outbound_migration_writer;
 GRANT fixture_outbound_migration_writer TO fixture_outbound_migration_admin
- WITH ADMIN TRUE, SET FALSE, INHERIT FALSE;
+ WITH SET FALSE, INHERIT FALSE;
 DO $owner_postflight$
 BEGIN
  IF pg_has_role(current_user,'fixture_outbound_migration_writer','SET')
