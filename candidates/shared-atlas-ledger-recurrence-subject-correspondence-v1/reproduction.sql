@@ -24,10 +24,11 @@ begin
     'validation-recurrence-ledger-'||v_case,'Fictional recurrence fixture','active');
   insert into ledger.recurrence_series(
     id,ledger_id,stable_key,title,occurrence_type,frequency,interval_count,timezone_name,
-    effective_start_date,weekdays,month_ordinals,all_day,series_state
+    effective_start_date,weekdays,month_ordinals,all_day,local_start_time,local_end_time,series_state
   ) values(
     series_id,ledger_id,'validation-recurrence-series-'||v_case,'Fictional recurrence fixture',
-    'teaching_session','daily',1,'UTC',date '2027-01-11','{}'::smallint[],'{}'::smallint[],true,'active'
+    'teaching_session','daily',1,'UTC',date '2027-01-11','{}'::smallint[],'{}'::smallint[],false,
+    time '19:00',time '20:30','active'
   );
   insert into ledger.recurrence_instances(
     id,recurrence_series_id,source_local_date,local_date,expected_start_at,expected_end_at,schedule_state
