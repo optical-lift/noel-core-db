@@ -46,5 +46,29 @@ for fragment in (
     if fragment not in witness:
         raise SystemExit("Missing lifecycle correction witness: " + fragment)
 
+workflow = Path(".github/workflows/production-schema-clone-validation.yml").read_text()
+harness = Path("scripts/validate-production-schema-clone.sh").read_text()
+for fragment in (
+    "Atlas existing Person capacity lifecycle guard correction",
+    "atlas_existing_person_capacity_lifecycle_guard_correction_clone_only_v1",
+    "'candidate_sha':'badfb760b9ae3e5fb40e49dceac1cee47724f3ff'",
+    "'migration_blob':'1e44eb0d715467f92f2f33470a33f910dc364560'",
+    "'fixture_blob':'78a163e06573a85fbdaf7c4e62dfbd0dfe4ccd5d'",
+    "'proof_blob':'006b3c5cf0cf7021c4df98ca68873447e809cd00'",
+    "REQUEST_ACTOR'] != os.environ['REPO_OWNER']",
+):
+    if fragment not in workflow:
+        raise SystemExit("Missing exact owner-only protected scope admission: " + fragment)
+for fragment in (
+    "existing_person_capacity_guard_correction_probe=true",
+    "badfb760b9ae3e5fb40e49dceac1cee47724f3ff",
+    "1e44eb0d715467f92f2f33470a33f910dc364560",
+    "006b3c5cf0cf7021c4df98ca68873447e809cd00",
+    "existing-person-capacity-guard-correction-trace.json",
+    "validate_existing_person_capacity_lifecycle_guard_correction.py",
+):
+    if fragment not in harness:
+        raise SystemExit("Missing exact held clone executor binding: " + fragment)
+
 print("PASS held Person capacity metadata, finite interval, live-session source contract and rolled-back lifecycle witness.")
 
