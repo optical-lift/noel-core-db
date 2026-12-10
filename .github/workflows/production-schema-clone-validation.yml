@@ -81,6 +81,10 @@ jobs:
                           'foundation_candidate_sha':'4e0585e1db414365db3f4fd957548cb64acf2d9b',
                           'recurrence_candidate_sha':'e8377482ce37cba6f27b70fa63d97bb20f5b66aa',
                           'recurrence_source_blob':'a6c87d586cd1205583ac1b430de90a0a241f1844',
+                          'reproduction_blob':'f8cb04cd4b42fde27347b559aec6777ad120c5e5',
+                          'postconditions_blob':'f37480189b098a52e43533155987e34517192a29',
+                          'derived_schedule_probe_blob':'3b8376caccfb55d49c0809778c128a74c3674854',
+                          'derived_validator_blob':'5c41e016672461f175d8383ef6570571f85fcbe0',
                           'schedule_sql_blob':'6f530d5ad125d074a69eaf6b9dcd411bc586da2b',
                           'fixture_blob':'0b6124ee5aaba39dfce8c34e98f4af51d5b4db47',
                           'probe_blob':'0150e5bf742c85ee3a5f00e1a09ac26d8cf7b0c3',
@@ -89,7 +93,7 @@ jobs:
                           'signed_setup_blob':'d5d5fe944f42085a3c4d3acfd9e7f88a4d935aae',
                           'signed_participation_blob':'9f84a64023b019c85d07926b838bc730139d9333',
                           'derived_participation_blob':'4d057865ab2b66e796edfb39d00c48b5d073e91e',
-                          'derived_runner_blob':'650e590489d6a5e2a7b81be654cde96b05fb486d',
+                          'derived_runner_blob':'599454f91fd083275ecf2b5f8362965a3044cd12',
                           'derived_setup_blob':'a96dff6c1bb5932abbb66a89c5d6cb76be470307',
                           'class_outline_helper_blob':'795dbf7d72ac7cf9e64e047cab2bf3e4eebbb0ef',
                           'receipt_validator_blob':'edcc59a84890c0708bc5617c6996503c6fbab0f9'}
@@ -99,6 +103,7 @@ jobs:
                   handle.write('migration_version=held-titus-scheduled-offering-delivery-subject-correspondence\nrelease_lane=shared\n')
                   handle.write('candidate_sha='+expected['candidate_sha']+'\n')
                   handle.write('recurrence_candidate_sha='+expected['recurrence_candidate_sha']+'\n')
+                  handle.write('universal_recurrence_proof=1\n')
               raise SystemExit(0)
 
           if title == 'Production schema validation request: Shared Titus institutional classroom matrix':
@@ -900,6 +905,8 @@ jobs:
               git -C recurrence-correction fetch --no-tags --depth=64 origin main
               git -C recurrence-correction merge-base --is-ancestor "$recurrence_head" FETCH_HEAD
               test "$(git -C recurrence-correction hash-object candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/candidate.sql)" = a6c87d586cd1205583ac1b430de90a0a241f1844
+              test "$(git hash-object candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/reproduction.sql)" = f8cb04cd4b42fde27347b559aec6777ad120c5e5
+              test "$(git hash-object candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/postconditions.sql)" = f37480189b098a52e43533155987e34517192a29
             fi
             test "$(git -C titus-u1 rev-parse HEAD)" = 9847add22ef2174ddfa302453dad86d82a7e8c5a
             u1="titus-u1/candidates/shared-teaching-course-clean-cutover-v1"
@@ -927,16 +934,26 @@ jobs:
             test "$(git hash-object "$schedule/signed_schedule_probe.mjs")" = 0150e5bf742c85ee3a5f00e1a09ac26d8cf7b0c3
             test "$(git hash-object "$schedule/schedule_contract.test.mjs")" = c6550155134b135581703717dde1a1f536afc4ae
             test "$(git hash-object candidate/scripts/validate-atlas-c1-signed-http.py)" = 1b82e698705e473280f1fc55b0e762bce243effb
+            overlay_args=()
+            if [[ "$MIGRATION_VERSION" == "held-titus-scheduled-offering-delivery-subject-correspondence" ]]; then
+              overlay_args+=(--universal-recurrence-proof)
+            fi
             python3 scripts/prepare-titus-scheduled-offering-overlay.py \
               --candidate-matrix-dir "$matrix" \
               --candidate-schedule-dir "$schedule" \
               --candidate-root candidate \
-              --output-root "$overlay"
-            test "$(git hash-object "$overlay/candidates/shared-titus-institution-delivery-rights-v1/run_institution_scenario.mjs")" = 650e590489d6a5e2a7b81be654cde96b05fb486d
+              --output-root "$overlay" "${overlay_args[@]}"
             test "$(git hash-object "$overlay/candidates/shared-titus-institution-delivery-rights-v1/signed_participation_probe.mjs")" = 4d057865ab2b66e796edfb39d00c48b5d073e91e
             test "$(git hash-object "$overlay/candidates/shared-titus-institution-delivery-rights-v1/signed_institution_setup.mjs")" = a96dff6c1bb5932abbb66a89c5d6cb76be470307
             test "$(git hash-object "$overlay/scripts/titus-schedule-class-outline.mjs")" = 795dbf7d72ac7cf9e64e047cab2bf3e4eebbb0ef
             test "$(git hash-object "$overlay/scripts/validate-atlas-c1-signed-http.py")" = 1b82e698705e473280f1fc55b0e762bce243effb
+            if [[ "$MIGRATION_VERSION" == "held-titus-scheduled-offering-delivery-subject-correspondence" ]]; then
+              test "$(git hash-object "$overlay/candidates/shared-teaching-offering-occurrence-v1/signed_schedule_probe.mjs")" = 3b8376caccfb55d49c0809778c128a74c3674854
+              test "$(git hash-object "$overlay/candidates/shared-titus-institution-delivery-rights-v1/run_institution_scenario.mjs")" = 599454f91fd083275ecf2b5f8362965a3044cd12
+              test "$(git hash-object "$overlay/candidates/shared-titus-institution-delivery-rights-v1/validate-titus-institution-signed-local.py")" = 5c41e016672461f175d8383ef6570571f85fcbe0
+            else
+              test "$(git hash-object "$overlay/candidates/shared-titus-institution-delivery-rights-v1/run_institution_scenario.mjs")" = 650e590489d6a5e2a7b81be654cde96b05fb486d
+            fi
             migration_name="shared_titus_scheduled_offering_delivery_clone_only_v1"
             if [[ "$MIGRATION_VERSION" == "held-titus-scheduled-offering-delivery-subject-correspondence" ]]; then
               migration_name="shared_titus_scheduled_offering_delivery_subject_correspondence_clone_only_v1"
@@ -2561,6 +2578,7 @@ jobs:
           CANDIDATE_VALIDATION: ${{ steps.migration.outputs.validation_path }}
           MATRIX_OVERLAY_ROOT: ${{ steps.migration.outputs.matrix_overlay_root }}
           RUN_SIGNED_SCHEDULE_PROBE: ${{ steps.migration.outputs.run_signed_schedule_probe }}
+          UNIVERSAL_RECURRENCE_PROOF: ${{ steps.request.outputs.universal_recurrence_proof }}
         run: |
           set -euo pipefail
           if [[ "${RUN_SIGNED_SCHEDULE_PROBE:-}" == "1" ]]; then export RUN_SIGNED_SCHEDULE_PROBE=1; fi
@@ -2580,6 +2598,9 @@ jobs:
           fi
           if [[ -n "${MATRIX_OVERLAY_ROOT:-}" ]]; then
             args+=(--titus-institutional-classroom-matrix-root "$MATRIX_OVERLAY_ROOT")
+          fi
+          if [[ "${UNIVERSAL_RECURRENCE_PROOF:-}" == "1" ]]; then
+            args+=(--universal-recurrence-proof)
           fi
           bash scripts/validate-production-schema-clone.sh "${args[@]}"
 
