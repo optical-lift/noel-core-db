@@ -10,6 +10,10 @@ DECLARE
   v_replay jsonb;
   v_profile jsonb;
   v_profile_id uuid;
+  v_profile_v2 jsonb;
+  v_profile_v2_id uuid;
+  v_methodology_v1_application_id uuid;
+  v_methodology_v2_decision_id uuid := gen_random_uuid();
   v_work_id uuid;
   v_other_work_id uuid;
   v_expr_id uuid;
@@ -348,19 +352,53 @@ BEGIN
       'payload',jsonb_build_object('issue','Adopt synthetic methodology','selected','adopted','alternatives',jsonb_build_array(),
         'rationale','Synthetic acceptance record','authority','owner','evidence_status','owner_editorial_preference',
         'profile_key',v_profile_key,'profile_version',1,'scope','global','dependencies',jsonb_build_array()))));
-  PERFORM public.wnph_set_expression_development_methodology_v1(v_workspace_key,v_profile_id,'adopted',v_visual_decision_id,NULL);
+  v_result := public.wnph_set_expression_development_methodology_v1(v_workspace_key,v_profile_id,'adopted',v_visual_decision_id,NULL);
+  v_methodology_v1_application_id := (v_result->>'application_id')::uuid;
   v_packet := public.wnph_expression_development_packet_v2(v_workspace_key, NULL, -1, '', 50, 4, -1, 10, NULL, 0, 100);
-  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_packet->'governing_profiles') p WHERE p->>'profile_id'=v_profile_id::text)
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_packet->'governing_profiles') p
+       WHERE p->>'profile_id'=v_profile_id::text AND p->>'profile_version'='1'
+         AND p#>>'{profile_data,voice}'='synthetic')
      OR jsonb_array_length(v_packet->'global_editorial_constraints')<>1 THEN
-    RAISE EXCEPTION 'acceptance: governing profile or global editorial constraint was omitted';
+    RAISE EXCEPTION 'acceptance: exact adopted methodology v1 or global editorial constraint was omitted';
+  END IF;
+
+  -- Register v2 after adoption. The explicit v1 adoption remains governing and
+  -- v2 must not become inherited merely because it is now the current profile.
+  v_profile_v2 := public.wnph_record_expression_development_profile_v1(v_profile_key,2,'methodology','synthetic-method',NULL,
+    'synthetic:owner:v2',jsonb_set(v_profile_data,'{voice}','"synthetic-version-2"'::jsonb),v_profile_id);
+  v_profile_v2_id := (v_profile_v2->>'profile_id')::uuid;
+  v_packet := public.wnph_expression_development_packet_v2(v_workspace_key,NULL,-1,'',50,4,-1,10,NULL,0,100);
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_packet->'governing_profiles') p
+       WHERE p->>'profile_id'=v_profile_id::text AND p->>'profile_version'='1'
+         AND p#>>'{profile_data,voice}'='synthetic')
+     OR EXISTS (SELECT 1 FROM jsonb_array_elements(v_packet->'governing_profiles') p
+       WHERE p->>'profile_id'=v_profile_v2_id::text) THEN
+    RAISE EXCEPTION 'acceptance: registering methodology v2 silently replaced the explicitly adopted v1';
+  END IF;
+
+  -- A deliberate owner decision and superseding adoption link move the
+  -- Expression to v2; only then does the continuation packet change versions.
+  v_result := public.wnph_record_expression_development_operation_v1(v_workspace_key,5,'synthetic:methodology-v2-adoption',jsonb_build_array(
+    jsonb_build_object('event_id',v_methodology_v2_decision_id,'event_kind','editorial_decision','record_key','methodology-adoption-v2',
+      'payload',jsonb_build_object('issue','Adopt synthetic methodology version 2','selected','adopted','alternatives',jsonb_build_array(),
+        'rationale','Synthetic explicit version change','authority','owner','evidence_status','owner_editorial_preference',
+        'profile_key',v_profile_key,'profile_version',2,'scope','global','dependencies',jsonb_build_array()))));
+  v_result := public.wnph_set_expression_development_methodology_v1(v_workspace_key,v_profile_v2_id,'adopted',
+    v_methodology_v2_decision_id,v_methodology_v1_application_id);
+  v_packet := public.wnph_expression_development_packet_v2(v_workspace_key,NULL,-1,'',50,5,-1,10,NULL,0,100);
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(v_packet->'governing_profiles') p WHERE p->>'profile_id'=v_profile_id::text)
+     OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_packet->'governing_profiles') p
+       WHERE p->>'profile_id'=v_profile_v2_id::text AND p->>'profile_version'='2'
+         AND p#>>'{profile_data,voice}'='synthetic-version-2') THEN
+    RAISE EXCEPTION 'acceptance: explicit methodology adoption did not change the governing version to v2';
   END IF;
 
   -- Syntactically plausible research identifiers are preserved as explicitly unverified locators.
-  v_result := public.wnph_record_expression_development_operation_v1(v_workspace_key,5,'synthetic:research-locator',jsonb_build_array(
+  v_result := public.wnph_record_expression_development_operation_v1(v_workspace_key,6,'synthetic:research-locator',jsonb_build_array(
     jsonb_build_object('event_id',gen_random_uuid(),'event_kind','research_packet_reference','record_key','noel:packet-unresolved',
       'payload',jsonb_build_object('source_system','noel','packet_key','packet-does-not-exist','packet_version','v999',
         'sha256',repeat('c',64),'verification_status','unverified_locator','verified',false))));
-  v_packet := public.wnph_expression_development_packet_v2(v_workspace_key, NULL, -1, '', 50, 5, -1, 10, NULL, 0, 100);
+  v_packet := public.wnph_expression_development_packet_v2(v_workspace_key, NULL, -1, '', 50, 6, -1, 10, NULL, 0, 100);
   IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_packet->'support_records') r
     WHERE r->>'event_kind'='research_packet_reference' AND r#>>'{payload,verified}'='false'
       AND r#>>'{payload,verification_status}'='unverified_locator') THEN
@@ -370,14 +408,14 @@ BEGIN
   -- An unrelated owner decision cannot authorize artwork; only exact asset identity can.
   v_expected_failure := false;
   BEGIN
-    PERFORM public.wnph_record_expression_development_operation_v1(v_workspace_key,6,'synthetic:wrong-visual-approval',jsonb_build_array(
+    PERFORM public.wnph_record_expression_development_operation_v1(v_workspace_key,7,'synthetic:wrong-visual-approval',jsonb_build_array(
       jsonb_build_object('event_id',gen_random_uuid(),'event_kind','visual_reference','record_key','cover-art',
         'payload',jsonb_build_object('status','owner_approved_reference','sha256',repeat('d',64),
           'private_storage_uri','private://synthetic/cover-v1','asset_identity',v_asset_identity,
           'approval_decision_event_id',v_visual_decision_id))));
   EXCEPTION WHEN SQLSTATE '55000' THEN v_expected_failure := true; END;
   IF NOT v_expected_failure THEN RAISE EXCEPTION 'acceptance: unrelated owner decision authorized arbitrary artwork'; END IF;
-  v_result := public.wnph_record_expression_development_operation_v1(v_workspace_key,6,'synthetic:visual-approval',jsonb_build_array(
+  v_result := public.wnph_record_expression_development_operation_v1(v_workspace_key,7,'synthetic:visual-approval',jsonb_build_array(
     jsonb_build_object('event_id',v_old_decision_id,'event_kind','editorial_decision','record_key','approve-cover',
       'payload',jsonb_build_object('issue','Approve exact synthetic cover','selected',jsonb_build_object('asset_identity',v_asset_identity),
         'alternatives',jsonb_build_array(),'rationale','Synthetic exact asset approval','authority','owner',
@@ -388,14 +426,14 @@ BEGIN
         'approval_decision_event_id',v_old_decision_id))));
 
   -- Dependency completion is durable; changing the target creates a new outstanding item.
-  v_result := public.wnph_record_expression_development_operation_v1(v_workspace_key,7,'synthetic:dependent-decision',jsonb_build_array(
+  v_result := public.wnph_record_expression_development_operation_v1(v_workspace_key,8,'synthetic:dependent-decision',jsonb_build_array(
     jsonb_build_object('event_id',v_new_decision_id,'event_kind','editorial_decision','record_key','ring-identity',
       'payload',jsonb_build_object('issue','Synthetic identity','selected','candidate A','alternatives',jsonb_build_array('candidate B'),
         'rationale','Synthetic uncertainty','authority','owner','evidence_status','owner_editorial_preference','scope','context',
         'dependencies',jsonb_build_array(
           jsonb_build_object('event_id',v_block_id,'event_kind','manuscript_block','record_key','chapter-1:p-1'),
           jsonb_build_object('event_id',v_second_block_id,'event_kind','manuscript_block','record_key','chapter-1:p-2'))))));
-  v_result := public.wnph_record_expression_development_operation_v1(v_workspace_key,8,'synthetic:decision-supersession',jsonb_build_array(
+  v_result := public.wnph_record_expression_development_operation_v1(v_workspace_key,9,'synthetic:decision-supersession',jsonb_build_array(
     jsonb_build_object('event_id',gen_random_uuid(),'event_kind','editorial_decision','record_key','ring-identity',
       'supersedes_event_id',v_new_decision_id,
       'payload',jsonb_build_object('issue','Synthetic identity','selected','candidate B','alternatives',jsonb_build_array('candidate A'),
@@ -453,9 +491,12 @@ BEGIN
         (SELECT e.id FROM wnph.expression_development_events e WHERE e.workspace_id=(v_workspace->>'workspace_id')::uuid AND e.event_kind='editorial_decision' AND e.record_key='ring-identity' AND e.supersedes_event_id=v_new_decision_id),
         'dependent_event_id',v_review_block_id,'disposition','reconsidered','reason','Synthetic current version reviewed'))));
   v_packet := public.wnph_expression_development_packet_v2(v_workspace_key,NULL,-1,'',50,0,-1,100,NULL,0,100);
-  IF jsonb_array_length(v_packet->'reconsideration_queue')<>1
-     OR v_packet#>>'{reconsideration_queue,0,dependent_event_id}'=(v_review_block_id)::text THEN
-    RAISE EXCEPTION 'acceptance: reconsideration of a superseded dependency did not bind to the current version';
+  IF jsonb_array_length(v_packet->'reconsideration_queue')<>0
+     OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_packet->'support_records') r
+       WHERE r->>'event_kind'='dependency_reconsideration'
+         AND r#>>'{payload,dependent_event_id}'=v_review_block_id::text
+         AND r#>>'{payload,disposition}'='reconsidered') THEN
+    RAISE EXCEPTION 'acceptance: completed current-version reconsideration must leave no outstanding queue item and remain in history';
   END IF;
 
   -- Freeze a chapter-shaped payload, then exercise the actual public title,
