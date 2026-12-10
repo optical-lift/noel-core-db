@@ -751,7 +751,14 @@ if [[ "$candidate_migration_name" =~ ^[0-9]{14}_shared_titus_scheduled_offering_
       --validator-commit "$VALIDATOR_HEAD" \
       --source-pin candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/candidate.sql=a6c87d586cd1205583ac1b430de90a0a241f1844 \
       --pin candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/reproduction.sql=f8cb04cd4b42fde27347b559aec6777ad120c5e5 \
-      --pin candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/postconditions.sql=f37480189b098a52e43533155987e34517192a29 \
+      --pin candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/postconditions.sql=f37480189b098a52e43533155987e34517192a29
+    python3 "$repo_root/scripts/verify-exact-git-provenance.py" \
+      --source-repo "$repo_root/recurrence-correction" \
+      --source-commit e8377482ce37cba6f27b70fa63d97bb20f5b66aa \
+      --admitted-repo "$repo_root" \
+      --admitted-commit 16f9cef372fd3aad28f70a247c7331ea022167bf \
+      --validator-commit "$VALIDATOR_HEAD" \
+      --source-pin candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/candidate.sql=a6c87d586cd1205583ac1b430de90a0a241f1844 \
       --pin candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/reproduction_v2.sql=541874a36566e527e909ab8e0144efd5298a413f \
       --pin candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/postconditions_v2.sql=41ed2468526c71461228a7c84ddc24e910208454
   elif [ "$universal_recurrence_proof" = true ]; then
