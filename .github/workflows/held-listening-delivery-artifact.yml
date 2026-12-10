@@ -117,4 +117,6 @@ jobs:
           # Same disposable PG17 service and existing callback LOGIN proof;
           # exact third-function temporary grant, revoked before exit.
           python3 candidates/shared-transcript-outbound-worker-v1/verify_managed_completion_signed.py --isolated --db-url postgresql://postgres:ephemeral-fixture-only@127.0.0.1:5432/postgres
+          # Same isolated service, actual worker and callback LOGIN; fictional Auth only.
+          python3 candidates/shared-transcript-outbound-worker-v1/verify_worker_login.py --isolated --db-url postgresql://postgres:ephemeral-fixture-only@127.0.0.1:5432/postgres
           echo "Synthetic isolated PostgreSQL only; no production clone, real signed Auth, media, publication or release."

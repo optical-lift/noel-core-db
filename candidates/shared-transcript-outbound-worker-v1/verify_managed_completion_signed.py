@@ -112,6 +112,9 @@ class SignedManaged:
         self.job=native.uid(submitted["jobId"])
         require(submitted["exportId"]==intent["p_evidence"]["export_id"] and submitted["publication_approved"] is False,
                 "Exact selected submission")
+        self.acquire(worker)
+
+    def acquire(self,worker):
         # This is a clone-only lease fixture, not an authenticated Moonwell
         # acquisition claim. Use the same canonical lease kernel, no new
         # worker credential, row mutation shortcut or alternative queue.
