@@ -543,7 +543,7 @@ BEGIN
       'payload',jsonb_build_object('status','exploratory','sha256',repeat('e',64),
         'private_storage_uri','private://synthetic/unreleased-placement-v1',
         'asset_identity',jsonb_build_object('asset_key','synthetic:unreleased-placement','version','1',
-          'sha256',repeat('e',64),'private_storage_uri','private://synthetic/unreleased-placement-v1'))))));
+          'sha256',repeat('e',64),'private_storage_uri','private://synthetic/unreleased-placement-v1')))));
   INSERT INTO wnph.publication_expression_blocks(id,expression_id,decision_key,block_key,ordinal,block_type,text_content,
     publication_state,decision_basis,derivation_method,text_sha256,evidence)
   VALUES (v_review_block_id,v_expr_id,'synthetic:review-block','synthetic:unadmitted-block',1000,'paragraph',
