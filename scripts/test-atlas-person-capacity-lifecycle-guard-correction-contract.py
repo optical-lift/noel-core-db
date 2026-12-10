@@ -15,6 +15,8 @@ required_sql = (
     "if not isfinite(v_starts_at) or not isfinite(v_ends_at)",
     "e.scope_kind='person' and e.scope_id=v_person_id",
     "b.metadata->>'sourceEvidenceId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'",
+    "where e.id=(b.metadata->>'sourceEvidenceId')::uuid",
+    "e.scope_kind='person' and e.scope_id=v_person_id",
 )
 for fragment in required_sql:
     if fragment not in candidate:
@@ -45,3 +47,4 @@ for fragment in (
         raise SystemExit("Missing lifecycle correction witness: " + fragment)
 
 print("PASS held Person capacity metadata, finite interval, live-session source contract and rolled-back lifecycle witness.")
+
