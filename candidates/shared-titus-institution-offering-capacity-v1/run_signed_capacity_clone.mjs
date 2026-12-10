@@ -60,7 +60,7 @@ export async function runTwoPhaseSignedCapacityClone({
   projectDir,dbUrl,capacitySqlPath,expectedCapacitySqlSha256,
   postconditionsSqlPath,expectedPostconditionsSqlSha256,
   rpc,fixture,createSignedLocalLearner,assertLocalLoopback,restoreFixtureCalendarBindings,
-  readHistory,assertHistoryMutationDenied,verifyPersonalTeachingCompatibility,command=execFileSync,readBytes=readFileSync,
+  readHistory,readOriginalEditions,assertHistoryMutationDenied,verifyPersonalTeachingCompatibility,command=execFileSync,readBytes=readFileSync,
   fetchImpl=fetch,pause,capacityProbe=verifyOfferingCapacity
 }){
   assertLoopbackDatabase(dbUrl);
@@ -89,14 +89,18 @@ export async function runTwoPhaseSignedCapacityClone({
   assert.equal(actualPostconditionsSha256,expectedPostconditionsSqlSha256,
     "capacity postconditions bytes must match their admitted pin");
 
-  const {manager,teacher,administrator,outsider,canonicalLedgerId,offering,teacherOfferId,sealedUnit,sealedClass,sealedClasses,
+  const {manager,teacher,administrator,outsider,author,deliveryRightId,canonicalLedgerId,offering,teacherOfferId,sealedUnit,sealedClass,sealedClasses,
     otherOffering,otherTeacherOffer,otherParticipant,expectedSessions}=fixture;
-  for(const actor of [manager,teacher,administrator,outsider])
-    assert(actor?.sub&&actor?.accessToken&&actor?.personId,"independent signed manager, teacher, and administrator required");
-  assert.equal(new Set([manager,teacher,administrator,outsider].map(x=>x.sub)).size,4,
-    "manager, administrator, teacher, and outsider must have independent persisted auth users");
-  assert.equal(new Set([manager,teacher,administrator,outsider].map(x=>x.personId)).size,4,
-    "manager, administrator, teacher, and outsider must have distinct canonical Persons");
+  assert.equal(typeof readOriginalEditions,"function","fictional Course and sealed Class edition witness required");
+  const originalEditions=await readOriginalEditions();
+  assert(originalEditions,"exact fictional Course and sealed edition rows must exist before fixture writes");
+  for(const actor of [manager,teacher,administrator,outsider,author])
+    assert(actor?.sub&&actor?.accessToken&&actor?.personId,"independent signed manager, teacher, administrator, author and outsider required");
+  assert(deliveryRightId,"exact second-Offering delivery-right identity is required");
+  assert.equal(new Set([manager,teacher,administrator,author,outsider].map(x=>x.sub)).size,5,
+    "manager, administrator, teacher, author and outsider must have independent persisted auth users");
+  assert.equal(new Set([manager,teacher,administrator,author,outsider].map(x=>x.personId)).size,5,
+    "manager, administrator, teacher, author and outsider must have distinct canonical Persons");
 
   // Phase 1: consent and Class invitations are established before the admission gate exists.
   const participants=await prepareSignedCapacityLearners({
@@ -156,15 +160,18 @@ export async function runTwoPhaseSignedCapacityClone({
   assert.equal(await assertLocalLoopback(),true,"clone identity is rechecked before signed behavior");
 
   const result=await capacityProbe({
-    rpc,fixture:{manager,administrator,teacher,outsider},offering,teacherOffer:teacherOfferId,participants,
+    rpc,fixture:{manager,administrator,teacher,author,outsider,deliveryRightId},offering,teacherOffer:teacherOfferId,participants,
     otherOffering,otherTeacherOffer,otherParticipant,sealedUnit,
     sealedClass,expectedSessions,existingInvitationForLearner,readHistory,assertHistoryMutationDenied,
     verifyPersonalTeachingCompatibility
   });
+  assert.deepEqual(await readOriginalEditions(),originalEditions,
+    "capacity acceptance preserves the original fictional Course and sealed Class edition rows");
   for(const [key,value] of Object.entries({offeringCapacity:20,admittedBeforeWithdrawal:20,
       competingFinalPlace:true,explicitSeatRelease:true,laterAdmissionIsSeparate:true,
       samePersonOccupancy:true,oldReplayDenied:true,unauthorizedDenied:true,offeringIsolation:true,historicalCustody:true,
-      institutionAccountAdmissionTermination:true,teacherAppointmentTermination:true,deliveryRightRevocation:true}))
+      institutionAccountAdmissionTermination:true,teacherAppointmentTermination:true,deliveryRightRevocation:true,
+      finalRowStateWitness:true}))
     assert.equal(result?.[key],value,`exact signed capacity acceptance receipt missing ${key}`);
   return {
     contractVersion:"shared_titus_offering_capacity_two_phase_clone_v1",

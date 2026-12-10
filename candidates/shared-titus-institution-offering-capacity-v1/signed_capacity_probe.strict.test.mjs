@@ -216,7 +216,8 @@ function strictFixture(raceWinner){
   const fixture={manager,administrator,teacher,author,outsider,deliveryRightId:uuid(508)};
   const history=()=>({
     admissions:admissions.map(a=>({admission_event_id:a.admission_event_id,offering_id:a.offering,learner_person_id:a.learner_person_id})),
-    capacity:capacityEvents,releases
+    capacity:capacityEvents.map(e=>({capacity_event_id:e.capacityEventId,offering_id:e.offering_id})),
+    releases:releases.map(e=>({seat_release_event_id:e.seatReleaseEventId,admission_event_id:e.admission_event_id,offering_id:e.offering_id}))
   });
   const verify=()=>verifyOfferingCapacity({rpc:unknown,fixture,offering,teacherOffer,participants:learners,
     otherOffering,otherTeacherOffer,otherParticipant,sealedUnit:unit,

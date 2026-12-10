@@ -108,16 +108,39 @@ export async function preparePreCapacityStudyInvitations({
     invitations.set(participant.actor.personId,{...answerClass,...answerArgs,classes:issued,
       answerRevisionId:saved.data.answerRevisionId});
   }
-  const inbox=await rpc(teacher,"shared_teaching_institution_review_inbox_self_api_v1",{
-    p_offering:offering,p_teacher_offer:teacherOfferId
-  });
-  assert.equal(inbox.status,200,"teacher's pre-capacity submission inbox is readable for exact fixture mapping");
-  const byRevision=new Map(inbox.data?.items?.map(item=>[item.answerRevisionId,item.submissionId])??[]);
-  for(const [personId,invitation] of invitations){
-    invitation.submissionId=byRevision.get(invitation.answerRevisionId);
+  const expectedByRevision=new Map([...invitations.entries()].map(([personId,item])=>[item.answerRevisionId,personId]));
+  const matches=new Map();
+  const seenCursors=new Set();
+  let before=null;
+  for(let pageNumber=0;pageNumber<10;pageNumber++){
+    const inbox=await rpc(teacher,"shared_teaching_institution_review_inbox_self_api_v1",{
+      p_offering:offering,p_teacher_offer:teacherOfferId,p_before:before
+    });
+    assert.equal(inbox.status,200,"teacher's pre-capacity submission inbox page is readable for exact fixture mapping");
+    const items=inbox.data?.items;
+    assert(Array.isArray(items)&&items.length<=20,"institutional inbox page obeys the canonical twenty-item limit");
+    for(const item of items){
+      if(!expectedByRevision.has(item.answerRevisionId))continue; // The inherited baseline submission is allowed.
+      assert(!matches.has(item.answerRevisionId),"each new answer-revision identity appears exactly once across inbox pages");
+      assert(item.submissionId,"matching pre-capacity answer has an exact persisted submission identity");
+      matches.set(item.answerRevisionId,item.submissionId);
+    }
+    if(inbox.data.more===false)break;
+    assert.equal(inbox.data.more,true,"inbox continuation uses the canonical more boolean");
+    assert.equal(items.length,20,"a continued institutional inbox page must be full");
+    const next=items.at(-1)?.submissionId;
+    assert(next,"inbox page provides its final submission ID as the next cursor");
+    assert(!seenCursors.has(next),"institutional inbox cursor must not repeat");
+    seenCursors.add(next);
+    before=next;
+    assert(pageNumber<9,"institutional inbox pagination remains bounded");
+  }
+  assert.equal(matches.size,participants.length,"all 21 exact newly prepared submissions are found once; unrelated baseline submissions are permitted");
+  for(const [revision,personId] of expectedByRevision){
+    const invitation=invitations.get(personId);
+    invitation.submissionId=matches.get(revision);
     assert(invitation.submissionId,"pre-capacity answer has an exact persisted submission identity");
     invitations.set(personId,invitation);
   }
-  assert.equal(inbox.data.items.length,participants.length,"all 21 historical submissions are present before capacity DDL");
   return invitations;
 }

@@ -466,8 +466,23 @@ export async function verifyOfferingCapacity({
   exactDenied(await call(otherParticipant.actor,"shared_teaching_scheduled_class_discovery_self_api_v1",{
     p_offering_id:otherOffering,p_teacher_offer_id:otherTeacherOffer,p_learner_offer_id:otherParticipant.learnerOfferId
   }),"delivery-right revocation ends schedule access with other authority current");
+  const finalEvents=await readHistory([offering,otherOffering]);
+  const orderedHistory=value=>({
+    admissions:[...value.admissions].sort((a,b)=>a.admission_event_id.localeCompare(b.admission_event_id)),
+    capacity:[...value.capacity].sort((a,b)=>a.capacity_event_id.localeCompare(b.capacity_event_id)),
+    releases:[...value.releases].sort((a,b)=>a.seat_release_event_id.localeCompare(b.seat_release_event_id))
+  });
+  assert.deepEqual(orderedHistory(finalEvents),orderedHistory(events),
+    "authority termination changes neither admission, capacity nor release history");
+  const finalMainCapacity=await call(administrator,readCapacity,{p_offering:offering});
+  const finalOtherCapacity=await call(administrator,readCapacity,{p_offering:otherOffering});
+  assert.equal(finalMainCapacity.status,200);assert.equal(finalMainCapacity.data.occupancyStatus,"known");
+  assert.equal(finalMainCapacity.data.occupiedLearners,21,"final fictional Offering witness retains its exact occupied count");
+  assert.equal(finalOtherCapacity.status,200);assert.equal(finalOtherCapacity.data.occupiedLearners,1,
+    "second Offering occupancy remains isolated after delivery-right revocation");
   return {offeringCapacity:20,admittedBeforeWithdrawal:20,competingFinalPlace:true,
     explicitSeatRelease:true,laterAdmissionIsSeparate:true,samePersonOccupancy:true,oldReplayDenied:true,
     unauthorizedDenied:true,offeringIsolation:true,historicalCustody:true,
-    institutionAccountAdmissionTermination:true,teacherAppointmentTermination:true,deliveryRightRevocation:true};
+    institutionAccountAdmissionTermination:true,teacherAppointmentTermination:true,deliveryRightRevocation:true,
+    finalRowStateWitness:true};
 }

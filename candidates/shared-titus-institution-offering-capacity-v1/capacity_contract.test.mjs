@@ -107,6 +107,13 @@ test("signed fixture prepares separate self-consented learners only on loopback"
   assert.match(setup,/p_action:"accept"/);
   assert.match(setup,/p_explicit_consent:true/);
   assert.match(setup,/shared_teaching_institution_participation_self_api_v1/);
+  assert.match(setup,/p_before:before/);
+  assert.match(setup,/inbox\.data\.more===false/);
+  assert.match(setup,/items\.length<=20/);
+  assert.match(setup,/seenCursors\.has\(next\)/);
+  assert.match(setup,/matches\.size,participants\.length/);
+  assert.match(strictRunnerTest,/baseline submission is allowed/);
+  assert.match(strictRunnerTest,/items:all\.slice\(0,20\),more:true/);
 });
 
 
@@ -134,6 +141,8 @@ test("two-phase disposable clone runner guards identity, pins bytes, and orders 
   assert.match(runner,/waitForCapacityRpcs\(/);
   assert.match(runner,/capacity acceptance receipt missing/);
   assert.match(runner,/capacity SQL bytes must match their admitted pin/);
+  assert.match(runner,/readOriginalEditions/);
+  assert.match(runner,/preserves the original fictional Course and sealed Class edition rows/);
 });
 
 test("schedule discovery also requires current capacity admission",()=>{
