@@ -29,6 +29,9 @@ MATRIX = [
     "matrix/classroom_discovery.sql",
 ]
 SCHEDULE = MATRIX + ["schedule/candidate.sql"]
+SCHEDULE_WITH_RECURRENCE = [
+    "recurrence/candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/candidate.sql",
+] + SCHEDULE
 
 def extract(marker: str) -> str:
     start = source.index(marker)
@@ -42,7 +45,10 @@ def exercise(label: str, marker: str, ordered_sources: list[str]) -> None:
     snippet = extract(marker)
     def command(name: str) -> str:
         directory, filename = name.split("/", 1)
-        variable = {"u1": "$u1", "matrix": "$matrix", "schedule": "$schedule"}[directory]
+        if directory == "recurrence":
+            return f'cat recurrence-correction/{filename}'
+        variable = {"u1": "$u1", "matrix": "$matrix", "schedule": "$schedule",
+                    "recurrence": "$recurrence_correction"}[directory]
         return f'cat "{variable}/{filename}"'
 
     positions = [snippet.index(command(name)) for name in ordered_sources]
@@ -54,7 +60,9 @@ def exercise(label: str, marker: str, ordered_sources: list[str]) -> None:
         out = root / "composed.sql"
         fixtures: dict[str, bytes] = {}
         for index, name in enumerate(ordered_sources, start=1):
-            path = root / name
+            directory, filename = name.split("/", 1)
+            path_root = root / ("recurrence-correction" if directory == "recurrence" else directory)
+            path = path_root / filename
             path.parent.mkdir(parents=True, exist_ok=True)
             data = f"-- {label}-source-{index}\n".encode("utf-8")
             path.write_bytes(data)
@@ -65,11 +73,22 @@ def exercise(label: str, marker: str, ordered_sources: list[str]) -> None:
             "u1": str(root / "u1"),
             "matrix": str(root / "matrix"),
             "schedule": str(root / "schedule"),
+            "recurrence_correction": str(root / "recurrence-correction"),
             "candidate_migration": str(out),
+            "MIGRATION_VERSION": (
+                "held-titus-institutional-classroom-matrix"
+                if label == "classroom"
+                else (
+                    "held-titus-scheduled-offering-delivery-subject-correspondence"
+                    if label == "schedule-with-recurrence"
+                    else "held-titus-scheduled-offering-delivery"
+                )
+            ),
         })
         subprocess.run(
             ["bash", "-c", "set -euo pipefail\n" + snippet],
             env=env,
+            cwd=root,
             check=True,
         )
         expected = (
@@ -88,5 +107,10 @@ exercise(
     "schedule",
     "# Exact scheduled Offering acceptance package, admitted only through",
     SCHEDULE,
+)
+exercise(
+    "schedule-with-recurrence",
+    "# Exact scheduled Offering acceptance package, admitted only through",
+    SCHEDULE_WITH_RECURRENCE,
 )
 print("PASS both extracted Titus workflow assemblies follow dependency order and emit exact fixture bytes")

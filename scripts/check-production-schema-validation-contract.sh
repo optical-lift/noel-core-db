@@ -52,6 +52,14 @@ required = [
     'Publish validation summary',
     'actions/upload-artifact@v4',
     'if-no-files-found: error',
+    'Production schema validation request: Shared Titus scheduled Offering delivery with universal recurrence correspondence',
+    'recurrence_candidate_sha',
+    'recurrence_source_blob',
+    'held-titus-scheduled-offering-delivery-subject-correspondence',
+    'Checkout held canonical recurrence correction',
+    'path: recurrence-correction',
+    'candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/candidate.sql',
+    'd81fafd42e4165104f393226d24c3ed4825fe323',
 ]
 for fragment in required:
     if fragment not in workflow:
@@ -1330,6 +1338,35 @@ for fragment in (
 ):
     if fragment not in workflow:
         errors.append('Scheduled request admission does not bind the reviewed overlay: ' + fragment)
+
+# The corrected scope must enter the exact recurrence proof and stop before
+# later stages whenever either pinned SQL proof fails.
+for fragment in (
+    'shared_titus_scheduled_offering_delivery_subject_correspondence_clone_only_v1',
+    "'reproduction_blob':'f8cb04cd4b42fde27347b559aec6777ad120c5e5'",
+    "'postconditions_blob':'f37480189b098a52e43533155987e34517192a29'",
+    "'derived_schedule_probe_blob':'3b8376caccfb55d49c0809778c128a74c3674854'",
+    "'derived_validator_blob':'5c41e016672461f175d8383ef6570571f85fcbe0'",
+    "'derived_runner_blob':'599454f91fd083275ecf2b5f8362965a3044cd12'",
+):
+    if fragment not in workflow:
+        errors.append('Corrected schedule request pin missing: ' + fragment)
+for fragment in (
+    'universal_recurrence_proof=false',
+    'expected_composition=d81fafd42e4165104f393226d24c3ed4825fe323',
+    'expected_composition=965dbecfcc3010e4e0c933b229fefbae25b2fee1',
+    'recurrence-baseline-reproduction-receipt.txt',
+    'recurrence-postconditions-receipt.txt',
+    'titus-signed-recurrence-receipt.txt',
+    'PASS signed recurrence concurrency, replay, calendar privacy, recurrence discovery, and unauthorized materialization denial',
+):
+    if fragment not in harness:
+        errors.append('Corrected schedule orchestration evidence missing: ' + fragment)
+if not (harness.index('universal recurrence expected baseline failure reproduction') <
+        harness.index('phase="candidate migration application"') <
+        harness.index('universal recurrence correspondence PostgreSQL postconditions') <
+        harness.index('phase="signed Titus scheduled Offering delivery on disposable clone"')):
+    errors.append('Corrected schedule proof stages are not sequential and fail-closed')
 if errors:
     print('Production schema validation contract FAILED:')
     for error in errors:
@@ -1368,12 +1405,24 @@ schedule_matrix_candidate_dir="$schedule_test_root/candidates/shared-titus-insti
 schedule_candidate_dir="$schedule_test_root/candidates/shared-teaching-offering-occurrence-v1"
 matrix_overlay="$schedule_test_root/matrix-overlay"
 schedule_overlay="$schedule_test_root/schedule-overlay"
+schedule_universal_overlay="$schedule_test_root/schedule-universal-overlay"
 python3 scripts/prepare-titus-classroom-matrix-overlay.py \
   --candidate-dir "$matrix_candidate_dir" --candidate-root "$repo_root" --output-root "$matrix_overlay"
 python3 scripts/prepare-titus-scheduled-offering-overlay.py \
   --candidate-matrix-dir "$schedule_matrix_candidate_dir" \
   --candidate-schedule-dir "$schedule_candidate_dir" \
   --candidate-root "$schedule_test_root" --output-root "$schedule_overlay"
+python3 scripts/prepare-titus-scheduled-offering-overlay.py \
+  --candidate-matrix-dir "$schedule_matrix_candidate_dir" \
+  --candidate-schedule-dir "$schedule_candidate_dir" \
+  --candidate-root "$schedule_test_root" --output-root "$schedule_universal_overlay" \
+  --universal-recurrence-proof
+test "$(git hash-object "$schedule_universal_overlay/candidates/shared-teaching-offering-occurrence-v1/signed_schedule_probe.mjs")" = 3b8376caccfb55d49c0809778c128a74c3674854
+test "$(git hash-object "$schedule_universal_overlay/candidates/shared-titus-institution-delivery-rights-v1/run_institution_scenario.mjs")" = 599454f91fd083275ecf2b5f8362965a3044cd12
+test "$(git hash-object "$schedule_universal_overlay/candidates/shared-titus-institution-delivery-rights-v1/validate-titus-institution-signed-local.py")" = 5c41e016672461f175d8383ef6570571f85fcbe0
+node --check "$schedule_universal_overlay/candidates/shared-teaching-offering-occurrence-v1/signed_schedule_probe.mjs"
+node --check "$schedule_universal_overlay/candidates/shared-titus-institution-delivery-rights-v1/run_institution_scenario.mjs"
+python3 -m py_compile "$schedule_universal_overlay/candidates/shared-titus-institution-delivery-rights-v1/validate-titus-institution-signed-local.py"
 node scripts/test-titus-institutional-withdrawal-contract.mjs \
   "$matrix_candidate_dir/signed_participation_probe.mjs" \
   "$matrix_overlay/candidates/shared-titus-institution-delivery-rights-v1/signed_participation_probe.mjs" \
@@ -1392,6 +1441,7 @@ node --test "$schedule_overlay/candidates/shared-teaching-offering-occurrence-v1
 
 # Execute the exact schedule migration assembly block using harmless SQL fixtures.
 python3 scripts/test-titus-schedule-migration-assembly.py
+python3 scripts/test-titus-recurrence-request-parser.py
 
 # Execute exact classroom and schedule assembly blocks from the protected workflow.
 python3 scripts/test-titus-classroom-dependency-order.py
@@ -1403,3 +1453,7 @@ python3 scripts/test-titus-local-service-preflight.py
 # Execute the actual scheduled Offering checkout, allocation, cleanup, and
 # early-failure workflow fragments against isolated Git and filesystem fixtures.
 python3 scripts/test-titus-scheduled-offering-execution-guards.py
+
+# Keep the held Atlas recurrence identity correction and its PostgreSQL-only
+# reproduction/acceptance packet visible in ordinary source and custody CI.
+python3 scripts/test-atlas-recurrence-subject-correspondence-contract.py

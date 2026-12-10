@@ -128,3 +128,61 @@ def patch_schedule_runner(source: str) -> str:
     anchor='  execFileSync("psql",[db,"-X","-v","ON_ERROR_STOP=1","-c",\n   "update ledger.occurrence_calendar_bindings'
     addition='  operation="calendar_binding_fixture_mutator"; status=0; code="none";\n'+anchor
     return replace_once(source,anchor,addition,"schedule mutator diagnostic reset")
+
+def patch_schedule_probe(source: str) -> str:
+    old=''' const materialized=await request(scheduler,materialize,{
+  p_ledger_id:fixture.canonicalLedgerId,p_recurrence_series_id:created.data.seriesId,
+  p_start_date:plan.startDate,p_end_date:plan.endDate
+ },"atlas");
+ assertOk(materialized,"signed occurrence materialization");
+ const occurrences=materialized.data.materialized;'''
+    new=''' const materializeArgs={p_ledger_id:fixture.canonicalLedgerId,p_recurrence_series_id:created.data.seriesId,
+  p_start_date:plan.startDate,p_end_date:plan.endDate};
+ const [materialized,competingMaterialized]=await Promise.all([
+  request(scheduler,materialize,materializeArgs,"atlas"),
+  request(scheduler,materialize,materializeArgs,"atlas")
+ ]);
+ assertOk(materialized,"first competing signed occurrence materialization");
+ assertOk(competingMaterialized,"second competing signed occurrence materialization");
+ const occurrences=materialized.data.materialized;
+ assert.deepEqual(competingMaterialized.data.materialized.map(x=>x.occurrenceId),
+  occurrences.map(x=>x.occurrenceId),"competing recurrence materializations resolve identical occurrence identities");'''
+    source=replace_once(source,old,new,"concurrent signed range materialization")
+    anchor=''' assert.equal(occurrences.length,15,"five-week fixture materializes 15 occurrences");
+ assertQnaFixtureAnchors(scheduleFixture);'''
+    addition=''' assert.equal(occurrences.length,15,"five-week fixture materializes 15 occurrences");
+ const outsiderMaterialize=await request(actors.outsider,materialize,materializeArgs,"atlas");
+ assert.equal(outsiderMaterialize.status,403,"unrelated signed actor cannot materialize the recurrence");
+ assert.equal(outsiderMaterialize.data?.code,"42501","unrelated materialization is denied by schedule authority");
+ const dateStart=plan.startDate,dateEnd=plan.endDate;
+ const windowStart=dateStart+"T00:00:00.000Z",windowEnd=(new Date(Date.parse(dateEnd+"T00:00:00.000Z")+86400000)).toISOString();
+ const calendarArgs={p_ledger_id:fixture.canonicalLedgerId,p_window_start:windowStart,p_window_end:windowEnd};
+ const recurrenceReadArgs={p_ledger_id:fixture.canonicalLedgerId,p_start_date:dateStart,p_end_date:dateEnd};
+ const calendarRead=await request(scheduler,"ledger_resource_calendar_self_api_v1",calendarArgs,"atlas");
+ assertOk(calendarRead,"authorized schedule responsibility reads the active Ledger calendar");
+ const calendarIds=calendarRead.data.items.map(x=>x.occurrenceId).sort();
+ assert.deepEqual(calendarIds,occurrences.map(x=>x.occurrenceId).sort(),"calendar reader sees the exact fifteen materialized occurrences");
+ const recurrenceRead=await request(scheduler,"ledger_recurrence_schedule_self_api_v1",recurrenceReadArgs,"atlas");
+ assertOk(recurrenceRead,"authorized recurrence responsibility reads the established schedule");
+ const recurrenceRows=recurrenceRead.data.instances.filter(x=>x.seriesId===created.data.seriesId);
+ assert.equal(recurrenceRows.length,15,"recurrence reader sees the exact fifteen established instances");
+ assert.deepEqual(recurrenceRows.map(x=>x.occurrenceId).sort(),occurrences.map(x=>x.occurrenceId).sort(),
+  "recurrence reader sees the exact materialized occurrence identities");
+ const exactReplay=await request(scheduler,materialize,materializeArgs,"atlas");
+ assertOk(exactReplay,"exact signed recurrence materialization replay");
+ assert.deepEqual(exactReplay.data.materialized.map(x=>x.occurrenceId),
+  occurrences.map(x=>x.occurrenceId),"exact replay preserves every canonical occurrence identity");
+ const recurrenceReplay=await request(scheduler,"ledger_recurrence_schedule_self_api_v1",recurrenceReadArgs,"atlas");
+ assertOk(recurrenceReplay,"recurrence history read after replay");
+ assert.deepEqual(recurrenceReplay.data.instances.filter(x=>x.seriesId===created.data.seriesId),recurrenceRows,
+  "exact replay preserves persisted recurrence instance history");
+ for(const actor of [actors.outsider,actors.administrator]){
+  for(const [endpoint,args] of [["ledger_resource_calendar_self_api_v1",calendarArgs],
+   ["ledger_recurrence_schedule_self_api_v1",recurrenceReadArgs]]){
+   const denied=await request(actor,endpoint,args,"atlas");
+   assert.equal(denied.status,403,"unauthorized signed calendar or recurrence read is HTTP 403");
+   assert.equal(denied.data?.code,"42501","unauthorized signed schedule read is denied by responsibility");
+  }
+ }
+ assertQnaFixtureAnchors(scheduleFixture);'''
+    return replace_once(source,anchor,addition,"signed calendar and recurrence privacy witnesses")

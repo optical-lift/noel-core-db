@@ -42,7 +42,7 @@ def step_script(name: str) -> str:
 
 
 def schedule_package_block() -> str:
-    marker = '          if [[ "$RELEASE_LANE" == "shared" && "$MIGRATION_VERSION" == "held-titus-scheduled-offering-delivery" ]]; then'
+    marker = '          if [[ "$RELEASE_LANE" == "shared" && ( "$MIGRATION_VERSION" == "held-titus-scheduled-offering-delivery" || "$MIGRATION_VERSION" == "held-titus-scheduled-offering-delivery-subject-correspondence" ) ]]; then'
     start = source.index(marker)
     end = source.index('          if [[ "$RELEASE_LANE" == "shared" && "$MIGRATION_VERSION" == "held-titus-institution-foundation" ]]; then', start)
     return textwrap.dedent(source[start:end])
@@ -122,7 +122,8 @@ def git_provenance_regression(tmp: Path) -> None:
         raise SystemExit("depth-20 fetch unexpectedly proved the distant foundation ancestry")
 
     env = os.environ.copy()
-    env.update({"expected_head": candidate, "foundation_head": foundation})
+    env.update({"expected_head": candidate, "foundation_head": foundation,
+                "MIGRATION_VERSION": "held-titus-scheduled-offering-delivery"})
     run(["bash", "-c", "set -euo pipefail\n" + git_provenance_commands()], cwd=tmp, env=env)
     if run(["git", "rev-parse", "HEAD"], cwd=checkout).stdout.strip() != head_before:
         raise SystemExit("corrected fetch changed the checked-out candidate HEAD")
@@ -153,7 +154,8 @@ def exact_candidate_regression(tmp: Path) -> None:
     run(["git", "checkout", "--detach", "FETCH_HEAD"], cwd=checkout)
     head_before = run(["git", "rev-parse", "HEAD"], cwd=checkout).stdout.strip()
     env = os.environ.copy()
-    env.update({"expected_head": EXPECTED_HEAD, "foundation_head": FOUNDATION_HEAD})
+    env.update({"expected_head": EXPECTED_HEAD, "foundation_head": FOUNDATION_HEAD,
+                "MIGRATION_VERSION": "held-titus-scheduled-offering-delivery"})
     run(["bash", "-c", "set -euo pipefail\n" + git_provenance_commands()], cwd=tmp, env=env)
     merge_base = run(["git", "merge-base", FOUNDATION_HEAD, EXPECTED_HEAD], cwd=checkout).stdout.strip()
     count = run(["git", "rev-list", "--count", f"{FOUNDATION_HEAD}..{EXPECTED_HEAD}"], cwd=checkout).stdout.strip()
@@ -193,12 +195,31 @@ def pinned_composition_regression(tmp: Path) -> None:
         "matrix": str(schedule_root / "candidates/shared-titus-institution-delivery-rights-v1"),
         "schedule": str(schedule_root / "candidates/shared-teaching-offering-occurrence-v1"),
         "candidate_migration": str(out),
+        "MIGRATION_VERSION": "held-titus-scheduled-offering-delivery",
     })
     run(["bash", "-c", "set -euo pipefail\n" + compose], cwd=ROOT, env=env)
     actual = run(["git", "hash-object", str(out)], cwd=ROOT).stdout.strip()
     expected = "965dbecfcc3010e4e0c933b229fefbae25b2fee1"
     if actual != expected:
         raise SystemExit(f"exact scheduled migration composition changed: {actual}")
+
+    recurrence_root = tmp / "recurrence-correction"
+    recurrence_sql = recurrence_root / "candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/candidate.sql"
+    recurrence_sql.parent.mkdir(parents=True)
+    source_sql = ROOT / "candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/candidate.sql"
+    shutil.copyfile(source_sql, recurrence_sql)
+    if run(["git", "hash-object", str(recurrence_sql)], cwd=ROOT).stdout.strip() != "a6c87d586cd1205583ac1b430de90a0a241f1844":
+        raise SystemExit("held universal recurrence candidate blob changed")
+    corrected = tmp / "composed-scheduled-offering-with-recurrence.sql"
+    corrected_env = env.copy()
+    corrected_env.update({
+        "MIGRATION_VERSION": "held-titus-scheduled-offering-delivery-subject-correspondence",
+        "candidate_migration": str(corrected),
+    })
+    run(["bash", "-c", "set -euo pipefail\n" + compose], cwd=tmp, env=corrected_env)
+    corrected_hash = run(["git", "hash-object", str(corrected)], cwd=ROOT).stdout.strip()
+    if corrected_hash != "d81fafd42e4165104f393226d24c3ed4825fe323":
+        raise SystemExit(f"dependent corrected composition changed: {corrected_hash}")
 
 
 def overlay_regression(tmp: Path) -> None:
@@ -276,13 +297,15 @@ def failure_summary_regression(tmp: Path) -> None:
     block = source[source.index(marker):]
     condition = block.split("        shell: bash", 1)[0]
     for fragment in ("steps.migration.outcome == 'failure'", "steps.validation.outcome == 'skipped'",
-                     "steps.request.outputs.migration_version == 'held-titus-scheduled-offering-delivery'"):
+                     "steps.request.outputs.migration_version == 'held-titus-scheduled-offering-delivery'",
+                     "steps.request.outputs.migration_version == 'held-titus-scheduled-offering-delivery-subject-correspondence'"):
         if fragment not in condition:
             raise SystemExit("failure fallback is not limited to a failed schedule resolution before harness execution")
     script = step_script("Record sanitized Titus package resolution failure")
     runner_temp = tmp / "fallback-temp"
     env = os.environ.copy()
-    env.update({"RUNNER_TEMP": str(runner_temp), "REQUEST_ISSUE": "3484", "WORKFLOW_RUN": "48458294509"})
+    env.update({"RUNNER_TEMP": str(runner_temp), "REQUEST_ISSUE": "3484", "WORKFLOW_RUN": "48458294509",
+                "MIGRATION_VERSION": "held-titus-scheduled-offering-delivery"})
     run(["bash", "-c", "set -euo pipefail\n" + script], cwd=ROOT, env=env)
     summary = runner_temp / "production-schema-validation-artifacts/summary.md"
     text = summary.read_text()
@@ -298,6 +321,17 @@ def failure_summary_regression(tmp: Path) -> None:
     run(["bash", "-c", "set -euo pipefail\n" + script], cwd=ROOT, env=env)
     if summary.read_text() != "normal harness summary remains authoritative\n":
         raise SystemExit("fallback overwrote an existing harness summary")
+    corrected_temp = tmp / "fallback-corrected-temp"
+    corrected_env = env.copy()
+    corrected_env.update({
+        "RUNNER_TEMP": str(corrected_temp),
+        "MIGRATION_VERSION": "held-titus-scheduled-offering-delivery-subject-correspondence",
+    })
+    run(["bash", "-c", "set -euo pipefail\n" + script], cwd=ROOT, env=corrected_env)
+    corrected_summary = corrected_temp / "production-schema-validation-artifacts/summary.md"
+    corrected_text = corrected_summary.read_text()
+    if "e8377482ce37cba6f27b70fa63d97bb20f5b66aa" not in corrected_text or "a6c87d586cd1205583ac1b430de90a0a241f1844" not in corrected_text:
+        raise SystemExit("corrected package fallback omits its candidate identities")
     if "continue-on-error" in block.split("      - name: Publish validation summary", 1)[0]:
         raise SystemExit("fallback must not turn the failed package resolution into success")
 
