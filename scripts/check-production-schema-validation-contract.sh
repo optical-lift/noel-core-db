@@ -1554,3 +1554,4 @@ python3 scripts/test-exact-git-provenance.py
 # Keep the held Atlas recurrence identity correction and its PostgreSQL-only
 # reproduction/acceptance packet visible in ordinary source and custody CI.
 python3 scripts/test-atlas-recurrence-subject-correspondence-contract.py
+python3 scripts/test-atlas-person-capacity-lifecycle-guard-correction-contract.py
