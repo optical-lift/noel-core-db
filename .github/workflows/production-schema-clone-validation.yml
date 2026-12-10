@@ -74,6 +74,33 @@ jobs:
                   handle.write('candidate_sha='+expected['candidate_sha']+'\n')
               raise SystemExit(0)
 
+          if title == 'Production schema validation request: Shared Titus scheduled Offering delivery with universal recurrence correspondence':
+              expected = {'diagnostic_scope':'shared_titus_scheduled_offering_delivery_subject_correspondence_clone_only_v1',
+                          'release_lane':'shared','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'839b36dc9dfcfb6aab47998875ceb0ba295d1bad',
+                          'foundation_candidate_sha':'4e0585e1db414365db3f4fd957548cb64acf2d9b',
+                          'recurrence_candidate_sha':'e8377482ce37cba6f27b70fa63d97bb20f5b66aa',
+                          'recurrence_source_blob':'a6c87d586cd1205583ac1b430de90a0a241f1844',
+                          'schedule_sql_blob':'6f530d5ad125d074a69eaf6b9dcd411bc586da2b',
+                          'fixture_blob':'0b6124ee5aaba39dfce8c34e98f4af51d5b4db47',
+                          'probe_blob':'0150e5bf742c85ee3a5f00e1a09ac26d8cf7b0c3',
+                          'test_blob':'c6550155134b135581703717dde1a1f536afc4ae',
+                          'signed_runner_blob':'c0009cff32cab4fc39b36964bc8a952a19b811ae',
+                          'signed_setup_blob':'d5d5fe944f42085a3c4d3acfd9e7f88a4d935aae',
+                          'signed_participation_blob':'9f84a64023b019c85d07926b838bc730139d9333',
+                          'derived_participation_blob':'4d057865ab2b66e796edfb39d00c48b5d073e91e',
+                          'derived_runner_blob':'650e590489d6a5e2a7b81be654cde96b05fb486d',
+                          'derived_setup_blob':'a96dff6c1bb5932abbb66a89c5d6cb76be470307',
+                          'class_outline_helper_blob':'795dbf7d72ac7cf9e64e047cab2bf3e4eebbb0ef',
+                          'receipt_validator_blob':'edcc59a84890c0708bc5617c6996503c6fbab0f9'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held Titus recurrence-correspondence validation authorization required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-titus-scheduled-offering-delivery-subject-correspondence\nrelease_lane=shared\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+                  handle.write('recurrence_candidate_sha='+expected['recurrence_candidate_sha']+'\n')
+              raise SystemExit(0)
+
           if title == 'Production schema validation request: Shared Titus institutional classroom matrix':
               expected = {'diagnostic_scope':'shared_titus_institutional_classroom_matrix_clone_only_v1',
                           'release_lane':'shared','production_target':'zirqkouammpwxlqfbsvf',
@@ -753,11 +780,20 @@ jobs:
           fetch-depth: 1
 
       - name: Checkout pinned held Titus U1 dependencies
-        if: steps.request.outputs.migration_version == 'held-titus-institution-foundation' || steps.request.outputs.migration_version == 'held-titus-institutional-classroom-matrix' || steps.request.outputs.migration_version == 'held-titus-scheduled-offering-delivery'
+        if: steps.request.outputs.migration_version == 'held-titus-institution-foundation' || steps.request.outputs.migration_version == 'held-titus-institutional-classroom-matrix' || steps.request.outputs.migration_version == 'held-titus-scheduled-offering-delivery' || steps.request.outputs.migration_version == 'held-titus-scheduled-offering-delivery-subject-correspondence'
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: 9847add22ef2174ddfa302453dad86d82a7e8c5a
           path: titus-u1
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Checkout held canonical recurrence correction
+        if: steps.request.outputs.migration_version == 'held-titus-scheduled-offering-delivery-subject-correspondence'
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ steps.request.outputs.recurrence_candidate_sha }}
+          path: recurrence-correction
           persist-credentials: false
           fetch-depth: 1
 
@@ -840,7 +876,7 @@ jobs:
 
           # Exact scheduled Offering acceptance package, admitted only through
           # this existing protected disposable-clone carrier.
-          if [[ "$RELEASE_LANE" == "shared" && "$MIGRATION_VERSION" == "held-titus-scheduled-offering-delivery" ]]; then
+          if [[ "$RELEASE_LANE" == "shared" && ( "$MIGRATION_VERSION" == "held-titus-scheduled-offering-delivery" || "$MIGRATION_VERSION" == "held-titus-scheduled-offering-delivery-subject-correspondence" ) ]]; then
             schedule_run_root="$(mktemp -d "$RUNNER_TEMP/titus-scheduled-offering.XXXXXX")"
             overlay="$schedule_run_root/overlay"
             scratch="$schedule_run_root/scratch"
@@ -858,6 +894,13 @@ jobs:
             git -C candidate cat-file -e "$foundation_head^{commit}"
             git -C candidate merge-base --is-ancestor "$foundation_head" "$expected_head"
             test "$(git -C candidate rev-parse HEAD)" = "$expected_head"
+            if [[ "$MIGRATION_VERSION" == "held-titus-scheduled-offering-delivery-subject-correspondence" ]]; then
+              recurrence_head="e8377482ce37cba6f27b70fa63d97bb20f5b66aa"
+              test "$(git -C recurrence-correction rev-parse HEAD)" = "$recurrence_head"
+              git -C recurrence-correction fetch --no-tags --depth=64 origin main
+              git -C recurrence-correction merge-base --is-ancestor "$recurrence_head" FETCH_HEAD
+              test "$(git -C recurrence-correction hash-object candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/candidate.sql)" = a6c87d586cd1205583ac1b430de90a0a241f1844
+            fi
             test "$(git -C titus-u1 rev-parse HEAD)" = 9847add22ef2174ddfa302453dad86d82a7e8c5a
             u1="titus-u1/candidates/shared-teaching-course-clean-cutover-v1"
             test "$(git hash-object "$u1/titus_account_context_candidate.sql")" = 24815259c6cbdeeac8f361ca170fb64c7acfcb07
@@ -894,14 +937,21 @@ jobs:
             test "$(git hash-object "$overlay/candidates/shared-titus-institution-delivery-rights-v1/signed_institution_setup.mjs")" = a96dff6c1bb5932abbb66a89c5d6cb76be470307
             test "$(git hash-object "$overlay/scripts/titus-schedule-class-outline.mjs")" = 795dbf7d72ac7cf9e64e047cab2bf3e4eebbb0ef
             test "$(git hash-object "$overlay/scripts/validate-atlas-c1-signed-http.py")" = 1b82e698705e473280f1fc55b0e762bce243effb
-            (cd "$scratch"; supabase init --force; supabase migration new shared_titus_scheduled_offering_delivery_clone_only_v1)
-            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_shared_titus_scheduled_offering_delivery_clone_only_v1.sql')
+            migration_name="shared_titus_scheduled_offering_delivery_clone_only_v1"
+            if [[ "$MIGRATION_VERSION" == "held-titus-scheduled-offering-delivery-subject-correspondence" ]]; then
+              migration_name="shared_titus_scheduled_offering_delivery_subject_correspondence_clone_only_v1"
+            fi
+            (cd "$scratch"; supabase init --force; supabase migration new "$migration_name")
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name "*_${migration_name}.sql")
             test "${#scratch_files[@]}" = 1
             candidate_migration="${scratch_files[0]}"
             version="$(basename "$candidate_migration" | cut -d_ -f1)"
             [[ "$version" =~ ^[0-9]{14}$ ]]
             {
               printf '%s\n' "SET app.shared_course_clone = 'approved';"
+              if [[ "$MIGRATION_VERSION" == "held-titus-scheduled-offering-delivery-subject-correspondence" ]]; then
+                printf '\n'; cat recurrence-correction/candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/candidate.sql
+              fi
               printf '\n'; cat "$u1/titus_account_context_candidate.sql"
               printf '\n'; cat "$u1/titus_institution_account_admission_issuer_candidate.sql"
               printf '\n'; cat "$matrix/ledger_correspondence.sql"
@@ -914,7 +964,11 @@ jobs:
               printf '\n'; cat "$matrix/classroom_discovery.sql"
               printf '\n'; cat "$schedule/candidate.sql"
             } > "$candidate_migration"
-            test "$(git hash-object "$candidate_migration")" = 965dbecfcc3010e4e0c933b229fefbae25b2fee1
+            if [[ "$MIGRATION_VERSION" == "held-titus-scheduled-offering-delivery-subject-correspondence" ]]; then
+              test "$(git hash-object "$candidate_migration")" = d81fafd42e4165104f393226d24c3ed4825fe323
+            else
+              test "$(git hash-object "$candidate_migration")" = 965dbecfcc3010e4e0c933b229fefbae25b2fee1
+            fi
             bash scripts/check-migration-release-lane.sh "$version" shared "$candidate_migration"
             {
               echo "path=$candidate_migration"
@@ -2552,11 +2606,13 @@ jobs:
           always() &&
           steps.migration.outcome == 'failure' &&
           steps.validation.outcome == 'skipped' &&
-          steps.request.outputs.migration_version == 'held-titus-scheduled-offering-delivery'
+          (steps.request.outputs.migration_version == 'held-titus-scheduled-offering-delivery' ||
+           steps.request.outputs.migration_version == 'held-titus-scheduled-offering-delivery-subject-correspondence')
         shell: bash
         env:
           REQUEST_ISSUE: ${{ github.event.issue.number }}
           WORKFLOW_RUN: ${{ github.run_id }}
+          MIGRATION_VERSION: ${{ steps.request.outputs.migration_version }}
         run: |
           set -euo pipefail
           artifacts="$RUNNER_TEMP/production-schema-validation-artifacts"
@@ -2578,6 +2634,12 @@ jobs:
           - Validation harness: not executed.
           - Signed acceptance: not established.
           EOF
+          if [[ "$MIGRATION_VERSION" == "held-titus-scheduled-offering-delivery-subject-correspondence" ]]; then
+            cat >> "$summary" <<'EOF'
+          - Universal recurrence candidate: e8377482ce37cba6f27b70fa63d97bb20f5b66aa.
+          - Universal recurrence source blob: a6c87d586cd1205583ac1b430de90a0a241f1844.
+          EOF
+          fi
 
       - name: Publish validation summary
         if: always()
