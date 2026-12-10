@@ -1,0 +1,70 @@
+from pathlib import Path
+import re
+import unittest
+
+from pglast import parse_sql
+
+
+ROOT = Path(__file__).resolve().parents[1]
+CANDIDATE = ROOT / "candidates/shared-teaching-course-clean-cutover-v1/radio_publication_circulation_candidate.sql"
+OPERATOR = ROOT / "candidates/shared-teaching-course-clean-cutover-v1/radio_station_establishment_offer_candidate.sql"
+
+
+class RadioPublicationSourceContract(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.sql = CANDIDATE.read_text(encoding="utf-8")
+        cls.operator = OPERATOR.read_text(encoding="utf-8")
+
+    def test_postgresql_outer_sql_parses(self):
+        self.assertGreater(len(parse_sql(self.sql)), 0)
+
+    def test_reuses_canonical_wnph_identity_without_new_work_or_edition_registry(self):
+        for relation in (
+            "wnph.historical_works",
+            "wnph.expressions",
+            "wnph.manifestations",
+            "wnph.expression_manifestations",
+        ):
+            self.assertIn(relation, self.sql)
+        self.assertNotRegex(self.sql, r"CREATE\s+TABLE\s+titus\.(?:radio_)?(?:works|editions)\b")
+
+    def test_publication_requires_separate_scoped_rights_and_verified_receipt(self):
+        for required in (
+            "wnph.rights_components",
+            "permitted_operations",
+            "'private_catalog'=ANY(r.permitted_operations)",
+            "'private_stream'=ANY(r.permitted_operations)",
+            "readback_sha256",
+            "artifact_sha256=a.readback_sha256",
+            "verification_receipt_sha256",
+            "titus.radio_verified_artifact_admissions_v1",
+        ):
+            self.assertIn(required, self.sql)
+
+    def test_staging_is_not_publication_and_publish_is_atomic_receipt(self):
+        self.assertIn("titus.radio_publication_staging_v1", self.sql)
+        self.assertIn("titus.radio_publication_receipts_v1", self.sql)
+        self.assertIn("public.titus_radio_stage_edition_self_api_v1", self.sql)
+        self.assertIn("public.titus_radio_publish_edition_self_api_v1", self.sql)
+        self.assertIn("UNIQUE(staging_id)", self.sql)
+        self.assertIn("'published',true", self.sql)
+        self.assertIn("titus.radio_publication_receipts_v1", self.sql[self.sql.index("FUNCTION public.titus_radio_catalog_self_api_v1"):])
+
+    def test_operator_scope_is_operation_specific(self):
+        self.assertIn("'stage_edition','publish_edition'", self.operator)
+        self.assertIn("p_operation=ANY(r.permitted_operations)", self.operator)
+
+    def test_private_tables_remain_closed_and_originals_immutable(self):
+        self.assertGreaterEqual(self.sql.count("ENABLE ROW LEVEL SECURITY"), 4)
+        self.assertGreaterEqual(self.sql.count("REVOKE ALL ON titus."), 4)
+        self.assertGreaterEqual(self.sql.count("BEFORE UPDATE OR DELETE"), 4)
+        self.assertIn("TO authenticated", self.sql)
+
+    def test_no_release_migration_or_live_execution_added(self):
+        self.assertFalse((ROOT / "supabase/migrations/20261210_radio_publication_circulation_v1.sql").exists())
+        self.assertIn("HELD Radio realization/circulation adapter", self.sql)
+
+
+if __name__ == "__main__":
+    unittest.main()

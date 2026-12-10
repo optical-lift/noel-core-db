@@ -1,0 +1,35 @@
+name: HELD Radio publication source contract
+
+on:
+  push:
+    branches:
+      - held/radio-publication-circulation-v1
+    paths:
+      - 'candidates/shared-teaching-course-clean-cutover-v1/radio_publication_circulation_candidate.sql'
+      - 'candidates/shared-teaching-course-clean-cutover-v1/radio_station_establishment_offer_candidate.sql'
+      - 'tests/test_radio_publication_source_contract.py'
+      - '.github/workflows/radio-publication-source.yml'
+  pull_request:
+    paths:
+      - 'candidates/shared-teaching-course-clean-cutover-v1/radio_publication_circulation_candidate.sql'
+      - 'candidates/shared-teaching-course-clean-cutover-v1/radio_station_establishment_offer_candidate.sql'
+      - 'tests/test_radio_publication_source_contract.py'
+      - '.github/workflows/radio-publication-source.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  source-contract:
+    if: github.repository == 'optical-lift/noel-core-db'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check pglast
+      - run: python -m unittest tests.test_radio_publication_source_contract -v
