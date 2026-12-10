@@ -27,6 +27,6 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--rollback-only", action="store_true")
 args = parser.parse_args()
 if args.rollback_only:
-    sys.stdout.write(expected[:-len("COMMIT;\n")]+"ROLLBACK;\n")
+    sys.stdout.write(expected[:-len("COMMIT;\n")]+(base/"canonical_outbound_worker_postconditions.sql").read_text()+"\nROLLBACK;\n")
 else:
     print("PASS exact atomic outbound package, stage identity and install-only privilege guards")
