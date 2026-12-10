@@ -258,4 +258,3 @@ if workflow.index("cat recurrence-correction/candidates/shared-atlas-ledger-recu
     raise AssertionError("recurrence correction must precede Titus SQL in the dependent composition")
 
 print("PASS held universal recurrence Subject correspondence and dependent Titus package source contract")
-
