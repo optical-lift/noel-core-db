@@ -26,6 +26,9 @@ corrected_body = corrected_body.replace(
 ).replace(
     "postconditions_blob: f37480189b098a52e43533155987e34517192a29",
     "postconditions_blob: 41ed2468526c71461228a7c84ddc24e910208454",
+).replace(
+    "postconditions_blob: 41ed2468526c71461228a7c84ddc24e910208454",
+    "postconditions_blob: 41ed2468526c71461228a7c84ddc24e910208454\nschedule_discovery_correction_blob: b3de1f95ff36cf3a46315ad276e90e4c71d5a445",
 )
 old_title = "Production schema validation request: Shared Titus scheduled Offering delivery"
 old_body = """diagnostic_scope: shared_titus_scheduled_offering_delivery_clone_only_v1
@@ -68,6 +71,8 @@ if old.get("migration_version") != "held-titus-scheduled-offering-delivery" or "
 new = run(corrected_title, corrected_body, True)
 if new.get("migration_version") != "held-titus-scheduled-offering-delivery-subject-correspondence" or new.get("universal_recurrence_proof") != "1":
     raise SystemExit("corrected request did not select the exact recurrence proof scope")
+if new.get("schedule_discovery_correction_blob") != "b3de1f95ff36cf3a46315ad276e90e4c71d5a445":
+    raise SystemExit("corrected request did not select the exact transaction-mode correction")
 for field in ("recurrence_source_blob", "reproduction_blob", "postconditions_blob",
               "derived_schedule_probe_blob", "derived_validator_blob"):
     fields = dict(line.split(":", 1) for line in corrected_body.splitlines() if ":" in line)
@@ -78,3 +83,4 @@ changed = corrected_body.replace("reproduction_blob: 541874a36566e527e909ab8e014
 run(corrected_title, changed, False)
 run(corrected_title, corrected_body + "\nextra_machine_field: forbidden", False)
 print("PASS exact legacy and corrected owner-request parsers; corrected proof pins fail closed")
+
