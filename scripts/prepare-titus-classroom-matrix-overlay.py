@@ -3,7 +3,7 @@
 from __future__ import annotations
 import argparse, shutil, subprocess
 from pathlib import Path
-from titus_signed_runner_overlay import git_blob_sha,patch_matrix_runner
+from titus_signed_runner_overlay import git_blob_sha,patch_matrix_runner,patch_participation_probe
 
 PINS = {
  "run_institution_scenario.mjs":"262b0cf721c7a8ef4f4fac36d9f0e4392c200ad5",
@@ -14,6 +14,7 @@ PINS = {
 }
 FIXTURE_PROVENANCE="ab14549bd82b87e909357095ca79010194cea3d2"
 DERIVED_RUNNER="db8368b29966cc6d8251925b2522e8daa52de4a6"
+DERIVED_PARTICIPATION="91809706fbe68d9b3c2ab2ac1de56077488a0ee8"
 
 def main():
  p=argparse.ArgumentParser()
@@ -47,6 +48,9 @@ def main():
  for x in ("print(payload)","print(run.stdout)","print(run.stderr)","write_text(json.dumps(payload)","write_text(run.stderr"):
   if x in validator: raise SystemExit("REFUSE validator contains an unsanitized payload output path")
  shutil.copytree(source,out/"candidates/shared-titus-institution-delivery-rights-v1")
+ probe=out/"candidates/shared-titus-institution-delivery-rights-v1/signed_participation_probe.mjs"
+ probe.write_text(patch_participation_probe(probe.read_text()))
+ if git_blob_sha(probe)!=DERIVED_PARTICIPATION: raise SystemExit("REFUSE derived institutional participation probe hash mismatch")
  scripts=Path(__file__).parent
  helper=scripts/"validate-atlas-c1-signed-http.py"
  if not helper.is_file() or git_blob_sha(helper)!="1b82e698705e473280f1fc55b0e762bce243effb":
@@ -58,5 +62,5 @@ def main():
  if git_blob_sha(runner)!=DERIVED_RUNNER: raise SystemExit("REFUSE derived matrix runner hash mismatch")
  if git_blob_sha(source/"run_institution_scenario.mjs")!=PINS["run_institution_scenario.mjs"]:
   raise SystemExit("REFUSE immutable institutional runner changed")
- print("PASS pinned institutional witness overlay, cursor isolation assertions, fixture provenance, and derived runner hash")
+ print("PASS pinned institutional witness and participation overlays, cursor isolation assertions, fixture provenance, and derived hashes")
 if __name__=="__main__": main()
