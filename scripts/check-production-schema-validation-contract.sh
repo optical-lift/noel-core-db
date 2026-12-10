@@ -52,6 +52,14 @@ required = [
     'Publish validation summary',
     'actions/upload-artifact@v4',
     'if-no-files-found: error',
+    'Production schema validation request: Shared Titus scheduled Offering delivery with universal recurrence correspondence',
+    'recurrence_candidate_sha',
+    'recurrence_source_blob',
+    'held-titus-scheduled-offering-delivery-subject-correspondence',
+    'Checkout held canonical recurrence correction',
+    'path: recurrence-correction',
+    'candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/candidate.sql',
+    'd81fafd42e4165104f393226d24c3ed4825fe323',
 ]
 for fragment in required:
     if fragment not in workflow:
@@ -1404,6 +1412,6 @@ python3 scripts/test-titus-local-service-preflight.py
 # early-failure workflow fragments against isolated Git and filesystem fixtures.
 python3 scripts/test-titus-scheduled-offering-execution-guards.py
 
-# Keep the held universal recurrence identity correction and its PostgreSQL-only
+# Keep the held Atlas recurrence identity correction and its PostgreSQL-only
 # reproduction/acceptance packet visible in ordinary source and custody CI.
 python3 scripts/test-atlas-recurrence-subject-correspondence-contract.py
