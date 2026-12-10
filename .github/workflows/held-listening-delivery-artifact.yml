@@ -107,4 +107,7 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/native_completion_fence_proof.sql
           psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/render_recovery_candidate.sql
           psql -X -v ON_ERROR_STOP=1 -f candidates/shared-transcript-outbound-worker-v1/render_recovery_proof.sql
+          # Same disposable PG17 service and existing callback LOGIN proof;
+          # exact third-function temporary grant, revoked before exit.
+          python3 candidates/shared-transcript-outbound-worker-v1/verify_managed_completion_signed.py --isolated --db-url postgresql://postgres:ephemeral-fixture-only@127.0.0.1:5432/postgres
           echo "Synthetic isolated PostgreSQL only; no production clone, real signed Auth, media, publication or release."
