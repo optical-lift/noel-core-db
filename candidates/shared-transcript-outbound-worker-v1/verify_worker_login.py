@@ -140,13 +140,14 @@ class SignedWorker(managed.SignedManaged):
             self.worker.check_committed(self.workspace,self.job,self.lease,self.export,self.receipt)
         return value
 
-def isolated(proof,worker):
+def isolated(proof,worker,variant=8,complete=None):
     # Reuse the committed fictional source from native_completion_contention_fixture;
     # previous contention proof settled its first three productions.
     # A distinct fourth production uses the same canonical source/profile.
     def f(n): return f"32000000-0000-4000-8000-{n:012d}"
-    w,p,rev,asset=f(1),f(8),f(4),f(2)
-    export="8"*64
+    w,p,rev,asset=f(1),f(variant),f(4),f(2)
+    export=format(variant,'x')*64
+    master,mp3=f(variant+10),f(variant+11)
     profile=proof.admin("SELECT id FROM transcript_core.delivery_profiles WHERE workspace_id="+uid(w)+" AND profile_key='private_audiobook_mp3';")[0]
     user="00000000-0000-0000-0000-000000001101"
     claims={"role":"authenticated","is_anonymous":False,"sub":user,
@@ -155,8 +156,8 @@ def isolated(proof,worker):
     proof.admin("BEGIN; INSERT INTO transcript_core.productions(id,workspace_id) VALUES("+uid(p)+","+uid(w)+");"
                 "INSERT INTO transcript_core.production_sources(production_id,manuscript_revision_id) VALUES("+uid(p)+","+uid(rev)+");"
                 "INSERT INTO storage.objects(id,bucket_id,name,version,metadata) VALUES("+
-                uid(f(18))+",'transcript-core-generated-renders',"+lit(w+"/"+p+"/listening/"+"d"*64+".wav")+",'master-v1',"+
-                js({"size":100,"mimetype":"audio/wav"})+"),("+uid(f(19))+",'transcript-core-generated-renders',"+
+                uid(master)+",'transcript-core-generated-renders',"+lit(w+"/"+p+"/listening/"+"d"*64+".wav")+",'master-v1',"+
+                js({"size":100,"mimetype":"audio/wav"})+"),("+uid(mp3)+",'transcript-core-generated-renders',"+
                 lit(w+"/"+p+"/listening/"+"e"*64+".mp3")+",'mp3-v1',"+js({"size":50,"mimetype":"audio/mpeg"})+"); COMMIT;")
     submitted=json.loads(proof.admin("BEGIN;\n"+auth+"SELECT transcript_core.submit_outbound_audiobook_job_v1("+
                  ",".join([uid(w),uid(p),uid(rev),uid(asset),uid(profile),lit(export)])+")::text;\nCOMMIT;")[0])
@@ -169,16 +170,19 @@ def isolated(proof,worker):
             "p_profile_configuration":config,"p_timeline_manifest":{"fixture":"timeline"},
             "p_evidence":{"original_object_id":f(11),"original_object_version":"original-v1",
                 "original_sha256":"a"*64,"original_byte_size":20,"extracted_sha256":"b"*64,"intake_receipt_sha256":"c"*64,
-                "master_object_id":f(18),"master_object_version":"master-v1","master_sha256":"d"*64,"master_byte_size":100,
-                "mp3_object_id":f(19),"mp3_object_version":"mp3-v1","mp3_sha256":"e"*64,"mp3_byte_size":50,
+                "master_object_id":master,"master_object_version":"master-v1","master_sha256":"d"*64,"master_byte_size":100,
+                "mp3_object_id":mp3,"mp3_object_version":"mp3-v1","mp3_sha256":"e"*64,"mp3_byte_size":50,
                 "export_receipt_sha256":"f"*64,"export_id":export,"publication_approved":False}}
-    # Genuine callback login, isolated Auth GUCs are explicitly fictional.
-    statement="BEGIN;\n"+runtime.IDENTITY+"\nSET LOCAL ROLE "+runtime.ROLE+";\n"+runtime.IDENTITY+"\n"+auth+"SELECT "+managed.completion_call(intent,j,1,lease)+"::text;\nCOMMIT;\n"+runtime.CLEAN
-    result=proof.connect(statement)
-    out=runtime.lines(result)
-    require(result.returncode==0 and len(out)==4 and out[:2]==[runtime.BEFORE,runtime.DURING]
-            and out[-1]==runtime.BEFORE+"/clean","Actual isolated callback failed: "+str(runtime.failure(result)))
-    receipt=json.loads(out[2])
+    if complete is not None:
+        receipt=complete(worker,w,j,lease,claims,intent)
+    else:
+        # Genuine callback login, isolated Auth GUCs are explicitly fictional.
+        statement="BEGIN;\n"+runtime.IDENTITY+"\nSET LOCAL ROLE "+runtime.ROLE+";\n"+runtime.IDENTITY+"\n"+auth+"SELECT "+managed.completion_call(intent,j,1,lease)+"::text;\nCOMMIT;\n"+runtime.CLEAN
+        result=proof.connect(statement)
+        out=runtime.lines(result)
+        require(result.returncode==0 and len(out)==4 and out[:2]==[runtime.BEFORE,runtime.DURING]
+                and out[-1]==runtime.BEFORE+"/clean","Actual isolated callback failed: "+str(runtime.failure(result)))
+        receipt=json.loads(out[2])
     require(receipt["productionId"]==p and receipt["publication_approved"] is False,"Wrong callback receipt")
     worker.check_committed(w,j,lease,export,receipt)
     proof.admin("UPDATE transcript_core.workspace_memberships SET role='viewer' WHERE workspace_id="+uid(w)+" AND user_id="+uid(user)+";")

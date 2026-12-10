@@ -119,4 +119,10 @@ jobs:
           python3 candidates/shared-transcript-outbound-worker-v1/verify_managed_completion_signed.py --isolated --db-url postgresql://postgres:ephemeral-fixture-only@127.0.0.1:5432/postgres
           # Same isolated service, actual worker and callback LOGIN; fictional Auth only.
           python3 candidates/shared-transcript-outbound-worker-v1/verify_worker_login.py --isolated --db-url postgresql://postgres:ephemeral-fixture-only@127.0.0.1:5432/postgres
+          # Existing selected callback, actual application psycopg transaction and fixed transport.
+          proof_dir=candidates/shared-transcript-outbound-worker-v1/application-proof
+          python3 "$proof_dir/verify_source_pins.py"
+          python3 -m venv "$RUNNER_TEMP/held-selected-app-python"
+          "$RUNNER_TEMP/held-selected-app-python/bin/python" -m pip install --require-hashes --only-binary=:all: -r "$proof_dir/source/requirements-private-callback.lock"
+          env -u PGHOST -u PGPORT -u PGUSER -u PGPASSWORD -u PGDATABASE "$RUNNER_TEMP/held-selected-app-python/bin/python" "$proof_dir/verify_selected_application.py" --isolated --db-url postgresql://postgres:ephemeral-fixture-only@127.0.0.1:5432/postgres
           echo "Synthetic isolated PostgreSQL only; no production clone, real signed Auth, media, publication or release."
