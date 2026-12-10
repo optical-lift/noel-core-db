@@ -1288,7 +1288,7 @@ fi
 
 if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_atlas_existing_person_capacity_lifecycle_clone_only_v1[.]sql$ ]]; then
   lifecycle_proof="$capacity_dir/validate_existing_person_capacity_lifecycle.py"
-  expected_migration="$(printf '%s\\n' '-- HELD clone-only lifecycle witness; no schema mutation.' 'SELECT 1;')"
+  expected_migration="$(printf '%s\n' '-- HELD clone-only lifecycle witness; no schema mutation.' 'SELECT 1;')"
   if [ "$lane" != atlas ] || [ -z "$candidate_fixture" ] || [ -n "$candidate_validation" ] ||
      [ ! -s "$lifecycle_proof" ] ||
      [ "$(git hash-object "$lifecycle_proof")" != 14d27bce0c7f850a03640252e0382a4e6066e822 ] ||
