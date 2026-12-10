@@ -26,7 +26,7 @@ export async function verifyOfferingCapacity({
   readHistory,assertHistoryMutationDenied
 }){
   const {manager,administrator,teacher,outsider}=fixture;
-  assertDistinctSignedActors([manager,administrator,teacher,outsider,otherParticipant.actor,
+  assertDistinctSignedActors([manager,administrator,teacher,fixture.author,outsider,otherParticipant.actor,
     ...participants.map(x=>x.actor)],"all privileged and learner fixture actors");
   assert(administrator?.accessToken&&administrator?.personId,"actual signed administrator required");
   assert(teacher?.accessToken&&teacher?.personId,"actual signed teacher required");
@@ -44,6 +44,7 @@ export async function verifyOfferingCapacity({
     "pre-capacity issued invitation lookup required to test the disclosure path");
   assert.equal(typeof readHistory,"function","private disposable-clone event witness required");
   assert.equal(typeof assertHistoryMutationDenied,"function","append-only history negative required");
+  assert(fixture.author?.accessToken&&fixture.deliveryRightId,"current author and exact delivery-right fixture required");
 
   const call=(actor,name,args)=>rpc(actor,name,args);
   const unconfigured=await call(administrator,readCapacity,{p_offering:offering});
@@ -210,12 +211,19 @@ export async function verifyOfferingCapacity({
   const reviewArgs={p_submission_id:reviewItem.submissionId,p_mode:"reviewer"};
   const reviewRead=await call(teacher,"shared_teaching_private_answer_submission_read_self_api_v1",reviewArgs);
   assert.equal(reviewRead.status,200,"appointed teacher can read the admitted submission");
-  assert.equal(reviewRead.data.text,"Admitted learner's post-capacity answer.");
-  assert.equal((await call(teacher,"shared_teaching_private_answer_question_context_self_api_v1",reviewArgs)).status,200,
-    "appointed teacher receives exact question context");
   const reviewRequest={p_submission_id:reviewItem.submissionId,p_request_id:randomUUID(),p_action:"accept_review",p_feedback:null};
-  assert.equal((await call(teacher,"shared_teaching_private_answer_review_event_self_api_v1",reviewRequest)).status,200,
-    "appointed teacher records actual review");
+  assert.equal(reviewRead.data.text,null,"reviewer answer remains hidden until review is accepted");
+  const pendingQuestion=await call(teacher,"shared_teaching_private_answer_question_context_self_api_v1",reviewArgs);
+  assert.equal(pendingQuestion.status,200);
+  assert.equal(pendingQuestion.data.prompt,null,"question prompt remains hidden until review is accepted");
+  const acceptedReview=await call(teacher,"shared_teaching_private_answer_review_event_self_api_v1",reviewRequest);
+  assert.equal(acceptedReview.status,200,"appointed teacher accepts review before answer disclosure");
+  const disclosedReview=await call(teacher,"shared_teaching_private_answer_submission_read_self_api_v1",reviewArgs);
+  assert.equal(disclosedReview.status,200);
+  assert.equal(disclosedReview.data.text,"Admitted learner's post-capacity answer.");
+  const question=await call(teacher,"shared_teaching_private_answer_question_context_self_api_v1",reviewArgs);
+  assert.equal(question.status,200);
+  assert.equal(question.data.prompt,"What did you observe?");
   const feedback="Your observation is now attached to the exact issued Class.";
   assert.equal((await call(teacher,"shared_teaching_private_answer_review_event_self_api_v1",{
     ...reviewRequest,p_request_id:randomUUID(),p_action:"feedback",p_feedback:feedback
@@ -363,6 +371,11 @@ export async function verifyOfferingCapacity({
     p_offering:offering,p_teacher_offer:teacherOffer,p_learner_offer:renewedLearnerOfferId,p_request:randomUUID()
   });
   assert.equal(readmission.status,200,"explicit release permits later deliberate readmission through fresh consent");
+  const readmittedIssue=await call(teacher,"shared_teaching_institution_unit_issue_self_api_v1",{
+    p_offering:offering,p_teacher_offer:teacherOffer,p_learner_offer:renewedLearnerOfferId,
+    p_unit:sealedUnit,p_request:randomUUID()
+  });
+  assert.equal(readmittedIssue.status,200,"fresh readmission can receive a new exact Class invitation before authority termination checks");
   const finalCapacity=await call(administrator,readCapacity,{p_offering:offering});
   assert.equal(finalCapacity.status,200);
   assert.equal(finalCapacity.data.occupancyStatus,"known");
@@ -384,7 +397,73 @@ export async function verifyOfferingCapacity({
   await assertHistoryMutationDenied(events.admissions[0].admission_event_id);
   await assertHistoryMutationDenied(events.capacity[0].capacity_event_id);
   await assertHistoryMutationDenied(events.releases[0].seat_release_event_id);
+  const positiveAuthority=async(actor,invitationId,targetOffering,targetTeacherOffer,targetLearnerOffer,label)=>{
+    const sealed=await call(actor,"shared_teaching_private_study_sealed_unit_read_self_api_v1",{
+      p_invitation_id:invitationId,p_unit_id:sealedUnit
+    });
+    assert.equal(sealed.status,200,label+" positive sealed-Class access");
+    assert.equal(sealed.data.unit.text,sealedClass.body);
+    const scheduled=await call(actor,"shared_teaching_scheduled_class_discovery_self_api_v1",{
+      p_offering_id:targetOffering,p_teacher_offer_id:targetTeacherOffer,p_learner_offer_id:targetLearnerOffer
+    });
+    assert.equal(scheduled.status,200,label+" positive schedule access");
+    assert.equal(scheduled.data.sessions.length,15);
+    assert.deepEqual(scheduled.data.sessions.map(x=>x.occurrenceId).sort(),
+      expectedSessions.map(x=>x.occurrenceId).sort());
+  };
+  const exactDenied=async(result,label)=>denied(result,label,{status:403,code:"42501"});
+  // Terminate institutional account admission while the renewed participation,
+  // teacher appointment, delivery right and Offering admission are otherwise current.
+  assert(winner.institutionAdmissionId,"exact persisted U1 admission identity required");
+  await positiveAuthority(winner.actor,readmittedIssue.data.invitationId,offering,teacherOffer,
+    renewedLearnerOfferId,"account-admission termination");
+  const accountEnd=await call(winner.actor,"titus_institution_account_withdraw_self_api_v1",{
+    p_admission_id:winner.institutionAdmissionId,p_request_id:randomUUID()
+  });
+  assert.equal(accountEnd.status,200,"learner terminates their exact institutional account admission");
+  exactDenied(await call(winner.actor,"shared_teaching_private_study_sealed_unit_read_self_api_v1",{
+    p_invitation_id:readmittedIssue.data.invitationId,p_unit_id:sealedUnit
+  }),"institution account termination ends sealed-Class access");
+  exactDenied(await call(winner.actor,"shared_teaching_scheduled_class_discovery_self_api_v1",{
+    p_offering_id:offering,p_teacher_offer_id:teacherOffer,p_learner_offer_id:renewedLearnerOfferId
+  }),"institution account termination ends schedule access");
+  assert.equal((await call(administrator,readCapacity,{p_offering:offering})).data.occupiedLearners,21,
+    "institution account termination alone does not release an Offering place");
+
+  // End the teacher appointment only after account termination has been tested;
+  // the unrelated learner's institutional account and participation stay current.
+  const loserInvitationId=(await existingInvitationForLearner(loser.actor.personId)).invitationId;
+  await positiveAuthority(loser.actor,loserInvitationId,offering,teacherOffer,loser.learnerOfferId,
+    "teacher-appointment termination");
+  const appointmentEnd=await call(teacher,"shared_teaching_institution_participation_self_api_v1",{
+    p_offering:offering,p_request:randomUUID(),p_action:"withdraw",p_role:"teacher",
+    p_person:teacher.personId,p_offer:teacherOffer,p_teacher_offer:null,p_explicit_consent:false
+  });
+  assert.equal(appointmentEnd.status,200,"teacher ends their exact current appointment");
+  exactDenied(await call(loser.actor,"shared_teaching_private_study_sealed_unit_read_self_api_v1",{
+    p_invitation_id:loserInvitationId,p_unit_id:sealedUnit
+  }),"teacher appointment termination ends sealed-Class access");
+  exactDenied(await call(loser.actor,"shared_teaching_scheduled_class_discovery_self_api_v1",{
+    p_offering_id:offering,p_teacher_offer_id:teacherOffer,p_learner_offer_id:loser.learnerOfferId
+  }),"teacher appointment termination ends schedule access");
+
+  // The second Offering retains its own current account, consent, appointment,
+  // and capacity admission while the shared delivery right is revoked last.
+  assert(otherParticipant.invitationId,"exact second-Offering Class invitation required");
+  await positiveAuthority(otherParticipant.actor,otherParticipant.invitationId,otherOffering,
+    otherTeacherOffer,otherParticipant.learnerOfferId,"delivery-right revocation");
+  const rightEnd=await call(fixture.author,"shared_teaching_institution_delivery_right_decide_self_api_v1",{
+    p_agreement_id:fixture.deliveryRightId,p_decision:"revoke"
+  });
+  assert.equal(rightEnd.status,200,"current author revokes the exact accepted Offering delivery right");
+  exactDenied(await call(otherParticipant.actor,"shared_teaching_private_study_sealed_unit_read_self_api_v1",{
+    p_invitation_id:otherParticipant.invitationId,p_unit_id:sealedUnit
+  }),"delivery-right revocation ends sealed-Class access with other authority current");
+  exactDenied(await call(otherParticipant.actor,"shared_teaching_scheduled_class_discovery_self_api_v1",{
+    p_offering_id:otherOffering,p_teacher_offer_id:otherTeacherOffer,p_learner_offer_id:otherParticipant.learnerOfferId
+  }),"delivery-right revocation ends schedule access with other authority current");
   return {offeringCapacity:20,admittedBeforeWithdrawal:20,competingFinalPlace:true,
     explicitSeatRelease:true,laterAdmissionIsSeparate:true,samePersonOccupancy:true,oldReplayDenied:true,
-    unauthorizedDenied:true,offeringIsolation:true,historicalCustody:true};
+    unauthorizedDenied:true,offeringIsolation:true,historicalCustody:true,
+    institutionAccountAdmissionTermination:true,teacherAppointmentTermination:true,deliveryRightRevocation:true};
 }

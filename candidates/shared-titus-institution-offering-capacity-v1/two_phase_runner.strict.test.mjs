@@ -17,7 +17,7 @@ function harness({failOverlay=false,receipt=true}={}){
   const offering=uid(500),teacherOfferId=uid(501),unit=uid(502),otherOffering=uid(503),otherTeacherOffer=uid(504);
   const otherParticipant={actor:actor(5),learnerOfferId:uid(505),teacherOfferId:otherTeacherOffer,accepted:true};
   const expectedSessions=Array.from({length:15},(_,i)=>({occurrenceId:uid(600+i)}));
-  const commands=[],readiness=[],requests=[],invitationRecords=[];
+  const commands=[],readiness=[],requests=[],invitationRecords=[],calendarRestores=[];
   const rpc=async(a,name,args={})=>{
     requests.push({actor:a.sub,name,args});
     if(name==="titus_institution_account_invite_self_api_v1"){
@@ -33,6 +33,8 @@ function harness({failOverlay=false,receipt=true}={}){
     }};
     if(name==="shared_teaching_private_study_answer_save_self_api_v1")return {status:200,data:{answerRevisionId:uid(1400+requests.length)}};
     if(name==="shared_teaching_private_answer_submit_self_api_v1")return {status:200,data:{}};
+    if(name==="shared_teaching_private_study_sealed_unit_read_self_api_v1")return {status:200,data:{unit:{text:"fixture"}}};
+    if(name==="shared_teaching_scheduled_class_discovery_self_api_v1")return {status:200,data:{sessions:expectedSessions}};
     if(name==="shared_teaching_institution_review_inbox_self_api_v1")return {status:200,data:{items:
       requests.filter(x=>x.name==="shared_teaching_private_study_answer_save_self_api_v1")
         .map((x,i)=>({answerRevisionId:uid(1401+requests.indexOf(x)),submissionId:uid(1500+i)}))}};
@@ -45,6 +47,9 @@ function harness({failOverlay=false,receipt=true}={}){
       assert.equal(invitationRecords.length,21,"all 21 independent account identities exist before overlay application");
       assert.equal(requests.filter(x=>x.name==="shared_teaching_institution_unit_issue_self_api_v1").length,21,
         "all pre-capacity invitations exist before overlay application");
+      assert.equal(calendarRestores.length,1,"calendar fixture must be restored before phase-two SQL");
+      assert.equal(requests.filter(x=>x.name==="shared_teaching_private_study_sealed_unit_read_self_api_v1").length,21,
+        "positive sealed-Class reads happen before phase-two SQL");
       if(failOverlay)throw new Error("overlay application failure");
       return "";
     }
@@ -75,13 +80,16 @@ function harness({failOverlay=false,receipt=true}={}){
     assert.equal(args.participants.length,21);
     return receipt?{offeringCapacity:20,admittedBeforeWithdrawal:20,competingFinalPlace:true,
       explicitSeatRelease:true,laterAdmissionIsSeparate:true,oldReplayDenied:true,
-      samePersonOccupancy:true,unauthorizedDenied:true,offeringIsolation:true,historicalCustody:true}:{};
+      samePersonOccupancy:true,unauthorizedDenied:true,offeringIsolation:true,historicalCustody:true,
+      institutionAccountAdmissionTermination:true,teacherAppointmentTermination:true,deliveryRightRevocation:true}:{};
   };
-  return {fixture,commands,readiness,requests,rpc,command,fetchImpl,createSignedLocalLearner,capacityProbe,
+  fixture.sealedClasses=[{unitId:unit,revisionId:uid(701),activityId:uid(702),body:"fixture"}];
+  return {fixture,commands,readiness,requests,rpc,command,fetchImpl,createSignedLocalLearner,capacityProbe,calendarRestores,
     async execute(){return runTwoPhaseSignedCapacityClone({projectDir:"/allocated/clone",dbUrl:db,
       capacitySqlPath:"/pinned/capacity.sql",expectedCapacitySqlSha256:digest,
       postconditionsSqlPath:"/pinned/postconditions.sql",expectedPostconditionsSqlSha256:postDigest,rpc,fixture,
-      createSignedLocalLearner,assertLocalLoopback:async()=>true,readHistory:async()=>({}),
+      createSignedLocalLearner,assertLocalLoopback:async()=>true,
+      restoreFixtureCalendarBindings:async()=>{calendarRestores.push(true);return true;},readHistory:async()=>({}),
       assertHistoryMutationDenied:async()=>{},command,readBytes:p=>p.endsWith("postconditions.sql")?post:sql,
       fetchImpl,pause:async()=>{},capacityProbe});}};
 }

@@ -52,7 +52,8 @@ export async function prepareSignedCapacityLearners({
       p_offering:offering,p_request:randomUUID(),p_action:"accept",p_role:"learner",
       p_person:actor.personId,p_offer:offerRequest,p_teacher_offer:teacherOfferId,p_explicit_consent:true
     });
-    learners.push({actor,learnerOfferId:offerRequest,teacherOfferId,accepted:true});
+    learners.push({actor,learnerOfferId:offerRequest,teacherOfferId,
+      institutionAdmissionId:account.admissionId,accepted:true});
   }
   assert.equal(new Set(learners.map(x=>x.actor.sub)).size,21);
   assert.equal(new Set(learners.map(x=>x.actor.personId)).size,21);

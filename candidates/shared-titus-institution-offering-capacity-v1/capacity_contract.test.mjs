@@ -64,6 +64,19 @@ test("consented non-admitted learner cannot retrieve a previously issued sealed 
   assert.match(probe,/consented but non-admitted learner schedule discovery/);
   assert.match(probe,/withdrawal immediately ends current Class access/);
   assert.match(probe,/withdrawal immediately ends current schedule access/);
+  assert.match(runner,/Prove the fixture is usable before installing the new entitlement gate/);
+  assert.match(runner,/pre-capacity learner can retrieve each exact previously issued sealed Class/);
+  assert.match(runner,/pre-capacity learner can discover the current scheduled Offering/);
+  assert.match(probe,/institution account termination ends sealed-Class access/);
+  assert.match(probe,/teacher appointment termination/);
+  assert.match(probe,/delivery-right revocation/);
+  assert.match(probe,/reviewer answer remains hidden until review is accepted/);
+  assert.match(probe,/appointed teacher accepts review before answer disclosure/);
+  const accept=probe.indexOf('const acceptedReview=await call');
+  const answer=probe.indexOf('const disclosedReview=await call',accept);
+  const feedback=probe.indexOf('p_action:"feedback"',answer);
+  assert(accept>0&&answer>accept&&feedback>answer,
+    "teacher accepts the exact review before answer disclosure and records feedback afterward");
 });
 
 test("signed probe treats exact operation-specific status and SQLSTATE as the only denials",()=>{

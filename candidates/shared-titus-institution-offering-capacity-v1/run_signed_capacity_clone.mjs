@@ -59,7 +59,7 @@ async function waitForCapacityRpcs(apiUrl,apiKey,fixture,{attempts=24,delayMs=50
 export async function runTwoPhaseSignedCapacityClone({
   projectDir,dbUrl,capacitySqlPath,expectedCapacitySqlSha256,
   postconditionsSqlPath,expectedPostconditionsSqlSha256,
-  rpc,fixture,createSignedLocalLearner,assertLocalLoopback,
+  rpc,fixture,createSignedLocalLearner,assertLocalLoopback,restoreFixtureCalendarBindings,
   readHistory,assertHistoryMutationDenied,command=execFileSync,readBytes=readFileSync,
   fetchImpl=fetch,pause,capacityProbe=verifyOfferingCapacity
 }){
@@ -112,6 +112,28 @@ export async function runTwoPhaseSignedCapacityClone({
     return invitation;
   };
 
+  // Prove the fixture is usable before installing the new entitlement gate.
+  // These are genuine learner sessions against the phase-one database state.
+  assert.equal(typeof restoreFixtureCalendarBindings,"function","guarded fictional calendar restoration adapter required");
+  assert.equal(await restoreFixtureCalendarBindings(),true,"fixture calendar restoration must affect only the disposable local clone");
+  for(const participant of participants){
+    const prepared=await existingInvitationForLearner(participant.actor.personId);
+    for(const unit of prepared.classes){
+      const sealed=await rpc(participant.actor,"shared_teaching_private_study_sealed_unit_read_self_api_v1",{
+        p_invitation_id:unit.invitationId,p_unit_id:unit.unitId
+      });
+      assert.equal(sealed.status,200,"pre-capacity learner can retrieve each exact previously issued sealed Class");
+      assert.equal(sealed.data?.unit?.text,unit.body,"pre-capacity Class body matches the exact sealed source text");
+    }
+    const scheduled=await rpc(participant.actor,"shared_teaching_scheduled_class_discovery_self_api_v1",{
+      p_offering_id:offering,p_teacher_offer_id:teacherOfferId,p_learner_offer_id:participant.learnerOfferId
+    });
+    assert.equal(scheduled.status,200,"pre-capacity learner can discover the current scheduled Offering");
+    assert.equal(scheduled.data?.sessions?.length,15,"pre-capacity schedule contains exactly fifteen active occurrences");
+    assert.deepEqual(scheduled.data.sessions.map(x=>x.occurrenceId).sort(),
+      expectedSessions.map(x=>x.occurrenceId).sort(),"pre-capacity schedule matches the exact expected occurrence identities");
+  }
+
   // Phase 2: apply only the exact candidate bytes to the guarded clone.
   assert.equal(await assertLocalLoopback(),true,"clone identity is rechecked before capacity DDL");
   command("psql",[dbUrl,"-X","-v","ON_ERROR_STOP=1","-f",sqlPath],{
@@ -140,13 +162,15 @@ export async function runTwoPhaseSignedCapacityClone({
   });
   for(const [key,value] of Object.entries({offeringCapacity:20,admittedBeforeWithdrawal:20,
       competingFinalPlace:true,explicitSeatRelease:true,laterAdmissionIsSeparate:true,
-      samePersonOccupancy:true,oldReplayDenied:true,unauthorizedDenied:true,offeringIsolation:true,historicalCustody:true}))
+      samePersonOccupancy:true,oldReplayDenied:true,unauthorizedDenied:true,offeringIsolation:true,historicalCustody:true,
+      institutionAccountAdmissionTermination:true,teacherAppointmentTermination:true,deliveryRightRevocation:true}))
     assert.equal(result?.[key],value,`exact signed capacity acceptance receipt missing ${key}`);
   return {
     contractVersion:"shared_titus_offering_capacity_two_phase_clone_v1",
     sourceSha256:actualSqlSha256,
     postconditionsSha256:actualPostconditionsSha256,
-    phaseOne:{independentConsentedLearners:participants.length,preCapacityInvitations:invitations.size},
+    phaseOne:{independentConsentedLearners:participants.length,preCapacityInvitations:invitations.size,
+      preCapacityPositiveMaterial:true,preCapacityPositiveSchedules:participants.length},
     phaseTwo:result
   };
 }
