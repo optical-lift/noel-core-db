@@ -331,6 +331,17 @@ jobs:
                   handle.write('candidate_sha='+expected['candidate_sha']+'\n')
               raise SystemExit(0)
 
+          if title == 'Production schema validation request: Shared held outbound authenticated acquisition signed proof':
+              expected = {'diagnostic_scope':'shared_outbound_worker_authenticated_acquisition_signed_clone_only_v1',
+                          'release_lane':'shared','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'9a39d1539ce8643798396b32f81e391497bc38e9'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held authenticated acquisition proof authorization required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-outbound-authenticated-acquisition-signed-proof\nrelease_lane=shared\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
           if title == 'Production schema validation request: Shared held private callback runtime signed login':
               expected = {'diagnostic_scope':'shared_native_private_callback_runtime_signed_login_clone_only_v1',
                           'release_lane':'shared','production_target':'zirqkouammpwxlqfbsvf',
@@ -1700,15 +1711,25 @@ jobs:
             exit 0
           fi
 
-          if [[ "$RELEASE_LANE" == "shared" && "$MIGRATION_VERSION" == "held-outbound-managed-completion-signed-proof" ]]; then
+          if [[ "$RELEASE_LANE" == "shared" && ( "$MIGRATION_VERSION" == "held-outbound-managed-completion-signed-proof" || "$MIGRATION_VERSION" == "held-outbound-authenticated-acquisition-signed-proof" ) ]]; then
             # Immutable atomic staged source; no production permission or runtime activation.
-            test "$(git -C candidate rev-parse HEAD)" = 1164761d4a995377c2344be516ae547f7856da81
+            if [[ "$MIGRATION_VERSION" == "held-outbound-authenticated-acquisition-signed-proof" ]]; then
+              test "$(git -C candidate rev-parse HEAD)" = 9a39d1539ce8643798396b32f81e391497bc38e9
+              migration_scope=shared_outbound_worker_authenticated_acquisition_signed_clone_only_v1
+              managed_helper_pin=4fa19b2c84d3b944f2e9410199315839e932e42a
+              test "$(git hash-object candidate/candidates/shared-transcript-outbound-worker-v1/verify_worker_login.py)" = 8a0db3259ab0d4fb7e0f5c82a191b961029e3090
+              python3 -m py_compile candidate/candidates/shared-transcript-outbound-worker-v1/verify_worker_login.py
+            else
+              test "$(git -C candidate rev-parse HEAD)" = 1164761d4a995377c2344be516ae547f7856da81
+              migration_scope=shared_outbound_worker_managed_completion_signed_clone_only_v1
+              managed_helper_pin=75b23fa3dcd94101d213a5eb15b21867ea0cdf05
+            fi
             held="candidate/candidates/shared-transcript-outbound-worker-v1"
             native="candidate/candidates/shared-listening-delivery-artifact-v1"
             test "$(git hash-object "$held/canonical_outbound_worker_candidate.sql")" = 3d80118077933fcd5d4e3a34a13c61dcaaa3c732
             test "$(git hash-object "$held/canonical_outbound_worker_postconditions.sql")" = 8042a323cc17588e1837f2f65eb7bd1ece0aace5
             test "$(git hash-object "$held/verify_canonical_outbound_worker_package.py")" = 2379fb638cbd7f818a7aa114338d0bb90e3099a4
-            test "$(git hash-object "$held/verify_managed_completion_signed.py")" = 75b23fa3dcd94101d213a5eb15b21867ea0cdf05
+            test "$(git hash-object "$held/verify_managed_completion_signed.py")" = "$managed_helper_pin"
             test "$(git hash-object "$native/verify_private_callback_runtime_signed.py")" = 944c6d2bef403abf899f92ce3fa8343bb3860c11
             test "$(git hash-object "candidates/shared-listening-delivery-artifact-v1/verify_private_callback_runtime_signed.py")" = 944c6d2bef403abf899f92ce3fa8343bb3860c11
             test "$(git hash-object "$native/verify_private_callback_executor_signed.py")" = 2431a312b1002bc05241bafad1c81da002dfa7df
@@ -1718,8 +1739,8 @@ jobs:
             python3 "$held/verify_canonical_outbound_worker_package.py"
             python3 -m py_compile "$held/verify_managed_completion_signed.py"
             scratch="$(mktemp -d "$RUNNER_TEMP/outbound-managed-completion-clone.XXXXXX")"
-            (cd "$scratch"; supabase init --force; supabase migration new shared_outbound_worker_managed_completion_signed_clone_only_v1)
-            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_shared_outbound_worker_managed_completion_signed_clone_only_v1.sql')
+            (cd "$scratch"; supabase init --force; supabase migration new "$migration_scope")
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name "*_${migration_scope}.sql")
             test "${#scratch_files[@]}" -eq 1
             candidate_migration="${scratch_files[0]}"
             version="$(basename "$candidate_migration" | cut -d_ -f1)"
