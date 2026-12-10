@@ -6,6 +6,8 @@ const sql=readFileSync(new URL("./capacity.sql",import.meta.url),"utf8");
 const probe=readFileSync(new URL("./signed_capacity_probe.mjs",import.meta.url),"utf8");
 const setup=readFileSync(new URL("./prepare_signed_capacity_learners.mjs",import.meta.url),"utf8");
 const runner=readFileSync(new URL("./run_signed_capacity_clone.mjs",import.meta.url),"utf8");
+const strictProbeTest=readFileSync(new URL("./signed_capacity_probe.strict.test.mjs",import.meta.url),"utf8");
+const strictRunnerTest=readFileSync(new URL("./two_phase_runner.strict.test.mjs",import.meta.url),"utf8");
 
 test("capacity belongs to each Teaching Offering and is not a universal default",()=>{
   assert.match(sql,/ADD COLUMN learner_capacity integer NULL/);
@@ -21,6 +23,15 @@ test("admission revalidates exact consent/appointment and serializes on Offering
   assert.match(sql,/atlas\.require_titus_offering_participation_v1\(p_offering,p_teacher_offer,p_learner_offer\)/);
   assert.match(sql,/o\.learner_capacity IS NULL/);
   assert.match(sql,/occupied>=o\.learner_capacity/);
+  const start=sql.indexOf("CREATE FUNCTION public.shared_teaching_institution_participant_admit_self_api_v1");
+  const end=sql.indexOf("CREATE FUNCTION public.shared_teaching_institution_participant_release_seat_self_api_v1",start);
+  const admit=sql.slice(start,end);
+  assert.match(admit,/learner_person_id=scope\.learner_person_id[\s\S]*?NOT EXISTS \([\s\S]*?teaching_course_offering_seat_release_events_v1/);
+  assert.match(admit,/Learner Person already occupies an unreleased place[\s\S]*?ERRCODE='23505'/);
+  assert(admit.indexOf("SELECT * INTO prior_event")<admit.indexOf("Learner Person already occupies"),
+    "exact successful-request replay is resolved before same-Person occupancy check");
+  assert(admit.indexOf("FOR UPDATE")<admit.indexOf("Learner Person already occupies"),
+    "same-Person occupancy check is serialized by the Offering row lock");
 });
 
 test("history is append-only and request replay cannot change its subject",()=>{
@@ -55,6 +66,26 @@ test("consented non-admitted learner cannot retrieve a previously issued sealed 
   assert.match(probe,/withdrawal immediately ends current schedule access/);
 });
 
+test("signed probe treats exact operation-specific status and SQLSTATE as the only denials",()=>{
+  assert.match(probe,/function denied\(result,label,\{status,code\}\)/);
+  assert.match(probe,/null capacity prevents admission[\s\S]*?status:400,code:"23514"/);
+  assert.match(probe,/zero capacity[\s\S]*?status:400,code:"22023"/);
+  assert.match(probe,/consented but non-admitted learner schedule discovery[\s\S]*?status:403,code:"42501"/);
+  assert.match(probe,/changed capacity-setting replay[\s\S]*?status:409,code:"23505"/);
+  assert.doesNotMatch(probe,/PGRST202|status===404/);
+});
+
+test("strict fictional doubles exercise the actual signed probe and two final-place outcomes",()=>{
+  assert.match(strictProbeTest,/verifyOfferingCapacity\(/);
+  assert.match(strictProbeTest,/unexpected RPC endpoint/);
+  assert.match(strictProbeTest,/for\(const raceWinner of \[0,1\]\)/);
+  assert.match(strictProbeTest,/actual signed actor object required/);
+  assert.match(strictRunnerTest,/runTwoPhaseSignedCapacityClone\(/);
+  assert.match(strictRunnerTest,/overlay failure/);
+  assert.match(strictRunnerTest,/missing exact acceptance receipt/);
+  assert.match(strictRunnerTest,/all pre-capacity invitations exist before overlay application/);
+});
+
 test("signed fixture prepares separate self-consented learners only on loopback",()=>{
   assert.match(setup,/assertLocalLoopback/);
   assert.match(setup,/index<=21/);
@@ -83,21 +114,14 @@ test("two-phase disposable clone runner guards identity, pins bytes, and orders 
   const phaseOne=runner.indexOf("prepareSignedCapacityLearners");
   const preInvite=runner.indexOf("preparePreCapacityStudyInvitations");
   const apply=runner.indexOf('"psql",[dbUrl,"-X","-v","ON_ERROR_STOP=1","-f",sqlPath]');
-  const probe=runner.indexOf("verifyOfferingCapacity({");
+  const probe=runner.indexOf("const result=await capacityProbe({");
   assert(phaseOne>0&&preInvite>phaseOne&&apply>preInvite&&probe>apply,
     "signed fixture/invitations precede the capacity overlay, and signed proof follows it");
   assert.match(runner,/NOTIFY pgrst, 'reload schema'/);
+  assert.match(runner,/waitForCapacityRpcs\(/);
+  assert.match(runner,/capacity acceptance receipt missing/);
   assert.match(runner,/capacity SQL bytes must match their admitted pin/);
 });
-
-test("fictional fixture model admits one competitor for the last place",async()=>{
-  let occupied=19,capacity=20,tail=Promise.resolve();
-  const admit=()=>{const next=tail.then(()=>{if(occupied>=capacity)return false;occupied++;return true;});tail=next.catch(()=>{});return next;};
-  const results=await Promise.all([admit(),admit()]);
-  assert.equal(results.filter(Boolean).length,1);
-  assert.equal(occupied,20);
-});
-
 
 test("schedule discovery also requires current capacity admission",()=>{
   assert.match(sql,/CREATE OR REPLACE FUNCTION public\.shared_teaching_scheduled_class_discovery_self_api_v1/);
@@ -107,6 +131,21 @@ test("schedule discovery also requires current capacity admission",()=>{
   assert.match(body,/require_titus_offering_admitted_participation_v1/);
   assert.doesNotMatch(body,/require_titus_offering_participation_v1/);
   assert.match(body,/Exact admitted Offering learner required/);
+  assert.match(body,/LANGUAGE plpgsql VOLATILE SECURITY DEFINER/);
+  assert.match(body,/JOIN LATERAL \([\s\S]*?ORDER BY current_decision\.event_seq DESC\s+LIMIT 1\s+\) d ON d\.decision='allow'/);
+  assert(body.indexOf("LIMIT 1")<body.indexOf("d ON d.decision='allow'"),
+    "latest issue decision is selected before allow filtering");
+  assert.match(body,/d\.course_version_id=b\.course_version_id/);
+  assert.match(body,/d\.snapshot_id=b\.snapshot_id/);
+});
+
+test("capacity reads lock the exact Offering row while deriving occupancy",()=>{
+  const start=sql.indexOf("CREATE FUNCTION public.shared_teaching_institution_offering_capacity_read_self_api_v1");
+  const end=sql.indexOf("CREATE FUNCTION public.shared_teaching_institution_participant_admit_self_api_v1",start);
+  const body=sql.slice(start,end);
+  assert.match(body,/LANGUAGE plpgsql VOLATILE SECURITY DEFINER/);
+  assert.match(body,/WHERE id=p_offering FOR SHARE/);
+  assert.match(body,/count\(\*\)::integer INTO occupied/);
 });
 
 test("institutional Class issuance and learner disclosure require current capacity admission",()=>{

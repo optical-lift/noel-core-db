@@ -15,29 +15,45 @@ function assertDistinctSignedActors(actors,label){
   assert.equal(new Set(actors.map(a=>a.sub)).size,actors.length,label+" auth users must be distinct");
   assert.equal(new Set(actors.map(a=>a.personId)).size,actors.length,label+" canonical People must be distinct");
 }
-function denied(result,label){
-  assert.notEqual(result.status,200,label+" must fail closed");
-  assert(["42501","23514","23505"].includes(result.data?.code),label+" must return a governed denial/conflict");
+function denied(result,label,{status,code}){
+  assert.equal(result.status,status,label+" must return the operation-specific PostgREST status");
+  assert.equal(result.data?.code,code,label+" must return the exact PostgreSQL SQLSTATE");
 }
 
 export async function verifyOfferingCapacity({
   rpc,fixture,offering,teacherOffer,participants,otherOffering,otherTeacherOffer,
-  otherParticipant,sealedUnit,existingInvitationForLearner,readHistory,assertHistoryMutationDenied
+  otherParticipant,sealedUnit,sealedClass,expectedSessions,existingInvitationForLearner,
+  readHistory,assertHistoryMutationDenied
 }){
-  const {administrator,teacher}=fixture;
+  const {manager,administrator,teacher,outsider}=fixture;
+  assertDistinctSignedActors([manager,administrator,teacher,outsider,otherParticipant.actor,
+    ...participants.map(x=>x.actor)],"all privileged and learner fixture actors");
   assert(administrator?.accessToken&&administrator?.personId,"actual signed administrator required");
   assert(teacher?.accessToken&&teacher?.personId,"actual signed teacher required");
   assertDistinctSignedActors(participants.map(x=>x.actor),"21 independently signed learner actors required");
   assert.equal(participants.length,21,"exactly 21 fixture learners exercise the cap boundary");
   assert(participants.every(x=>x.accepted===true&&x.learnerOfferId&&x.teacherOfferId===teacherOffer),
     "each Offering learner offer must be currently accepted by that named learner");
-  assert(sealedUnit,"exact fictional sealed Class Unit required for entitlement denial");
+  assert(sealedUnit&&sealedClass?.revisionId&&sealedClass?.activityId&&sealedClass?.body,
+    "exact fictional sealed Class and answer activity required for entitlement checks");
+  assert(Array.isArray(expectedSessions)&&expectedSessions.length===15,
+    "exact fifteen-occurrence scheduled Offering fixture required");
+  assert.equal(new Set(expectedSessions.map(x=>x.occurrenceId)).size,15,
+    "scheduled occurrence fixture must use fifteen distinct occurrence identities");
   assert.equal(typeof existingInvitationForLearner,"function",
     "pre-capacity issued invitation lookup required to test the disclosure path");
   assert.equal(typeof readHistory,"function","private disposable-clone event witness required");
   assert.equal(typeof assertHistoryMutationDenied,"function","append-only history negative required");
 
   const call=(actor,name,args)=>rpc(actor,name,args);
+  const unconfigured=await call(administrator,readCapacity,{p_offering:offering});
+  assert.equal(unconfigured.status,200,"unconfigured capacity remains readable");
+  assert.equal(unconfigured.data.learnerCapacity,null);
+  assert.equal(unconfigured.data.occupiedLearners,0);
+  denied(await call(administrator,admit,{
+    p_offering:offering,p_teacher_offer:teacherOffer,
+    p_learner_offer:participants[0].learnerOfferId,p_request:randomUUID()
+  }),"null capacity prevents admission",{status:400,code:"23514"});
   const capacityRequest=randomUUID();
   const configured=await call(administrator,setCapacity,{
     p_offering:offering,p_learner_capacity:20,p_request:capacityRequest
@@ -49,9 +65,22 @@ export async function verifyOfferingCapacity({
   });
   assert.equal(capacityReplay.status,200);
   assert.equal(capacityReplay.data.capacityEventId,configured.data.capacityEventId);
+  assert.equal(capacityReplay.data.alreadyExists,true);
+  denied(await call(administrator,setCapacity,{
+    p_offering:offering,p_learner_capacity:19,p_request:capacityRequest
+  }),"changed capacity-setting replay",{status:409,code:"23505"});
   denied(await call(administrator,setCapacity,{
     p_offering:offering,p_learner_capacity:0,p_request:randomUUID()
-  }),"zero capacity");
+  }),"zero capacity",{status:400,code:"22023"});
+  denied(await call(administrator,setCapacity,{
+    p_offering:offering,p_learner_capacity:-1,p_request:randomUUID()
+  }),"negative capacity",{status:400,code:"22023"});
+  denied(await call(teacher,setCapacity,{
+    p_offering:offering,p_learner_capacity:20,p_request:randomUUID()
+  }),"unauthorized capacity setting",{status:403,code:"42501"});
+  denied(await call(outsider,setCapacity,{
+    p_offering:offering,p_learner_capacity:20,p_request:randomUUID()
+  }),"unrelated outsider cannot set Offering capacity",{status:403,code:"42501"});
 
   for(let i=0;i<19;i++){
     const r=await call(administrator,admit,{
@@ -61,6 +90,9 @@ export async function verifyOfferingCapacity({
     assert.equal(r.status,200,"admit fictional learner "+(i+1));
     assert.equal(r.data.occupiedLearners,i+1);
   }
+  denied(await call(administrator,setCapacity,{
+    p_offering:offering,p_learner_capacity:18,p_request:randomUUID()
+  }),"capacity cannot fall below occupied places",{status:400,code:"23514"});
 
   const requestA=randomUUID(),requestB=randomUUID();
   const contenders=[participants[19],participants[20]];
@@ -75,7 +107,7 @@ export async function verifyOfferingCapacity({
   const winnerIndex=raced.findIndex(r=>r.status===200);
   const loserIndex=1-winnerIndex;
   assert.equal(raced[winnerIndex].data.occupiedLearners,20);
-  denied(raced[loserIndex],"competing twenty-first learner");
+  denied(raced[loserIndex],"competing twenty-first learner",{status:400,code:"23514"});
 
   const winner=contenders[winnerIndex];
   const winnerRequest=winnerIndex===0?requestA:requestB;
@@ -92,42 +124,117 @@ export async function verifyOfferingCapacity({
     p_offering:offering,p_teacher_offer:teacherOffer,
     p_learner_offer:loser.learnerOfferId,p_request:winnerRequest
   });
-  denied(alteredReplay,"same request with changed learner");
+  denied(alteredReplay,"same request with changed learner",{status:409,code:"23505"});
   // Consent remains available before a seat is admitted; it cannot authorize
   // the teacher to issue a sealed Class to the losing, non-admitted learner.
   const unadmittedIssue=await call(teacher,"shared_teaching_institution_unit_issue_self_api_v1",{
     p_offering:offering,p_teacher_offer:teacherOffer,
     p_learner_offer:loser.learnerOfferId,p_unit:sealedUnit,p_request:randomUUID()
   });
-  denied(unadmittedIssue,"consented but non-admitted learner Class issuance");
+  denied(unadmittedIssue,"consented but non-admitted learner Class issuance",{status:403,code:"42501"});
   denied(await call(loser.actor,"shared_teaching_scheduled_class_discovery_self_api_v1",{
     p_offering_id:offering,p_teacher_offer_id:teacherOffer,p_learner_offer_id:loser.learnerOfferId
-  }),"consented but non-admitted learner schedule discovery");
-  const priorInvitationId=await existingInvitationForLearner(loser.actor.personId);
-  assert(priorInvitationId,"fixture must carry this learner's pre-capacity invitation");
+  }),"consented but non-admitted learner schedule discovery",{status:403,code:"42501"});
+  const priorInvitation=await existingInvitationForLearner(loser.actor.personId);
+  assert(priorInvitation?.invitationId&&priorInvitation.submissionId&&priorInvitation.answerRevisionId,
+    "fixture must carry valid pre-capacity invitation, answer, and submission identities");
   denied(await call(loser.actor,"shared_teaching_private_study_sealed_unit_read_self_api_v1",{
-    p_invitation_id:priorInvitationId,p_unit_id:sealedUnit
-  }),"consented but non-admitted learner retrieval through an existing invitation");
+    p_invitation_id:priorInvitation.invitationId,p_unit_id:sealedUnit
+  }),"consented but non-admitted learner retrieval through an existing invitation",{status:403,code:"42501"});
+  denied(await call(loser.actor,"shared_teaching_private_study_answer_save_self_api_v1",{
+    p_invitation:priorInvitation.invitationId,p_unit:sealedUnit,p_snapshot:priorInvitation.snapshotId,
+    p_unit_revision:sealedClass.revisionId,p_activity:sealedClass.activityId,
+    p_request:randomUUID(),p_expected_revision:1,p_text:"Attempted unadmitted answer write."
+  }),"consented but non-admitted learner private answer writing",{status:403,code:"42501"});
+  denied(await call(loser.actor,"shared_teaching_private_answer_submit_self_api_v1",{
+    p_answer_revision_id:priorInvitation.answerRevisionId,
+    p_reviewer_person_id:teacher.personId,p_request_id:randomUUID()
+  }),"consented but non-admitted learner answer submission",{status:403,code:"42501"});
+  denied(await call(teacher,"shared_teaching_private_answer_submission_read_self_api_v1",{
+    p_submission_id:priorInvitation.submissionId,p_mode:"reviewer"
+  }),"teacher review cannot bypass a learner's missing Offering admission",{status:403,code:"42501"});
+  denied(await call(teacher,"shared_teaching_private_answer_question_context_self_api_v1",{
+    p_submission_id:priorInvitation.submissionId,p_mode:"reviewer"
+  }),"question context cannot bypass a learner's missing Offering admission",{status:403,code:"42501"});
   const exactLoserRetry=await call(administrator,admit,{
     p_offering:offering,p_teacher_offer:teacherOffer,
     p_learner_offer:loser.learnerOfferId,p_request:loserRequest
   });
-  denied(exactLoserRetry,"losing final-place request remains denied on exact retry");
+  denied(exactLoserRetry,"losing final-place request remains denied on exact retry",{status:400,code:"23514"});
   const overCapacity=await call(administrator,admit,{
     p_offering:offering,p_teacher_offer:teacherOffer,
     p_learner_offer:loser.learnerOfferId,p_request:randomUUID()
   });
-  denied(overCapacity,"twenty-first learner after final-place race");
+  denied(overCapacity,"twenty-first learner after final-place race",{status:400,code:"23514"});
+
+  const repeatIssue=await call(teacher,"shared_teaching_institution_unit_issue_self_api_v1",{
+    p_offering:offering,p_teacher_offer:teacherOffer,p_learner_offer:winner.learnerOfferId,
+    p_unit:sealedUnit,p_request:randomUUID()
+  });
+  assert.equal(repeatIssue.status,200,"an admitted learner's Class may be issued again through a new valid issue event");
+  assert(repeatIssue.data.eventSequence>0,"repeat issue has a persisted decision event identity");
+  const classRead=await call(winner.actor,"shared_teaching_private_study_sealed_unit_read_self_api_v1",{
+    p_invitation_id:repeatIssue.data.invitationId,p_unit_id:sealedUnit
+  });
+  assert.equal(classRead.status,200,"admitted learner retrieves the exact sealed Class");
+  assert.equal(classRead.data.unit.text,sealedClass.body,"Class text is the exact sealed fictional text");
+  const schedule=await call(winner.actor,"shared_teaching_scheduled_class_discovery_self_api_v1",{
+    p_offering_id:offering,p_teacher_offer_id:teacherOffer,p_learner_offer_id:winner.learnerOfferId
+  });
+  assert.equal(schedule.status,200,"admitted learner retrieves the scheduled Offering");
+  const actualOccurrenceIds=schedule.data.sessions.map(x=>x.occurrenceId);
+  assert.equal(actualOccurrenceIds.length,15,"schedule discovery returns fifteen sessions");
+  assert.equal(new Set(actualOccurrenceIds).size,15,"schedule discovery does not duplicate a scheduled occurrence");
+  assert.deepEqual([...actualOccurrenceIds].sort(),expectedSessions.map(x=>x.occurrenceId).sort(),
+    "schedule discovery returns the exact expected occurrence set");
+  const answerArgs={p_invitation:repeatIssue.data.invitationId,p_unit:sealedUnit,
+    p_snapshot:repeatIssue.data.snapshotId,p_unit_revision:sealedClass.revisionId,
+    p_activity:sealedClass.activityId};
+  const saved=await call(winner.actor,"shared_teaching_private_study_answer_save_self_api_v1",{
+    ...answerArgs,p_request:randomUUID(),p_expected_revision:1,p_text:"Admitted learner's post-capacity answer."
+  });
+  assert.equal(saved.status,200,"admitted learner can privately save an answer");
+  const answerRead=await call(winner.actor,"shared_teaching_private_study_answer_read_self_api_v1",answerArgs);
+  assert.equal(answerRead.status,200);
+  assert.equal(answerRead.data.text,"Admitted learner's post-capacity answer.");
+  const submission=await call(winner.actor,"shared_teaching_private_answer_submit_self_api_v1",{
+    p_answer_revision_id:saved.data.answerRevisionId,p_reviewer_person_id:teacher.personId,p_request_id:randomUUID()
+  });
+  assert.equal(submission.status,200,"admitted learner can submit the saved answer");
+  const inbox=await call(teacher,"shared_teaching_institution_review_inbox_self_api_v1",{
+    p_offering:offering,p_teacher_offer:teacherOffer
+  });
+  assert.equal(inbox.status,200,"appointed teacher can discover the admitted learner submission");
+  const reviewItem=inbox.data.items.find(x=>x.answerRevisionId===saved.data.answerRevisionId);
+  assert(reviewItem?.submissionId,"teacher inbox exposes the exact new submission identity");
+  const reviewArgs={p_submission_id:reviewItem.submissionId,p_mode:"reviewer"};
+  const reviewRead=await call(teacher,"shared_teaching_private_answer_submission_read_self_api_v1",reviewArgs);
+  assert.equal(reviewRead.status,200,"appointed teacher can read the admitted submission");
+  assert.equal(reviewRead.data.text,"Admitted learner's post-capacity answer.");
+  assert.equal((await call(teacher,"shared_teaching_private_answer_question_context_self_api_v1",reviewArgs)).status,200,
+    "appointed teacher receives exact question context");
+  const reviewRequest={p_submission_id:reviewItem.submissionId,p_request_id:randomUUID(),p_action:"accept_review",p_feedback:null};
+  assert.equal((await call(teacher,"shared_teaching_private_answer_review_event_self_api_v1",reviewRequest)).status,200,
+    "appointed teacher records actual review");
+  const feedback="Your observation is now attached to the exact issued Class.";
+  assert.equal((await call(teacher,"shared_teaching_private_answer_review_event_self_api_v1",{
+    ...reviewRequest,p_request_id:randomUUID(),p_action:"feedback",p_feedback:feedback
+  })).status,200,"appointed teacher records feedback");
+  const learnerReview=await call(winner.actor,"shared_teaching_private_answer_submission_read_self_api_v1",{
+    p_submission_id:reviewItem.submissionId,p_mode:"learner"
+  });
+  assert.equal(learnerReview.status,200,"admitted learner can read teacher feedback");
+  assert.equal(learnerReview.data.feedback.text,feedback);
 
   denied(await call(teacher,admit,{
     p_offering:offering,p_teacher_offer:teacherOffer,
     p_learner_offer:participants[0].learnerOfferId,p_request:randomUUID()
-  }),"teacher without institutional admission authority");
+  }),"teacher without institutional admission authority",{status:403,code:"42501"});
 
   denied(await call(administrator,admit,{
     p_offering:offering,p_teacher_offer:teacherOffer,
     p_learner_offer:otherParticipant.learnerOfferId,p_request:randomUUID()
-  }),"foreign Offering learner offer");
+  }),"foreign Offering learner offer",{status:403,code:"42501"});
 
   const otherCapacity=await call(administrator,setCapacity,{
     p_offering:otherOffering,p_learner_capacity:1,p_request:randomUUID()
@@ -151,7 +258,7 @@ export async function verifyOfferingCapacity({
   const winnerAdmissionId=raced[winnerIndex].data.admissionEventId;
   denied(await call(administrator,releaseSeat,{
     p_offering:offering,p_admission_event:winnerAdmissionId,p_request:randomUUID()
-  }),"seat cannot be released before the learner withdraws");
+  }),"seat cannot be released before the learner withdraws",{status:403,code:"42501"});
 
   // Learner withdrawal is a separate signed participation event. Its history
   // does not itself add or erase admission or release events.
@@ -161,14 +268,42 @@ export async function verifyOfferingCapacity({
     p_teacher_offer:winner.teacherOfferId,p_explicit_consent:false
   });
   assert.equal(withdrawal.status,200,"participant withdraws through existing signed consent contract");
-  const winnerInvitationId=await existingInvitationForLearner(winner.actor.personId);
-  assert(winnerInvitationId,"withdrawn learner retains an exact historical invitation for the denial check");
+  // Re-consent is a new relationship. It must not create a second occupied
+  // place while the exact first admission remains unreleased.
+  const renewedTeacherOfferId=randomUUID();
+  await call(teacher,"shared_teaching_institution_participation_self_api_v1",{
+    p_offering:offering,p_request:renewedTeacherOfferId,p_action:"offer",p_role:"learner",
+    p_person:winner.actor.personId,p_offer:null,p_teacher_offer:teacherOffer,p_explicit_consent:false
+  });
+  const renewedLearnerOfferId=renewedTeacherOfferId;
+  const renewedConsent=await call(winner.actor,"shared_teaching_institution_participation_self_api_v1",{
+    p_offering:offering,p_request:randomUUID(),p_action:"accept",p_role:"learner",
+    p_person:winner.actor.personId,p_offer:renewedTeacherOfferId,p_teacher_offer:teacherOffer,p_explicit_consent:true
+  });
+  assert.equal(renewedConsent.status,200,"withdrawn Person can accept a fresh exact participation offer");
+  denied(await call(administrator,admit,{
+    p_offering:offering,p_teacher_offer:teacherOffer,p_learner_offer:renewedLearnerOfferId,p_request:randomUUID()
+  }),"same canonical Person cannot occupy a second unreleased place after fresh consent",{status:409,code:"23505"});
+  const winnerPrior=await existingInvitationForLearner(winner.actor.personId);
+  assert(winnerPrior?.invitationId,"withdrawn learner retains an exact historical invitation for the denial check");
   denied(await call(winner.actor,"shared_teaching_private_study_sealed_unit_read_self_api_v1",{
-    p_invitation_id:winnerInvitationId,p_unit_id:sealedUnit
-  }),"withdrawal immediately ends current Class access");
+    p_invitation_id:winnerPrior.invitationId,p_unit_id:sealedUnit
+  }),"withdrawal immediately ends current Class access",{status:403,code:"42501"});
   denied(await call(winner.actor,"shared_teaching_scheduled_class_discovery_self_api_v1",{
     p_offering_id:offering,p_teacher_offer_id:teacherOffer,p_learner_offer_id:winner.learnerOfferId
-  }),"withdrawal immediately ends current schedule access");
+  }),"withdrawal immediately ends current schedule access",{status:403,code:"42501"});
+  denied(await call(winner.actor,"shared_teaching_private_study_answer_save_self_api_v1",{
+    p_invitation:winnerPrior.invitationId,p_unit:sealedUnit,p_snapshot:winnerPrior.snapshotId,
+    p_unit_revision:sealedClass.revisionId,p_activity:sealedClass.activityId,
+    p_request:randomUUID(),p_expected_revision:1,p_text:"Attempted post-withdrawal answer write."
+  }),"withdrawal immediately ends private answer writing",{status:403,code:"42501"});
+  denied(await call(winner.actor,"shared_teaching_private_answer_submit_self_api_v1",{
+    p_answer_revision_id:winnerPrior.answerRevisionId,
+    p_reviewer_person_id:teacher.personId,p_request_id:randomUUID()
+  }),"withdrawal immediately ends answer submission",{status:403,code:"42501"});
+  denied(await call(teacher,"shared_teaching_private_answer_submission_read_self_api_v1",{
+    p_submission_id:winnerPrior.submissionId,p_mode:"reviewer"
+  }),"withdrawal immediately ends teacher review",{status:403,code:"42501"});
   const historyAfterWithdrawal=await readHistory([offering,otherOffering]);
   const admittedIdsAfter=historyAfterWithdrawal.admissions.filter(e=>e.offering_id===offering)
     .map(e=>e.admission_event_id).sort();
@@ -190,10 +325,12 @@ export async function verifyOfferingCapacity({
   assert.equal(capacityRestored.status,200);
 
   denied(await call(teacher,releaseSeat,{p_offering:offering,p_admission_event:winnerAdmissionId,p_request:randomUUID()}),
-    "teacher cannot release an Offering seat");
+    "teacher cannot release an Offering seat",{status:403,code:"42501"});
+  denied(await call(outsider,releaseSeat,{p_offering:offering,p_admission_event:winnerAdmissionId,p_request:randomUUID()}),
+    "unrelated outsider cannot release an Offering seat",{status:403,code:"42501"});
   denied(await call(administrator,releaseSeat,{
     p_offering:offering,p_admission_event:otherAdmission.data.admissionEventId,p_request:randomUUID()
-  }),"cross-Offering seat release");
+  }),"cross-Offering seat release",{status:403,code:"42501"});
   const releaseRequest=randomUUID();
   const released=await call(administrator,releaseSeat,{
     p_offering:offering,p_admission_event:winnerAdmissionId,p_request:releaseRequest
@@ -208,35 +345,46 @@ export async function verifyOfferingCapacity({
   assert.equal(releaseReplay.data.alreadyExists,true);
   denied(await call(administrator,releaseSeat,{
     p_offering:offering,p_admission_event:winnerAdmissionId,p_request:randomUUID()
-  }),"conflicting duplicate release");
+  }),"conflicting duplicate release",{status:409,code:"23505"});
   denied(await call(administrator,admit,{
     p_offering:offering,p_teacher_offer:teacherOffer,
     p_learner_offer:winner.learnerOfferId,p_request:winnerRequest
-  }),"original admission replay cannot restore withdrawn access");
+  }),"original admission replay cannot restore withdrawn access",{status:403,code:"42501"});
   const deliberateAdmission=await call(administrator,admit,{
     p_offering:offering,p_teacher_offer:teacherOffer,
     p_learner_offer:loser.learnerOfferId,p_request:randomUUID()
   });
   assert.equal(deliberateAdmission.status,200,"later admission is a separate deliberate operation");
+  const capacityForReadmission=await call(administrator,setCapacity,{
+    p_offering:offering,p_learner_capacity:21,p_request:randomUUID()
+  });
+  assert.equal(capacityForReadmission.status,200,"administrator may deliberately increase capacity for a distinct historical readmission proof");
+  const readmission=await call(administrator,admit,{
+    p_offering:offering,p_teacher_offer:teacherOffer,p_learner_offer:renewedLearnerOfferId,p_request:randomUUID()
+  });
+  assert.equal(readmission.status,200,"explicit release permits later deliberate readmission through fresh consent");
   const finalCapacity=await call(administrator,readCapacity,{p_offering:offering});
   assert.equal(finalCapacity.status,200);
   assert.equal(finalCapacity.data.occupancyStatus,"known");
-  assert.equal(finalCapacity.data.occupiedLearners,20);
+  assert.equal(finalCapacity.data.occupiedLearners,21);
   assert.equal(finalCapacity.data.remainingPlaces,0);
 
   const events=await readHistory([offering,otherOffering]);
   const admittedIdsFinal=events.admissions.filter(e=>e.offering_id===offering)
     .map(e=>e.admission_event_id).sort();
-  assert.deepEqual(admittedIdsFinal,[...admittedIdsBefore,deliberateAdmission.data.admissionEventId].sort());
-  assert.equal(events.admissions.filter(e=>e.offering_id===offering).length,21);
+  assert.deepEqual(admittedIdsFinal,[...admittedIdsBefore,deliberateAdmission.data.admissionEventId,
+    readmission.data.admissionEventId].sort());
+  assert.equal(events.admissions.filter(e=>e.offering_id===offering).length,22);
+  assert.equal(new Set(events.admissions.filter(e=>e.offering_id===offering)
+    .map(e=>e.learner_person_id)).size,21,"historical re-admission retains the same canonical Person identity");
   assert.equal(events.admissions.filter(e=>e.offering_id===otherOffering).length,1);
-  assert.equal(events.capacity.filter(e=>e.offering_id===offering).length,3);
+  assert.equal(events.capacity.filter(e=>e.offering_id===offering).length,4);
   assert.equal(events.capacity.filter(e=>e.offering_id===otherOffering).length,1);
   assert.equal(events.releases.filter(e=>e.offering_id===offering).length,1);
   await assertHistoryMutationDenied(events.admissions[0].admission_event_id);
   await assertHistoryMutationDenied(events.capacity[0].capacity_event_id);
   await assertHistoryMutationDenied(events.releases[0].seat_release_event_id);
   return {offeringCapacity:20,admittedBeforeWithdrawal:20,competingFinalPlace:true,
-    explicitSeatRelease:true,laterAdmissionIsSeparate:true,oldReplayDenied:true,
+    explicitSeatRelease:true,laterAdmissionIsSeparate:true,samePersonOccupancy:true,oldReplayDenied:true,
     unauthorizedDenied:true,offeringIsolation:true,historicalCustody:true};
 }

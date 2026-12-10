@@ -5,12 +5,12 @@ import {randomUUID} from "node:crypto";
 
 export async function prepareSignedCapacityLearners({
   rpc,manager,teacher,canonicalLedgerId,offering,teacherOfferId,
-  createSignedLocalLearner,assertLocalLoopback
+  createSignedLocalLearner,assertLocalLoopback,reservedActors=[]
 }){
   assert.equal(typeof assertLocalLoopback,"function","loopback-only database guard required");
   assert.equal(await assertLocalLoopback(),true,"signed fixture may run only against disposable loopback Supabase");
   assert.equal(typeof createSignedLocalLearner,"function","trusted local auth fixture factory required");
-  for(const actor of [manager,teacher])
+  for(const actor of [manager,teacher,...reservedActors])
     assert(actor?.sub&&actor?.accessToken&&actor?.personId,"actual signed manager and teacher required");
 
   const call=async(actor,name,args)=>{
@@ -26,6 +26,10 @@ export async function prepareSignedCapacityLearners({
     assert.notEqual(actor.sub,teacher.sub);
     assert.notEqual(actor.personId,manager.personId);
     assert.notEqual(actor.personId,teacher.personId);
+    for(const reserved of reservedActors){
+      assert.notEqual(actor.sub,reserved.sub,"learner auth user must not alias a privileged or outsider fixture");
+      assert.notEqual(actor.personId,reserved.personId,"learner Person must not alias a privileged or outsider fixture");
+    }
 
     const invitation=await call(manager,"titus_institution_account_invite_self_api_v1",{
       p_ledger_id:canonicalLedgerId,p_recipient_person_id:actor.personId,p_request_id:randomUUID()
@@ -60,7 +64,7 @@ export async function prepareSignedCapacityLearners({
 // capacity.sql. These invitations let the post-overlay signed probe verify
 // that an existing disclosure path cannot bypass capacity admission.
 export async function preparePreCapacityStudyInvitations({
-  rpc,teacher,offering,teacherOfferId,participants,sealedUnit,assertLocalLoopback
+  rpc,teacher,offering,teacherOfferId,participants,sealedUnit,sealedClass,sealedClasses,assertLocalLoopback
 }) {
   assert.equal(typeof assertLocalLoopback,"function","loopback-only database guard required");
   assert.equal(await assertLocalLoopback(),true,
@@ -68,17 +72,51 @@ export async function preparePreCapacityStudyInvitations({
   assert(teacher?.sub&&teacher?.accessToken&&teacher?.personId,
     "actual signed teacher required");
   assert.equal(participants.length,21,"exactly 21 independently signed participants required");
+  const classes=sealedClasses??[{unitId:sealedUnit,...sealedClass}];
+  assert(classes.length>0&&classes.every(c=>c?.unitId&&c?.revisionId&&c?.activityId&&c?.body),
+    "exact sealed Class revision, activity, and text are required for historical answer preparation");
   const invitations = new Map();
   for (const participant of participants) {
     assert(participant?.accepted===true&&participant?.actor?.personId&&participant?.learnerOfferId,
       "current consented learner required before creating a pre-capacity fixture invitation");
-    const result=await rpc(teacher,"shared_teaching_institution_unit_issue_self_api_v1",{
-      p_offering:offering,p_teacher_offer:teacherOfferId,
-      p_learner_offer:participant.learnerOfferId,p_unit:sealedUnit,p_request:randomUUID()
+    const issued=[];
+    for(const unit of classes){
+      const result=await rpc(teacher,"shared_teaching_institution_unit_issue_self_api_v1",{
+        p_offering:offering,p_teacher_offer:teacherOfferId,
+        p_learner_offer:participant.learnerOfferId,p_unit:unit.unitId,p_request:randomUUID()
+      });
+      assert.equal(result.status,200,"pre-capacity fictional Class invitation must be issued");
+      assert(result.data?.invitationId,"canonical issue contract must return its invitation id");
+      assert(result.data?.snapshotId,"pre-capacity issue must return the exact sealed snapshot id");
+      issued.push({...unit,...result.data});
+    }
+    const answerClass=issued[0];
+    const answerArgs={p_invitation:answerClass.invitationId,p_unit:answerClass.unitId,
+      p_snapshot:answerClass.snapshotId,p_unit_revision:answerClass.revisionId,
+      p_activity:answerClass.activityId};
+    const saved=await rpc(participant.actor,"shared_teaching_private_study_answer_save_self_api_v1",{
+      ...answerArgs,p_request:randomUUID(),p_expected_revision:0,
+      p_text:"Pre-capacity fictional answer for entitlement boundary verification."
     });
-    assert.equal(result.status,200,"pre-capacity fictional Class invitation must be issued");
-    assert(result.data?.invitationId,"canonical issue contract must return its invitation id");
-    invitations.set(participant.actor.personId,result.data.invitationId);
+    assert.equal(saved.status,200,"valid learner answer is prepared before the admission boundary is applied");
+    const submitted=await rpc(participant.actor,"shared_teaching_private_answer_submit_self_api_v1",{
+      p_answer_revision_id:saved.data?.answerRevisionId,
+      p_reviewer_person_id:teacher.personId,p_request_id:randomUUID()
+    });
+    assert.equal(submitted.status,200,"valid historical submission is prepared before capacity DDL");
+    invitations.set(participant.actor.personId,{...answerClass,...answerArgs,classes:issued,
+      answerRevisionId:saved.data.answerRevisionId});
   }
+  const inbox=await rpc(teacher,"shared_teaching_institution_review_inbox_self_api_v1",{
+    p_offering:offering,p_teacher_offer:teacherOfferId
+  });
+  assert.equal(inbox.status,200,"teacher's pre-capacity submission inbox is readable for exact fixture mapping");
+  const byRevision=new Map(inbox.data?.items?.map(item=>[item.answerRevisionId,item.submissionId])??[]);
+  for(const [personId,invitation] of invitations){
+    invitation.submissionId=byRevision.get(invitation.answerRevisionId);
+    assert(invitation.submissionId,"pre-capacity answer has an exact persisted submission identity");
+    invitations.set(personId,invitation);
+  }
+  assert.equal(inbox.data.items.length,participants.length,"all 21 historical submissions are present before capacity DDL");
   return invitations;
 }

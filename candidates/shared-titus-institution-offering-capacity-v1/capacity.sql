@@ -149,7 +149,7 @@ CREATE FUNCTION public.shared_teaching_institution_offering_capacity_read_self_a
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
 DECLARE o atlas.teaching_course_offerings%ROWTYPE; occupied integer;
 BEGIN
-  SELECT * INTO o FROM atlas.teaching_course_offerings WHERE id=p_offering;
+  SELECT * INTO o FROM atlas.teaching_course_offerings WHERE id=p_offering FOR SHARE;
   IF NOT FOUND OR o.institution_delivery_right_id IS NULL THEN
     RAISE EXCEPTION 'Current institutional Offering required.' USING ERRCODE='42501';
   END IF;
@@ -222,6 +222,21 @@ BEGIN
       'offeringId',o.id,'admissionEventId',prior_event.admission_event_id,
       'learnerPersonId',prior_event.learner_person_id,'learnerCapacity',prior_event.capacity_at_admission,
       'occupiedLearners',prior_event.occupied_before+1,'alreadyExists',true);
+  END IF;
+
+  -- One Person cannot occupy two places in this Offering at once, even when
+  -- the earlier consent relationship has since ended. The Offering lock
+  -- serializes this test with admission, capacity changes, and release.
+  IF EXISTS (
+    SELECT 1 FROM atlas.teaching_course_offering_admission_events_v1 a
+    WHERE a.offering_id=o.id AND a.learner_person_id=scope.learner_person_id
+      AND NOT EXISTS (
+        SELECT 1 FROM atlas.teaching_course_offering_seat_release_events_v1 r
+        WHERE r.admission_event_id=a.admission_event_id
+      )
+  ) THEN
+    RAISE EXCEPTION 'Learner Person already occupies an unreleased place in this Offering.'
+      USING ERRCODE='23505';
   END IF;
 
   IF o.learner_capacity IS NULL THEN
@@ -375,7 +390,7 @@ CREATE OR REPLACE FUNCTION public.shared_teaching_scheduled_class_discovery_self
  p_teacher_offer_id uuid,
  p_learner_offer_id uuid
 ) RETURNS jsonb
-LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $capacity_schedule$
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $capacity_schedule$
 DECLARE
  actor uuid;
  scope record;
@@ -405,10 +420,16 @@ BEGIN
  JOIN ledger.occurrence_calendar_bindings cb
    ON cb.ledger_id=b.ledger_id AND cb.occurrence_id=b.occurrence_id
   AND cb.binding_state='active'
- JOIN atlas.teaching_course_private_study_unit_decisions d
-   ON d.invitation_id=i.invitation_id AND d.unit_id=b.unit_id
-  AND d.course_version_id=b.course_version_id AND d.snapshot_id=b.snapshot_id
-  AND d.decision='allow'
+ JOIN LATERAL (
+   SELECT current_decision.*
+   FROM atlas.teaching_course_private_study_unit_decisions current_decision
+   WHERE current_decision.invitation_id=i.invitation_id
+     AND current_decision.unit_id=b.unit_id
+   ORDER BY current_decision.event_seq DESC
+   LIMIT 1
+ ) d ON d.decision='allow'
+    AND d.course_version_id=b.course_version_id
+    AND d.snapshot_id=b.snapshot_id
  WHERE b.offering_id=p_offering_id AND b.course_version_id=scope.course_version_id;
 
  RETURN jsonb_build_object(

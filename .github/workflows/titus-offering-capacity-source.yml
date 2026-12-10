@@ -21,4 +21,4 @@ jobs:
           node --check candidates/shared-titus-institution-offering-capacity-v1/prepare_signed_capacity_learners.mjs
           node --check candidates/shared-titus-institution-offering-capacity-v1/signed_capacity_probe.mjs
           node --check candidates/shared-titus-institution-offering-capacity-v1/run_signed_capacity_clone.mjs
-          node --test candidates/shared-titus-institution-offering-capacity-v1/capacity_contract.test.mjs
+          node --test candidates/shared-titus-institution-offering-capacity-v1/capacity_contract.test.mjs candidates/shared-titus-institution-offering-capacity-v1/signed_capacity_probe.strict.test.mjs candidates/shared-titus-institution-offering-capacity-v1/two_phase_runner.strict.test.mjs
