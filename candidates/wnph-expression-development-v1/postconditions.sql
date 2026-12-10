@@ -49,6 +49,7 @@ DECLARE
   v_ambiguous_release_one_id uuid := gen_random_uuid();
   v_ambiguous_release_two_id uuid := gen_random_uuid();
   v_corrupt_release_id uuid := gen_random_uuid();
+  v_mismatched_identity_release_id uuid := gen_random_uuid();
   v_frozen_one jsonb := jsonb_build_object(
     'bibliographic',jsonb_build_object('title','Synthetic authorized title v1','work_type','children'),
     'rights',jsonb_build_array(jsonb_build_object('status','synthetic approved')),
@@ -607,6 +608,21 @@ BEGIN
   BEGIN PERFORM public.wnph_public_read_chapter_v1('synthetic-corrupt-digest-slug',1); EXCEPTION WHEN SQLSTATE 'P0002' THEN v_expected_failure:=true; END;
   IF NOT v_expected_failure OR position('synthetic-corrupt-digest-slug' in public.wnph_public_library_v1()::text)>0 THEN
     RAISE EXCEPTION 'acceptance: chapter or library reader exposed a payload with a mismatched digest';
+  END IF;
+
+  -- A structurally valid but mismatched Work/Expression binding cannot publish.
+  INSERT INTO wnph.publication_releases(id,release_key,public_slug,work_id,expression_id,release_sequence,release_state,
+    render_master_sha256,public_payload,payload_sha256,decision_basis)
+  VALUES (v_mismatched_identity_release_id,'synthetic:release:mismatched-identity','synthetic-mismatched-identity-slug',
+    v_other_work_id,v_expr_id,1,'released',v_hash,v_frozen_one,
+    encode(extensions.digest(convert_to(v_frozen_one::text,'UTF8'),'sha256'),'hex'),jsonb_build_object('synthetic',true));
+  v_expected_failure:=false;
+  BEGIN PERFORM public.wnph_public_title_v1('synthetic-mismatched-identity-slug'); EXCEPTION WHEN SQLSTATE 'P0002' THEN v_expected_failure:=true; END;
+  IF NOT v_expected_failure THEN RAISE EXCEPTION 'acceptance: title reader accepted a release with a mismatched Work/Expression identity'; END IF;
+  v_expected_failure:=false;
+  BEGIN PERFORM public.wnph_public_read_chapter_v1('synthetic-mismatched-identity-slug',1); EXCEPTION WHEN SQLSTATE 'P0002' THEN v_expected_failure:=true; END;
+  IF NOT v_expected_failure OR position('synthetic-mismatched-identity-slug' in public.wnph_public_library_v1()::text)>0 THEN
+    RAISE EXCEPTION 'acceptance: chapter or library reader accepted a mismatched Work/Expression identity';
   END IF;
 
 END;
