@@ -33,6 +33,7 @@ t5_rollback_shape=false
 t5_signed_study=false
 titus_institutional_classroom_matrix_root=""
 titus_scheduled_offering=false
+universal_recurrence_proof=false
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -49,6 +50,7 @@ while [ "$#" -gt 0 ]; do
     --t5-signed-study) t5_signed_study=true; shift ;;
     --titus-institutional-classroom-matrix-root) titus_institutional_classroom_matrix_root="${2:-}"; shift 2 ;;
     --titus-scheduled-offering-root) titus_institutional_classroom_matrix_root="${2:-}"; shift 2 ;;
+    --universal-recurrence-proof) universal_recurrence_proof=true; shift ;;
     *) usage ;;
   esac
 done
@@ -683,12 +685,26 @@ if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_titus_institutio
   signed_titus_institutional_classroom_matrix=true
 fi
 
-if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_titus_scheduled_offering_delivery_clone_only_v1[.]sql$ ]]; then
+candidate_migration_name="$(basename "$candidate_migration")"
+if [[ "$candidate_migration_name" =~ ^[0-9]{14}_shared_titus_scheduled_offering_delivery(_subject_correspondence)?_clone_only_v1[.]sql$ ]]; then
   matrix_source="$repo_root/candidate/candidates/shared-titus-institution-delivery-rights-v1"
   schedule_source="$repo_root/candidate/candidates/shared-teaching-offering-occurrence-v1"
   runtime_root="$titus_institutional_classroom_matrix_root/candidates"
+  expected_composition=965dbecfcc3010e4e0c933b229fefbae25b2fee1
+  expected_schedule_name=shared_titus_scheduled_offering_delivery_clone_only_v1.sql
+  expected_overlay_validator=edcc59a84890c0708bc5617c6996503c6fbab0f9
+  expected_overlay_runner=650e590489d6a5e2a7b81be654cde96b05fb486d
+  expected_schedule_probe=0150e5bf742c85ee3a5f00e1a09ac26d8cf7b0c3
+  if [[ "$candidate_migration_name" == *_subject_correspondence_clone_only_v1.sql ]]; then
+    expected_composition=d81fafd42e4165104f393226d24c3ed4825fe323
+    expected_schedule_name=shared_titus_scheduled_offering_delivery_subject_correspondence_clone_only_v1.sql
+    expected_overlay_validator=5c41e016672461f175d8383ef6570571f85fcbe0
+    expected_overlay_runner=599454f91fd083275ecf2b5f8362965a3044cd12
+    expected_schedule_probe=3b8376caccfb55d49c0809778c128a74c3674854
+  fi
   if [ "$lane" != shared ] ||
-     [ "$(git hash-object "$candidate_migration")" != 965dbecfcc3010e4e0c933b229fefbae25b2fee1 ] ||
+     [ "$candidate_migration_name" != "${version}_${expected_schedule_name}" ] ||
+     [ "$(git hash-object "$candidate_migration")" != "$expected_composition" ] ||
      [ "${candidate_validation:-}" != "$matrix_source/postconditions.sql" ] ||
      [ -n "${candidate_fixture:-}" ] ||
      [ "$(git -C "$repo_root/candidate" rev-parse HEAD)" != 839b36dc9dfcfb6aab47998875ceb0ba295d1bad ] ||
@@ -708,18 +724,38 @@ if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_titus_scheduled_
      [ "$(git hash-object "$schedule_source/fixture.json")" != 0b6124ee5aaba39dfce8c34e98f4af51d5b4db47 ] ||
      [ "$(git hash-object "$schedule_source/signed_schedule_probe.mjs")" != 0150e5bf742c85ee3a5f00e1a09ac26d8cf7b0c3 ] ||
      [ "$(git hash-object "$schedule_source/schedule_contract.test.mjs")" != c6550155134b135581703717dde1a1f536afc4ae ] ||
-     [ "$(git hash-object "$runtime_root/shared-titus-institution-delivery-rights-v1/run_institution_scenario.mjs")" != 650e590489d6a5e2a7b81be654cde96b05fb486d ] ||
+     [ "$(git hash-object "$runtime_root/shared-titus-institution-delivery-rights-v1/run_institution_scenario.mjs")" != "$expected_overlay_runner" ] ||
      [ "$(git hash-object "$runtime_root/shared-titus-institution-delivery-rights-v1/signed_participation_probe.mjs")" != 4d057865ab2b66e796edfb39d00c48b5d073e91e ] ||
-     [ "$(git hash-object "$runtime_root/shared-titus-institution-delivery-rights-v1/validate-titus-institution-signed-local.py")" != edcc59a84890c0708bc5617c6996503c6fbab0f9 ] ||
+     [ "$(git hash-object "$runtime_root/shared-titus-institution-delivery-rights-v1/validate-titus-institution-signed-local.py")" != "$expected_overlay_validator" ] ||
      [ "$(git hash-object "$runtime_root/shared-teaching-offering-occurrence-v1/candidate.sql")" != 6f530d5ad125d074a69eaf6b9dcd411bc586da2b ] ||
      [ "$(git hash-object "$runtime_root/shared-teaching-offering-occurrence-v1/fixture.json")" != 0b6124ee5aaba39dfce8c34e98f4af51d5b4db47 ] ||
-     [ "$(git hash-object "$runtime_root/shared-teaching-offering-occurrence-v1/signed_schedule_probe.mjs")" != 0150e5bf742c85ee3a5f00e1a09ac26d8cf7b0c3 ] ||
+     [ "$(git hash-object "$runtime_root/shared-teaching-offering-occurrence-v1/signed_schedule_probe.mjs")" != "$expected_schedule_probe" ] ||
      [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ]; then
     echo 'Refuse unpinned or privileged scheduled Offering delivery proof.' >&2
     exit 2
   fi
   signed_titus_institutional_classroom_matrix=true
   titus_scheduled_offering=true
+  if [[ "$candidate_migration_name" == *_subject_correspondence_clone_only_v1.sql ]]; then
+    recurrence_source="$repo_root/candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1"
+    if [ "$universal_recurrence_proof" != true ] ||
+       [ "$(git -C "$repo_root" cat-file -t e8377482ce37cba6f27b70fa63d97bb20f5b66aa 2>/dev/null || true)" != commit ] ||
+       [ "$(git hash-object "$recurrence_source/candidate.sql")" != a6c87d586cd1205583ac1b430de90a0a241f1844 ] ||
+       [ "$(git hash-object "$recurrence_source/reproduction.sql")" != f8cb04cd4b42fde27347b559aec6777ad120c5e5 ] ||
+       [ "$(git hash-object "$recurrence_source/postconditions.sql")" != f37480189b098a52e43533155987e34517192a29 ]; then
+      echo 'Refuse corrected schedule composition without exact recurrence source and proof pins.' >&2
+      exit 2
+    fi
+  elif [ "$universal_recurrence_proof" = true ]; then
+    echo 'Refuse universal recurrence proof outside the exact corrected schedule composition.' >&2
+    exit 2
+  fi
+fi
+
+if [ "$universal_recurrence_proof" = true ] &&
+   [[ ! "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_titus_scheduled_offering_delivery_subject_correspondence_clone_only_v1[.]sql$ ]]; then
+  echo 'Refuse universal recurrence proof outside the exact corrected schedule composition.' >&2
+  exit 2
 fi
 
 # Released baseline: use the production schema snapshot and no candidate DDL.
@@ -2340,6 +2376,22 @@ SQL
   sk101_log_rehearsal_acl before
 fi
 
+if [ "$universal_recurrence_proof" = true ]; then
+  phase="universal recurrence expected baseline failure reproduction"
+  [[ "$database_url" == "postgresql://postgres:postgres@127.0.0.1:${local_database_port}/postgres" ]]
+  [[ "$local_database_port" =~ ^[0-9]+$ ]]
+  (( local_database_port >= 38000 && local_database_port <= 60999 ))
+  recurrence_source="$repo_root/candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1"
+  test "$(git hash-object "$recurrence_source/candidate.sql")" = a6c87d586cd1205583ac1b430de90a0a241f1844
+  test "$(git hash-object "$recurrence_source/reproduction.sql")" = f8cb04cd4b42fde27347b559aec6777ad120c5e5
+  test "$(git hash-object "$recurrence_source/postconditions.sql")" = f37480189b098a52e43533155987e34517192a29
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$recurrence_source/reproduction.sql" \
+    >"$artifacts_dir/recurrence-baseline-reproduction.log" 2>&1
+  baseline_receipt='PASS baseline failure SQLSTATE=23503 constraint=occurrences_entity_id_fkey relation=local_intel.occurrences phase=occurrence_insert; no partial materialization'
+  grep -Fq "$baseline_receipt" "$artifacts_dir/recurrence-baseline-reproduction.log"
+  printf '%s\n' "$baseline_receipt" >"$artifacts_dir/recurrence-baseline-reproduction-receipt.txt"
+fi
+
 phase="candidate migration application"
 # Test the NEW exact-version live row guard with the ORIGINAL canonical
 # migration through the EXISTING releaser on this disposable local clone.
@@ -2522,6 +2574,22 @@ else
     >"$artifacts_dir/postconditions.log"
 fi
 
+if [ "$universal_recurrence_proof" = true ]; then
+  phase="universal recurrence correspondence PostgreSQL postconditions"
+  [[ "$database_url" == "postgresql://postgres:postgres@127.0.0.1:${local_database_port}/postgres" ]]
+  [[ "$local_database_port" =~ ^[0-9]+$ ]]
+  (( local_database_port >= 38000 && local_database_port <= 60999 ))
+  recurrence_source="$repo_root/candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1"
+  test "$(git hash-object "$recurrence_source/candidate.sql")" = a6c87d586cd1205583ac1b430de90a0a241f1844
+  test "$(git hash-object "$recurrence_source/reproduction.sql")" = f8cb04cd4b42fde27347b559aec6777ad120c5e5
+  test "$(git hash-object "$recurrence_source/postconditions.sql")" = f37480189b098a52e43533155987e34517192a29
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$recurrence_source/postconditions.sql" \
+    >"$artifacts_dir/recurrence-postconditions.log" 2>&1
+  recurrence_receipt='PASS optional Subject correspondence, malformed mapping denial, denial atomicity, replay/history, canonical bindings, and private public-calendar projection'
+  grep -Fq "$recurrence_receipt" "$artifacts_dir/recurrence-postconditions.log"
+  printf '%s\n' "$recurrence_receipt" >"$artifacts_dir/recurrence-postconditions-receipt.txt"
+fi
+
 # The newer institutional matrix uses Atlas-schema RPCs. Expose that schema
 # only after the production-shaped schema restore, candidate migration, and its
 # postconditions have completed on this disposable loopback clone.
@@ -2566,9 +2634,16 @@ if [ "$signed_titus_institutional_classroom_matrix" = true ]; then
   matrix_candidate_dir="$titus_institutional_classroom_matrix_root/candidates/shared-titus-institution-delivery-rights-v1"
   node --check "$matrix_candidate_dir/run_institution_scenario.mjs"
   if [ "$titus_scheduled_offering" = true ]; then
-    (cd "$project_dir"; RUN_SIGNED_SCHEDULE_PROBE=1 python3 "$matrix_candidate_dir/validate-titus-institution-signed-local.py" --db-url "$database_url" \
+    if [ "$universal_recurrence_proof" = true ]; then
+      (cd "$project_dir"; UNIVERSAL_RECURRENCE_PROOF=1 RUN_SIGNED_SCHEDULE_PROBE=1 python3 "$matrix_candidate_dir/validate-titus-institution-signed-local.py" --db-url "$database_url" \
+        --candidate-dir "$matrix_candidate_dir" --output "$artifacts_dir/titus-scheduled-offering-receipt.txt" \
+        >"$artifacts_dir/titus-scheduled-offering-local.log" 2>&1)
+      test "$(cat "$artifacts_dir/titus-signed-recurrence-receipt.txt")" = 'PASS signed recurrence concurrency, replay, calendar privacy, recurrence discovery, and unauthorized materialization denial'
+    else
+      (cd "$project_dir"; RUN_SIGNED_SCHEDULE_PROBE=1 python3 "$matrix_candidate_dir/validate-titus-institution-signed-local.py" --db-url "$database_url" \
       --candidate-dir "$matrix_candidate_dir" --output "$artifacts_dir/titus-scheduled-offering-receipt.txt" \
       >"$artifacts_dir/titus-scheduled-offering-local.log" 2>&1)
+    fi
     test "$(cat "$artifacts_dir/titus-scheduled-offering-receipt.txt")" = 'PASS signed institutional rights, personal compatibility, two-Offering isolation, issuance, private writing, submission discovery, feedback, withdrawal and competing issue/withdrawal; signed scheduling acceptance passed'
   else
     (cd "$project_dir"; python3 "$matrix_candidate_dir/validate-titus-institution-signed-local.py" --db-url "$database_url" \
