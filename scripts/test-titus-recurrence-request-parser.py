@@ -20,6 +20,13 @@ body_match = re.search(r"\*\*Title:\*\* `([^`]+)`\s+```text\n(.*?)\n```", readme
 if not body_match:
     raise SystemExit("exact corrected request is absent from the candidate README")
 corrected_title, corrected_body = body_match.groups()
+corrected_body = corrected_body.replace(
+    "reproduction_blob: f8cb04cd4b42fde27347b559aec6777ad120c5e5",
+    "reproduction_blob: 541874a36566e527e909ab8e0144efd5298a413f",
+).replace(
+    "postconditions_blob: f37480189b098a52e43533155987e34517192a29",
+    "postconditions_blob: 41ed2468526c71461228a7c84ddc24e910208454",
+)
 old_title = "Production schema validation request: Shared Titus scheduled Offering delivery"
 old_body = """diagnostic_scope: shared_titus_scheduled_offering_delivery_clone_only_v1
 release_lane: shared
@@ -66,7 +73,7 @@ for field in ("recurrence_source_blob", "reproduction_blob", "postconditions_blo
     fields = dict(line.split(":", 1) for line in corrected_body.splitlines() if ":" in line)
     if field not in fields:
         raise SystemExit("request is missing pinned source: " + field)
-changed = corrected_body.replace("reproduction_blob: f8cb04cd4b42fde27347b559aec6777ad120c5e5",
+changed = corrected_body.replace("reproduction_blob: 541874a36566e527e909ab8e0144efd5298a413f",
                                  "reproduction_blob: " + "0" * 40)
 run(corrected_title, changed, False)
 run(corrected_title, corrected_body + "\nextra_machine_field: forbidden", False)

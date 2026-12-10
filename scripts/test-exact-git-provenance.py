@@ -14,6 +14,8 @@ CONTENTS = {
     "candidate.sql": "select 'immutable recurrence correction';\n",
     "reproduction.sql": "begin; select 'baseline reproduction'; rollback;\n",
     "postconditions.sql": "begin; select 'postconditions'; rollback;\n",
+    "reproduction_v2.sql": "begin; select 'corrected baseline reproduction'; rollback;\n",
+    "postconditions_v2.sql": "begin; select 'corrected postconditions'; rollback;\n",
 }
 SOURCE_CONTENTS = {
     **CONTENTS,

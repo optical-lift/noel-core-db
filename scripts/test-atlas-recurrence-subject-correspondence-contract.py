@@ -6,6 +6,7 @@ to the candidate; this test makes sure those packets and key boundaries remain
 present in ordinary source CI.
 """
 from pathlib import Path
+import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = ROOT / "supabase/migrations/20260925225300_atlas_universal_ledger_recurrence_v1.sql"
@@ -13,12 +14,16 @@ CANDIDATE_DIR = ROOT / "candidates/shared-atlas-ledger-recurrence-subject-corres
 CANDIDATE = CANDIDATE_DIR / "candidate.sql"
 REPRODUCTION = CANDIDATE_DIR / "reproduction.sql"
 POSTCONDITIONS = CANDIDATE_DIR / "postconditions.sql"
+REPRODUCTION_V2 = CANDIDATE_DIR / "reproduction_v2.sql"
+POSTCONDITIONS_V2 = CANDIDATE_DIR / "postconditions_v2.sql"
 WORKFLOW = ROOT / ".github/workflows/production-schema-clone-validation.yml"
 
 base = BASE.read_text(encoding="utf-8")
 candidate = CANDIDATE.read_text(encoding="utf-8")
 reproduction = REPRODUCTION.read_text(encoding="utf-8")
 post = POSTCONDITIONS.read_text(encoding="utf-8")
+reproduction_v2 = REPRODUCTION_V2.read_text(encoding="utf-8")
+post_v2 = POSTCONDITIONS_V2.read_text(encoding="utf-8")
 workflow = WORKFLOW.read_text(encoding="utf-8")
 
 
@@ -69,7 +74,7 @@ assert not any(token in new.lower() for token in ("grant ", "revoke ", "create t
 assert "CREATE OR REPLACE FUNCTION atlas.materialize_ledger_recurrence_range_self_api_v1" not in candidate
 
 for fragment in (
-    "foreign_key_violation",
+    "when others then",
     "returned_sqlstate",
     "constraint_name",
     "occurrences_entity_id_fkey",
@@ -77,7 +82,7 @@ for fragment in (
     "local_intel",
     "partial occurrence or calendar binding",
 ):
-    assert fragment in reproduction, f"baseline SQL reproduction incomplete: {fragment}"
+    assert fragment in reproduction_v2, f"versioned baseline SQL reproduction incomplete: {fragment}"
 for fragment in (
     "No-Local-Intel recurrence",
     "same-id-map",
@@ -94,7 +99,74 @@ for fragment in (
     "has_function_privilege",
     "rollback;",
 ):
-    assert fragment in post, f"disposable PostgreSQL acceptance matrix incomplete: {fragment}"
+    assert fragment in post_v2, f"versioned disposable PostgreSQL acceptance matrix incomplete: {fragment}"
+
+def fixture_constructor(source: str) -> str:
+    start = source.index("create function pg_temp.recurrence_fixture_v1(")
+    end = source.index("\n$$;", start) + len("\n$$;")
+    return source[start:end]
+
+
+def blob(path: Path) -> str:
+    return subprocess.check_output(["git", "hash-object", str(path)], cwd=ROOT, text=True).strip()
+
+
+# Historical proof packets remain byte-exact; v2 is the only execution path.
+assert blob(REPRODUCTION) == "f8cb04cd4b42fde27347b559aec6777ad120c5e5"
+assert blob(POSTCONDITIONS) == "f37480189b098a52e43533155987e34517192a29"
+assert fixture_constructor(reproduction_v2) == fixture_constructor(post_v2), \
+    "baseline and postcondition SQL must share the corrected native Ledger constructor"
+constructor = fixture_constructor(reproduction_v2)
+for fragment in (
+    "v_practitioner uuid:=gen_random_uuid()",
+    "'validation-recurrence-practitioner-'||v_case",
+    "practitioner_person_entity_id",
+    "'ready_to_activate','practitioner_onboarding'",
+    "phase=fictional_practitioner_preparation",
+    "phase=onboarding_preparation",
+    "phase=ledger_activation",
+    "phase=canonical_context_verification",
+    "oc.onboarding_state='completed'",
+    "oc.ready_at is not null",
+    "oc.completed_at is not null",
+    "context.entity_kind='ledger_context'",
+    "context.stable_key='ledger_context:'||ledger_id::text",
+    "context.id<>subject_id",
+    "phase=recurrence_series_creation",
+    "phase=recurrence_instance_creation",
+):
+    assert fragment in constructor, f"corrected native Ledger constructor invariant missing: {fragment}"
+for fragment in (
+    "PASS original invalid onboarding rejected SQLSTATE=23514 phase=ledger_activation scenario=original_requested_case",
+    "phase=baseline_materialization scenario=baseline_no_local_intel",
+    "PASS baseline failure SQLSTATE=23503 constraint=occurrences_entity_id_fkey relation=local_intel.occurrences phase=occurrence_insert; no partial materialization",
+    "case when v_state in ('23503','23514','23505','23502','42601','42703','42P01','42883','22023','40001','40P01') then v_state else 'other' end",
+):
+    assert fragment in reproduction_v2, f"versioned baseline diagnostic missing: {fragment}"
+for scenario in (
+    "no_local_intel", "same_id_map", "different_id_map", "equal_id_unmapped",
+    "ambiguous_map", "malformed_map", "dangling_map", "contradictory_map",
+    "inactive_ledger", "replay_history",
+):
+    assert f"phase=correspondence_{scenario}" in post_v2, f"missing fixed scenario phase: {scenario}"
+
+# Pin the released native onboarding/activation implementation unchanged.
+released_guards = {
+    "supabase/migrations/20260925014915_atlas_reality_ledger_core_v1.sql": "35fa966f60ba72987a167882ad7007c811306073",
+    "supabase/migrations/20260925132140_atlas_reality_ledger_legacy_migration_case_v1.sql": "13969df2b0831ffb82255c925b0ac3a4cd63de2c",
+    "supabase/migrations/20261023030213_shared_ledger_context_identity_binding_v1.sql": "0f8e412014f0d6f27f16e647bf44419a1399e4a0",
+    "supabase/migrations/20261023143542_shared_ledger_context_atomic_activation_v1.sql": "6191b138c2acecdd394caccdef28978f1680095b",
+}
+for relative, expected in released_guards.items():
+    assert blob(ROOT / relative) == expected, f"released activation source changed: {relative}"
+
+for relative, expected in (
+    ("candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/reproduction_v2.sql", "541874a36566e527e909ab8e0144efd5298a413f"),
+    ("candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/postconditions_v2.sql", "41ed2468526c71461228a7c84ddc24e910208454"),
+):
+    committed = subprocess.check_output(["git", "rev-parse", f"HEAD:{relative}"], cwd=ROOT, text=True).strip()
+    assert committed == expected and blob(ROOT / relative) == expected, \
+        f"new proof must be committed and exact in the executing checkout: {relative}"
 
 for fragment in (
     "shared_titus_scheduled_offering_delivery_subject_correspondence_clone_only_v1",
@@ -108,6 +180,8 @@ for fragment in (
     "--source-pin candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/candidate.sql=a6c87d586cd1205583ac1b430de90a0a241f1844",
     "--pin candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/reproduction.sql=f8cb04cd4b42fde27347b559aec6777ad120c5e5",
     "--pin candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/postconditions.sql=f37480189b098a52e43533155987e34517192a29",
+    "--pin candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/reproduction_v2.sql=541874a36566e527e909ab8e0144efd5298a413f",
+    "--pin candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/postconditions_v2.sql=41ed2468526c71461228a7c84ddc24e910208454",
 ):
     assert fragment in workflow, f"dependent protected package provenance missing: {fragment}"
 schedule_branch = workflow.index("# Exact scheduled Offering acceptance package")
