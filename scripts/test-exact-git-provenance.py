@@ -127,6 +127,8 @@ def main() -> None:
         for name in CONTENTS:
             changed_source = tmp / f"changed-source-{name}"
             run(["git", "clone", "--no-local", "--depth=1", "--branch", "recurrence-candidate", str(origin), str(changed_source)])
+            git(changed_source, "config", "user.name", "Provenance regression")
+            git(changed_source, "config", "user.email", "provenance@example.invalid")
             changed_file = changed_source / PREFIX / name
             changed_file.write_text(changed_file.read_text(encoding="utf-8") + "tampered source\n", encoding="utf-8")
             changed_source_commit = make_commit(changed_source, f"tamper source {name}")
@@ -135,6 +137,8 @@ def main() -> None:
         for name in CONTENTS:
             bad_admitted = tmp / f"bad-admitted-{name}"
             run(["git", "clone", "--no-local", "--depth=1", "--branch", "main", str(origin), str(bad_admitted)])
+            git(bad_admitted, "config", "user.name", "Provenance regression")
+            git(bad_admitted, "config", "user.email", "provenance@example.invalid")
             bad_file = bad_admitted / PREFIX / name
             bad_file.write_text(bad_file.read_text(encoding="utf-8") + "tampered admitted\n", encoding="utf-8")
             bad_admitted_commit = make_commit(bad_admitted, f"tamper admitted {name}")
