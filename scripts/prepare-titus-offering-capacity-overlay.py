@@ -163,7 +163,7 @@ const denyCross=async(actor,name,params)=>{'''
   console.log("PASS signed Offering capacity: 21 consented learners, exact 20-place serialized admission, historical custody, explicit release, independent authority termination, and personal teaching compatibility");
   process.exit(0);
  }
- 
+
  stage="isolation";
  const denyCross=async(actor,name,params)=>{'''
  s=once(s,anchor,insert,'capacity integration before baseline ending')
