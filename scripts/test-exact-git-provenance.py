@@ -142,9 +142,9 @@ def main() -> None:
             bad_file = bad_admitted / PREFIX / name
             bad_file.write_text(bad_file.read_text(encoding="utf-8") + "tampered admitted\n", encoding="utf-8")
             bad_admitted_commit = make_commit(bad_admitted, f"tamper admitted {name}")
-            git(bad_admitted, "push", "origin", f"HEAD:refs/heads/bad-admitted-{name}")
-            git(validator, "fetch", "--no-tags", "--depth=1", "origin", bad_admitted_commit)
-            expect_reject(f"admitted tree {name}", invoke(source, validator, source_commit, bad_admitted_commit, validator_commit))
+            (bad_admitted / "validator-only.txt").write_text("descendant of tampered admission\n", encoding="utf-8")
+            bad_validator_commit = make_commit(bad_admitted, f"validator after tampered {name}")
+            expect_reject(f"admitted tree {name}", invoke(source, bad_admitted, source_commit, bad_admitted_commit, bad_validator_commit))
 
         # Tampering any checked-out file is detected independently.
         for name in CONTENTS:
