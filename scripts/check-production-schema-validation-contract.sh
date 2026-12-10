@@ -1403,3 +1403,7 @@ python3 scripts/test-titus-local-service-preflight.py
 # Execute the actual scheduled Offering checkout, allocation, cleanup, and
 # early-failure workflow fragments against isolated Git and filesystem fixtures.
 python3 scripts/test-titus-scheduled-offering-execution-guards.py
+
+# Keep the held universal recurrence identity correction and its PostgreSQL-only
+# reproduction/acceptance packet visible in ordinary source and custody CI.
+python3 scripts/test-atlas-recurrence-subject-correspondence-contract.py
