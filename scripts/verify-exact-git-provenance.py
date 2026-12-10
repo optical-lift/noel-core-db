@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path, PurePosixPath
+import re
 import subprocess
 import sys
 
@@ -35,7 +36,10 @@ def main() -> int:
     parser.add_argument("--admitted-repo", type=Path, required=True)
     parser.add_argument("--admitted-commit", required=True)
     parser.add_argument("--validator-commit", required=True)
-    parser.add_argument("--pin", action="append", required=True, help="repository-relative path=git-blob")
+    parser.add_argument("--source-pin", action="append", required=True,
+                        help="path=git-blob that must occur in the original candidate commit")
+    parser.add_argument("--pin", action="append", required=True,
+                        help="path=git-blob pinned in admitted and executing validator trees")
     args = parser.parse_args()
     try:
         source_repo = args.source_repo.resolve()
@@ -55,18 +59,38 @@ def main() -> int:
             detail = "history is shallow or unavailable" if shallow else "commits are unrelated"
             raise ValueError(f"admitted squash commit is not proven as validator ancestry ({detail})")
 
+        source_pins: dict[str, str] = {}
+        admitted_pins: dict[str, str] = {}
+        for source_spec in args.source_pin:
+            if "=" not in source_spec:
+                raise ValueError("source pin must be path=git-blob")
+            relative, expected = source_spec.rsplit("=", 1)
+            path = PurePosixPath(relative)
+            if path.is_absolute() or ".." in path.parts or not re.fullmatch(r"[0-9a-f]{40}", expected):
+                raise ValueError("source pin path or blob is invalid")
+            normalized = path.as_posix()
+            if normalized in source_pins and source_pins[normalized] != expected:
+                raise ValueError(f"conflicting source pins for {normalized}")
+            source_pins[normalized] = expected
+            admitted_pins[normalized] = expected
+            tree_blob(source_repo, args.source_commit, normalized, expected, "original candidate")
+
         for spec in args.pin:
             if "=" not in spec:
                 raise ValueError("pin must be path=git-blob")
             relative, expected = spec.rsplit("=", 1)
             path = PurePosixPath(relative)
-            if path.is_absolute() or ".." in path.parts or not expected:
+            if path.is_absolute() or ".." in path.parts or not re.fullmatch(r"[0-9a-f]{40}", expected):
                 raise ValueError("pin path or blob is invalid")
             normalized = path.as_posix()
-            tree_blob(source_repo, args.source_commit, normalized, expected, "original candidate")
+            if normalized in admitted_pins and admitted_pins[normalized] != expected:
+                raise ValueError(f"conflicting pins for {normalized}")
+            admitted_pins[normalized] = expected
+
+        for normalized, expected in admitted_pins.items():
             tree_blob(admitted_repo, args.admitted_commit, normalized, expected, "admitted squash")
             tree_blob(admitted_repo, args.validator_commit, normalized, expected, "validator HEAD")
-            working = admitted_repo.joinpath(*path.parts)
+            working = admitted_repo.joinpath(*PurePosixPath(normalized).parts)
             actual = git(admitted_repo, "hash-object", str(working))
             if actual != expected:
                 raise ValueError(f"working-tree blob mismatch: {normalized}")

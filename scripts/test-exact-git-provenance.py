@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -15,6 +14,11 @@ CONTENTS = {
     "candidate.sql": "select 'immutable recurrence correction';\n",
     "reproduction.sql": "begin; select 'baseline reproduction'; rollback;\n",
     "postconditions.sql": "begin; select 'postconditions'; rollback;\n",
+}
+SOURCE_CONTENTS = {
+    **CONTENTS,
+    "reproduction.sql": "begin; select 'original reproduction'; rollback;\n",
+    "postconditions.sql": "begin; select 'original postconditions'; rollback;\n",
 }
 
 
@@ -50,7 +54,8 @@ def invoke(source: Path, validator: Path, source_commit: str, admitted: str,
            "--validator-commit", validator_commit]
     for name, content in selected.items():
         blob = hashlib.sha1((f"blob {len(content.encode())}\0" + content).encode()).hexdigest()
-        cmd.extend(["--pin", f"{PREFIX}{name}={blob}"])
+        option = "--source-pin" if name == "candidate.sql" else "--pin"
+        cmd.extend([option, f"{PREFIX}{name}={blob}"])
     return subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
 
@@ -75,7 +80,7 @@ def main() -> None:
         git(producer, "push", "origin", "main")
 
         git(producer, "switch", "-c", "recurrence-candidate")
-        write_packet(producer)
+        write_packet(producer, SOURCE_CONTENTS)
         source_commit = make_commit(producer, "original recurrence candidate")
         git(producer, "push", "origin", "HEAD:refs/heads/recurrence-candidate")
 
@@ -122,17 +127,19 @@ def main() -> None:
         if git(validator, "rev-parse", "HEAD") != validator_commit or git(source, "rev-parse", "HEAD") != source_commit:
             raise SystemExit("provenance verification changed source or validator identities")
 
-        # Candidate and admitted tree pins reject changes to each source file,
-        # not only to the primary SQL candidate.
-        for name in CONTENTS:
-            changed_source = tmp / f"changed-source-{name}"
-            run(["git", "clone", "--no-local", "--depth=1", "--branch", "recurrence-candidate", str(origin), str(changed_source)])
-            git(changed_source, "config", "user.name", "Provenance regression")
-            git(changed_source, "config", "user.email", "provenance@example.invalid")
-            changed_file = changed_source / PREFIX / name
-            changed_file.write_text(changed_file.read_text(encoding="utf-8") + "tampered source\n", encoding="utf-8")
-            changed_source_commit = make_commit(changed_source, f"tamper source {name}")
-            expect_reject(f"original source {name}", invoke(changed_source, validator, changed_source_commit, admitted, validator_commit))
+        # The recurrence SQL is pinned in the original commit. Its older
+        # reproduction and postcondition versions are intentionally not used;
+        # those validation assets are pinned independently from admitted main.
+        if git(source, "rev-parse", f"{source_commit}:{PREFIX}reproduction.sql") == git(validator, "rev-parse", f"{admitted}:{PREFIX}reproduction.sql"):
+            raise SystemExit("synthetic source must distinguish original and admitted reproduction blobs")
+        changed_source = tmp / "changed-source-candidate"
+        run(["git", "clone", "--no-local", "--depth=1", "--branch", "recurrence-candidate", str(origin), str(changed_source)])
+        git(changed_source, "config", "user.name", "Provenance regression")
+        git(changed_source, "config", "user.email", "provenance@example.invalid")
+        changed_file = changed_source / PREFIX / "candidate.sql"
+        changed_file.write_text("select 'tampered candidate';\n", encoding="utf-8")
+        changed_source_commit = make_commit(changed_source, "tamper original candidate")
+        expect_reject("original candidate SQL", invoke(changed_source, validator, changed_source_commit, admitted, validator_commit))
 
         for name in CONTENTS:
             bad_admitted = tmp / f"bad-admitted-{name}"
