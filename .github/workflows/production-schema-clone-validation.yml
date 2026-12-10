@@ -2791,4 +2791,3 @@ jobs:
           [View the full GitHub Actions run]($RUN_URL) to inspect the validation summary, migration diagnostics, lint delta, and any failed steps.
 
           This status report does not authorize a database release or attest to untested two-person permission and concurrency requirements."
-
