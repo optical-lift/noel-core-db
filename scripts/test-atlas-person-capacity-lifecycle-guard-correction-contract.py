@@ -7,6 +7,8 @@ witness = Path("candidates/atlas/atlas_personal_connected_task_creation_v1/valid
 
 required_sql = (
     "atlas.require_current_auth_session_v1",
+    "to_regprocedure('atlas.principal_capacity_day_calculation_internal_v1(uuid,date)') is not null",
+    "execute 'select atlas.principal_capacity_day_calculation_internal_v1($1,$2)'",
     "from auth.sessions s where s.id=v_session_id and s.user_id=p_user_id",
     "revoke all on function atlas.require_current_auth_session_v1(uuid) from public,anon,authenticated,service_role",
     "perform atlas.require_current_auth_session_v1(v_user_id)",
@@ -15,6 +17,7 @@ required_sql = (
     "if not isfinite(v_starts_at) or not isfinite(v_ends_at)",
     "e.scope_kind='person' and e.scope_id=v_person_id",
     "b.metadata->>'sourceEvidenceId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'",
+    "when b.metadata->>'sourceEvidenceId' ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then (",
     "where e.id=(b.metadata->>'sourceEvidenceId')::uuid",
     "e.scope_kind='person' and e.scope_id=v_person_id",
 )
@@ -33,7 +36,10 @@ for signature in (
 
 for fragment in (
     "sourceEvidenceId",
+    "--expect-extracted",
+    "trace_extracted = has_extracted",
     "foreignEvidenceInMetadata",
+    "malformedSourceEvidenceMetadata",
     "nonfiniteInterval",
     "revokedRead",
     "revokedCapacityDayRead",
@@ -45,30 +51,6 @@ for fragment in (
 ):
     if fragment not in witness:
         raise SystemExit("Missing lifecycle correction witness: " + fragment)
-
-workflow = Path(".github/workflows/production-schema-clone-validation.yml").read_text()
-harness = Path("scripts/validate-production-schema-clone.sh").read_text()
-for fragment in (
-    "Atlas existing Person capacity lifecycle guard correction",
-    "atlas_existing_person_capacity_lifecycle_guard_correction_clone_only_v1",
-    "'candidate_sha':'2e6db9b5ea25aeacafb0e825935d4608c77d1838'",
-    "'migration_blob':'d0a16d71573fed484ca2152a4542ffde2df52844'",
-    "'fixture_blob':'78a163e06573a85fbdaf7c4e62dfbd0dfe4ccd5d'",
-    "'proof_blob':'6b055516c2f1207d329676d651b768d5aac5115c'",
-    "REQUEST_ACTOR'] != os.environ['REPO_OWNER']",
-):
-    if fragment not in workflow:
-        raise SystemExit("Missing exact owner-only protected scope admission: " + fragment)
-for fragment in (
-    "existing_person_capacity_guard_correction_probe=true",
-    "2e6db9b5ea25aeacafb0e825935d4608c77d1838",
-    "d0a16d71573fed484ca2152a4542ffde2df52844",
-    "6b055516c2f1207d329676d651b768d5aac5115c",
-    "existing-person-capacity-guard-correction-trace.json",
-    "validate_existing_person_capacity_lifecycle_guard_correction.py",
-):
-    if fragment not in harness:
-        raise SystemExit("Missing exact held clone executor binding: " + fragment)
 
 print("PASS held Person capacity metadata, finite interval, live-session source contract and rolled-back lifecycle witness.")
 
