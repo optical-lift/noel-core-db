@@ -849,12 +849,15 @@ jobs:
               echo "matrix_overlay_root=$overlay"
               echo "run_signed_schedule_probe=1"
             } >> "$GITHUB_OUTPUT"
-            mkdir -m 700 "$scratch" "$overlay"
+            mkdir -m 700 "$scratch"
+            test ! -e "$overlay"
             expected_head="839b36dc9dfcfb6aab47998875ceb0ba295d1bad"
             foundation_head="4e0585e1db414365db3f4fd957548cb64acf2d9b"
             test "$(git -C candidate rev-parse HEAD)" = "$expected_head"
-            git -C candidate fetch --no-tags --depth=20 origin "$expected_head"
+            git -C candidate fetch --no-tags --depth=64 origin "$expected_head"
+            git -C candidate cat-file -e "$foundation_head^{commit}"
             git -C candidate merge-base --is-ancestor "$foundation_head" "$expected_head"
+            test "$(git -C candidate rev-parse HEAD)" = "$expected_head"
             test "$(git -C titus-u1 rev-parse HEAD)" = 9847add22ef2174ddfa302453dad86d82a7e8c5a
             u1="titus-u1/candidates/shared-teaching-course-clean-cutover-v1"
             test "$(git hash-object "$u1/titus_account_context_candidate.sql")" = 24815259c6cbdeeac8f361ca170fb64c7acfcb07
@@ -2543,6 +2546,38 @@ jobs:
           [[ "$(dirname "$matrix_run_real")" == "$runner_temp_real" ]]
           [[ "$(basename "$matrix_run_real")" =~ ^titus-(institutional-classroom-matrix|scheduled-offering)[.][A-Za-z0-9]{6}$ ]]
           rm -rf -- "$matrix_run_real"
+
+      - name: Record sanitized Titus package resolution failure
+        if: >-
+          always() &&
+          steps.migration.outcome == 'failure' &&
+          steps.validation.outcome == 'skipped' &&
+          steps.request.outputs.migration_version == 'held-titus-scheduled-offering-delivery'
+        shell: bash
+        env:
+          REQUEST_ISSUE: ${{ github.event.issue.number }}
+          WORKFLOW_RUN: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          artifacts="$RUNNER_TEMP/production-schema-validation-artifacts"
+          mkdir -p "$artifacts"
+          summary="$artifacts/summary.md"
+          if [[ -s "$summary" ]]; then
+            exit 0
+          fi
+          cat > "$summary" <<EOF
+          # Protected validation stopped before the harness
+
+          - Result: scheduling package resolution failed.
+          - Phase: package_resolution.
+          - Request issue: #$REQUEST_ISSUE.
+          - Workflow run: $WORKFLOW_RUN.
+          - Candidate: 839b36dc9dfcfb6aab47998875ceb0ba295d1bad.
+          - Institutional foundation: 4e0585e1db414365db3f4fd957548cb64acf2d9b.
+          - Migration composition: not verified.
+          - Validation harness: not executed.
+          - Signed acceptance: not established.
+          EOF
 
       - name: Publish validation summary
         if: always()

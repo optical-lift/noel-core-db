@@ -1399,3 +1399,7 @@ python3 scripts/test-titus-local-supabase-probe-context.py
 
 # Execute Titus signed-service selection, exposure ordering, and sanitized preflight regressions.
 python3 scripts/test-titus-local-service-preflight.py
+
+# Execute the actual scheduled Offering checkout, allocation, cleanup, and
+# early-failure workflow fragments against isolated Git and filesystem fixtures.
+python3 scripts/test-titus-scheduled-offering-execution-guards.py
