@@ -737,15 +737,21 @@ if [[ "$candidate_migration_name" =~ ^[0-9]{14}_shared_titus_scheduled_offering_
   signed_titus_institutional_classroom_matrix=true
   titus_scheduled_offering=true
   if [[ "$candidate_migration_name" == *_subject_correspondence_clone_only_v1.sql ]]; then
-    recurrence_source="$repo_root/candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1"
     if [ "$universal_recurrence_proof" != true ] ||
-       [ "$(git -C "$repo_root" cat-file -t e8377482ce37cba6f27b70fa63d97bb20f5b66aa 2>/dev/null || true)" != commit ] ||
-       [ "$(git hash-object "$recurrence_source/candidate.sql")" != a6c87d586cd1205583ac1b430de90a0a241f1844 ] ||
-       [ "$(git hash-object "$recurrence_source/reproduction.sql")" != f8cb04cd4b42fde27347b559aec6777ad120c5e5 ] ||
-       [ "$(git hash-object "$recurrence_source/postconditions.sql")" != f37480189b098a52e43533155987e34517192a29 ]; then
-      echo 'Refuse corrected schedule composition without exact recurrence source and proof pins.' >&2
+       [ -z "${VALIDATOR_HEAD:-}" ] ||
+       [ "$(git -C "$repo_root" rev-parse HEAD)" != "$VALIDATOR_HEAD" ]; then
+      echo 'Refuse corrected schedule composition without the exact captured validator HEAD.' >&2
       exit 2
     fi
+    python3 "$repo_root/scripts/verify-exact-git-provenance.py" \
+      --source-repo "$repo_root/recurrence-correction" \
+      --source-commit e8377482ce37cba6f27b70fa63d97bb20f5b66aa \
+      --admitted-repo "$repo_root" \
+      --admitted-commit f49b576335ec8cabc2b2371f34066b080c70ad65 \
+      --validator-commit "$VALIDATOR_HEAD" \
+      --pin candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/candidate.sql=a6c87d586cd1205583ac1b430de90a0a241f1844 \
+      --pin candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/reproduction.sql=f8cb04cd4b42fde27347b559aec6777ad120c5e5 \
+      --pin candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/postconditions.sql=f37480189b098a52e43533155987e34517192a29
   elif [ "$universal_recurrence_proof" = true ]; then
     echo 'Refuse universal recurrence proof outside the exact corrected schedule composition.' >&2
     exit 2

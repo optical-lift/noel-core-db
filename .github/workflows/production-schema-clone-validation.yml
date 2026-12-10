@@ -894,6 +894,8 @@ jobs:
             test ! -e "$overlay"
             expected_head="839b36dc9dfcfb6aab47998875ceb0ba295d1bad"
             foundation_head="4e0585e1db414365db3f4fd957548cb64acf2d9b"
+            validator_head="$(git rev-parse HEAD)"
+            printf 'validator_head=%s\n' "$validator_head" >> "$GITHUB_OUTPUT"
             test "$(git -C candidate rev-parse HEAD)" = "$expected_head"
             git -C candidate fetch --no-tags --depth=64 origin "$expected_head"
             git -C candidate cat-file -e "$foundation_head^{commit}"
@@ -902,11 +904,16 @@ jobs:
             if [[ "$MIGRATION_VERSION" == "held-titus-scheduled-offering-delivery-subject-correspondence" ]]; then
               recurrence_head="e8377482ce37cba6f27b70fa63d97bb20f5b66aa"
               test "$(git -C recurrence-correction rev-parse HEAD)" = "$recurrence_head"
-              git -C recurrence-correction fetch --no-tags --depth=64 origin main
-              git -C recurrence-correction merge-base --is-ancestor "$recurrence_head" FETCH_HEAD
-              test "$(git -C recurrence-correction hash-object candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/candidate.sql)" = a6c87d586cd1205583ac1b430de90a0a241f1844
-              test "$(git hash-object candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/reproduction.sql)" = f8cb04cd4b42fde27347b559aec6777ad120c5e5
-              test "$(git hash-object candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/postconditions.sql)" = f37480189b098a52e43533155987e34517192a29
+              git fetch --no-tags --deepen=64 origin "$validator_head"
+              python3 scripts/verify-exact-git-provenance.py \
+                --source-repo recurrence-correction \
+                --source-commit "$recurrence_head" \
+                --admitted-repo "$GITHUB_WORKSPACE" \
+                --admitted-commit f49b576335ec8cabc2b2371f34066b080c70ad65 \
+                --validator-commit "$validator_head" \
+                --pin candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/candidate.sql=a6c87d586cd1205583ac1b430de90a0a241f1844 \
+                --pin candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/reproduction.sql=f8cb04cd4b42fde27347b559aec6777ad120c5e5 \
+                --pin candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/postconditions.sql=f37480189b098a52e43533155987e34517192a29
             fi
             test "$(git -C titus-u1 rev-parse HEAD)" = 9847add22ef2174ddfa302453dad86d82a7e8c5a
             u1="titus-u1/candidates/shared-teaching-course-clean-cutover-v1"
@@ -2579,6 +2586,7 @@ jobs:
           MATRIX_OVERLAY_ROOT: ${{ steps.migration.outputs.matrix_overlay_root }}
           RUN_SIGNED_SCHEDULE_PROBE: ${{ steps.migration.outputs.run_signed_schedule_probe }}
           UNIVERSAL_RECURRENCE_PROOF: ${{ steps.request.outputs.universal_recurrence_proof }}
+          VALIDATOR_HEAD: ${{ steps.migration.outputs.validator_head }}
         run: |
           set -euo pipefail
           if [[ "${RUN_SIGNED_SCHEDULE_PROBE:-}" == "1" ]]; then export RUN_SIGNED_SCHEDULE_PROBE=1; fi
