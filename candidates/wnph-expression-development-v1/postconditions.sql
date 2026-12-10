@@ -14,6 +14,13 @@ DECLARE
   v_other_work_id uuid;
   v_expr_id uuid;
   v_other_expr_id uuid;
+  v_existing_public_expression_id uuid;
+  v_existing_public_asset_id uuid;
+  v_wish_title_before jsonb;
+  v_wish_chapter_before jsonb;
+  v_wish_library_before jsonb;
+  v_media_placement_id uuid := gen_random_uuid();
+  v_media_placement_key text := 'synthetic-unreleased-media-'||gen_random_uuid()::text;
   v_block_id uuid := gen_random_uuid();
   v_second_block_id uuid;
   v_old_decision_id uuid := gen_random_uuid();
@@ -41,15 +48,33 @@ DECLARE
   v_release_three_id uuid := gen_random_uuid();
   v_ambiguous_release_one_id uuid := gen_random_uuid();
   v_ambiguous_release_two_id uuid := gen_random_uuid();
-  v_frozen_one jsonb := jsonb_build_object('edition','authorized-v1','manuscript',jsonb_build_array('approved text'),'media',jsonb_build_array('approved-cover'));
-  v_frozen_two jsonb := jsonb_build_object('edition','authorized-v2','manuscript',jsonb_build_array('approved-v2'),'media',jsonb_build_array('approved-cover-v2'));
+  v_corrupt_release_id uuid := gen_random_uuid();
+  v_frozen_one jsonb := jsonb_build_object(
+    'bibliographic',jsonb_build_object('title','Synthetic authorized title v1','work_type','children'),
+    'rights',jsonb_build_array(jsonb_build_object('status','synthetic approved')),
+    'chapters',jsonb_build_array(jsonb_build_object('chapter_number',1,'chapter_label','CHAPTER I',
+      'chapter_title','Synthetic first chapter','chapter_block_key','synthetic:chapter-1')),
+    'ordered_blocks',jsonb_build_array(
+      jsonb_build_object('block_key','synthetic:chapter-1','render_path','chapter-1','block_type','chapter'),
+      jsonb_build_object('block_key','synthetic:chapter-1:p-1','render_path','chapter-1.1','block_type','paragraph','text_content','APPROVED_PUBLIC_TEXT')),
+    'media_placements',jsonb_build_array(jsonb_build_object('media_role','cover','sequence_ordinal',1,
+      'anchor_data',jsonb_build_object('chapter_number',1),'image',jsonb_build_object('asset_key','approved-public-cover'))),
+    'public_provenance',jsonb_build_object('status','synthetic authorized release'));
+  v_frozen_two jsonb := jsonb_build_object(
+    'bibliographic',jsonb_build_object('title','Synthetic authorized title v2','work_type','children'),
+    'rights',jsonb_build_array(jsonb_build_object('status','synthetic approved')),
+    'chapters',jsonb_build_array(jsonb_build_object('chapter_number',1,'chapter_label','CHAPTER I',
+      'chapter_title','Synthetic revised chapter','chapter_block_key','synthetic:chapter-1')),
+    'ordered_blocks',jsonb_build_array(
+      jsonb_build_object('block_key','synthetic:chapter-1','render_path','chapter-1','block_type','chapter'),
+      jsonb_build_object('block_key','synthetic:chapter-1:p-1','render_path','chapter-1.1','block_type','paragraph','text_content','APPROVED_PUBLIC_TEXT_V2')),
+    'media_placements',jsonb_build_array(jsonb_build_object('media_role','cover','sequence_ordinal',1,
+      'anchor_data',jsonb_build_object('chapter_number',1),'image',jsonb_build_object('asset_key','approved-public-cover-v2'))),
+    'public_provenance',jsonb_build_object('status','synthetic separately authorized successor'));
   v_public jsonb;
+  v_chapter jsonb;
+  v_library jsonb;
   v_review_block_id uuid := gen_random_uuid();
-  v_case_id uuid := gen_random_uuid();
-  v_recovery_decision_id uuid := gen_random_uuid();
-  v_source_package_id uuid := gen_random_uuid();
-  v_source_asset_id uuid := gen_random_uuid();
-  v_media_placement_id uuid := gen_random_uuid();
 BEGIN
   IF has_schema_privilege('anon','wnph','USAGE') OR has_schema_privilege('authenticated','wnph','USAGE') THEN
     RAISE EXCEPTION 'acceptance: client roles unexpectedly have wnph schema usage';
@@ -105,13 +130,20 @@ BEGIN
         OR has_table_privilege('service_role',c.oid,'SELECT'))) THEN
     RAISE EXCEPTION 'acceptance: private development storage lost its RLS or direct-table boundary';
   END IF;
-  IF NOT has_function_privilege('anon','public.wnph_publication_release_v1(text)','EXECUTE')
-     OR NOT has_function_privilege('authenticated','public.wnph_publication_release_v1(text)','EXECUTE')
+  IF has_function_privilege('anon','public.wnph_publication_release_v1(text)','EXECUTE')
+     OR has_function_privilege('authenticated','public.wnph_publication_release_v1(text)','EXECUTE')
+     OR NOT has_function_privilege('service_role','public.wnph_publication_release_v1(text)','EXECUTE')
+     OR NOT has_function_privilege('anon','public.wnph_public_title_v1(text)','EXECUTE')
+     OR NOT has_function_privilege('authenticated','public.wnph_public_title_v1(text)','EXECUTE')
+     OR NOT has_function_privilege('anon','public.wnph_public_read_chapter_v1(text,integer)','EXECUTE')
+     OR NOT has_function_privilege('authenticated','public.wnph_public_read_chapter_v1(text,integer)','EXECUTE')
+     OR NOT has_function_privilege('anon','public.wnph_public_library_v1()','EXECUTE')
+     OR NOT has_function_privilege('authenticated','public.wnph_public_library_v1()','EXECUTE')
      OR NOT has_function_privilege('service_role','public.wnph_publication_render_packet_v3(text)','EXECUTE')
      OR NOT has_function_privilege('service_role','public.wnph_publication_expression_snapshot_v4(text)','EXECUTE')
      OR NOT has_function_privilege('service_role','public.wnph_create_publication_release_v2(text,text,text,text,jsonb)','EXECUTE')
      OR NOT has_function_privilege('service_role','public.wnph_withdraw_publication_release_v1(text,text,text)','EXECUTE') THEN
-    RAISE EXCEPTION 'acceptance: public frozen reader or governed service rendering/release privileges were not preserved';
+    RAISE EXCEPTION 'acceptance: chapter-scoped public readers or governed service rendering/release privileges were not preserved';
   END IF;
 
   INSERT INTO wnph.historical_works(canonical_key,canonical_label,work_type,language_code,status)
@@ -425,71 +457,127 @@ BEGIN
     RAISE EXCEPTION 'acceptance: reconsideration of a superseded dependency did not bind to the current version';
   END IF;
 
-  -- The frozen release is unaffected by private edits, review-only blocks, or unreleased media markers.
+  -- Freeze a chapter-shaped payload, then exercise the actual public title,
+  -- chapter and catalogue readers against later private material. Also preserve
+  -- the real Wish Fairy response as a baseline for a rollback-only media test.
+  v_wish_title_before:=public.wnph_public_title_v1('the-wish-fairy-and-dewy-dear');
+  v_wish_chapter_before:=public.wnph_public_read_chapter_v1('the-wish-fairy-and-dewy-dear',1);
+  v_wish_library_before:=public.wnph_public_library_v1();
+  SELECT r.expression_id,a.id INTO v_existing_public_expression_id,v_existing_public_asset_id
+  FROM wnph.publication_releases r
+  JOIN wnph.expressions published_expression ON published_expression.id=r.expression_id
+  JOIN wnph.publication_source_packages sp ON sp.package_status<>'retired'
+    AND NOT EXISTS(SELECT 1 FROM wnph.publication_source_packages newer WHERE newer.supersedes_package_id=sp.id)
+  JOIN wnph.expressions asset_expression ON asset_expression.id=sp.expression_id
+    AND asset_expression.work_id=published_expression.work_id
+  JOIN wnph.publication_source_assets a ON a.source_package_id=sp.id
+    AND NOT EXISTS(SELECT 1 FROM wnph.publication_source_assets newer WHERE newer.supersedes_asset_id=a.id)
+  WHERE r.public_slug='the-wish-fairy-and-dewy-dear' AND r.release_state='released'
+    AND NOT EXISTS(SELECT 1 FROM wnph.publication_releases superseding WHERE superseding.supersedes_release_id=r.id)
+  ORDER BY r.release_sequence DESC LIMIT 1;
+  IF v_existing_public_expression_id IS NULL OR v_existing_public_asset_id IS NULL THEN
+    RAISE EXCEPTION 'acceptance: Wish Fairy current release or governed active source asset fixture is missing';
+  END IF;
+  INSERT INTO wnph.publication_expression_media_placements(id,expression_id,placement_key,source_asset_id,media_role,
+    sequence_ordinal,anchor_kind,anchor_data,placement_policy,accessibility,evidence)
+  VALUES (v_media_placement_id,v_existing_public_expression_id,v_media_placement_key,v_existing_public_asset_id,
+    'illustration',2147483647,'front_matter','{}'::jsonb,jsonb_build_object('release_state','unreleased'),
+    jsonb_build_object('alt_text','synthetic unreleased media placement'),jsonb_build_object('synthetic',true));
+  IF public.wnph_public_title_v1('the-wish-fairy-and-dewy-dear') IS DISTINCT FROM v_wish_title_before
+     OR public.wnph_public_read_chapter_v1('the-wish-fairy-and-dewy-dear',1) IS DISTINCT FROM v_wish_chapter_before
+     OR public.wnph_public_library_v1() IS DISTINCT FROM v_wish_library_before
+     OR position(v_media_placement_key in v_wish_title_before::text||v_wish_chapter_before::text||v_wish_library_before::text)>0
+     OR position('source_package' in v_wish_title_before::text||v_wish_chapter_before::text||v_wish_library_before::text)>0
+     OR position('source_asset' in v_wish_title_before::text||v_wish_chapter_before::text||v_wish_library_before::text)>0 THEN
+    RAISE EXCEPTION 'acceptance: Wish Fairy public readers changed or exposed private placement/source custody';
+  END IF;
   INSERT INTO wnph.publication_releases(id,release_key,public_slug,work_id,expression_id,release_sequence,release_state,
     render_master_sha256,public_payload,payload_sha256,decision_basis)
   VALUES (v_release_one_id,'synthetic:release:v1','synthetic-public-slug',v_work_id,v_expr_id,1,'released',v_hash,
     v_frozen_one,encode(extensions.digest(convert_to(v_frozen_one::text,'UTF8'),'sha256'),'hex'),jsonb_build_object('synthetic',true));
-  v_public := public.wnph_publication_release_v1('synthetic-public-slug');
-  IF v_public->'payload'<>v_frozen_one THEN RAISE EXCEPTION 'acceptance: public release did not return the exact frozen payload'; END IF;
+  v_public:=public.wnph_public_title_v1('synthetic-public-slug');
+  v_chapter:=public.wnph_public_read_chapter_v1('synthetic-public-slug',1);
+  v_library:=public.wnph_public_library_v1();
+  IF v_public#>>'{bibliographic,title}'<>'Synthetic authorized title v1'
+     OR v_public#>>'{release,release_sequence}'<>'1'
+     OR v_chapter#>>'{blocks,1,text_content}'<>'APPROVED_PUBLIC_TEXT'
+     OR v_chapter#>>'{chapter,chapter_title}'<>'Synthetic first chapter'
+     OR position('synthetic-public-slug' in v_library::text)=0 THEN
+    RAISE EXCEPTION 'acceptance: public title, chapter or library failed to read the frozen release';
+  END IF;
 
-  -- Add material after the freeze: a private draft block and an unadmitted source block.
-  v_revision := (SELECT current_revision FROM wnph.expression_development_workspaces WHERE canonical_key=v_workspace_key);
+  -- Later private prose, an unadmitted publication block and a private visual
+  -- reference representing an unreleased media placement cannot change readers.
+  v_revision:=(SELECT current_revision FROM wnph.expression_development_workspaces WHERE canonical_key=v_workspace_key);
   PERFORM public.wnph_record_expression_development_operation_v1(v_workspace_key,v_revision,'synthetic:post-release-private-edit',jsonb_build_array(
     jsonb_build_object('event_id',gen_random_uuid(),'event_kind','manuscript_block','record_key','chapter-1:p-private-later',
       'payload',jsonb_build_object('block_type','paragraph','ordinal',3,'text_content','SYNTHETIC_PRIVATE_LATER_TEXT',
-        'content_origin','newly_reconstructed','source_refs',jsonb_build_array(),'evidence_status','private_working'))));
+        'content_origin','newly_reconstructed','source_refs',jsonb_build_array(),'evidence_status','private_working')),
+    jsonb_build_object('event_id',gen_random_uuid(),'event_kind','visual_reference','record_key','synthetic-unreleased-placement',
+      'payload',jsonb_build_object('status','exploratory','sha256',repeat('e',64),
+        'private_storage_uri','private://synthetic/unreleased-placement-v1',
+        'asset_identity',jsonb_build_object('asset_key','synthetic:unreleased-placement','version','1',
+          'sha256',repeat('e',64),'private_storage_uri','private://synthetic/unreleased-placement-v1'))))));
   INSERT INTO wnph.publication_expression_blocks(id,expression_id,decision_key,block_key,ordinal,block_type,text_content,
     publication_state,decision_basis,derivation_method,text_sha256,evidence)
   VALUES (v_review_block_id,v_expr_id,'synthetic:review-block','synthetic:unadmitted-block',1000,'paragraph',
     'SYNTHETIC_NONADMITTED_TEXT','review','editorial_reconstruction_high_confidence','synthetic fixture',
     encode(extensions.digest(convert_to('SYNTHETIC_NONADMITTED_TEXT','UTF8'),'sha256'),'hex'),jsonb_build_object('synthetic',true));
-
-  INSERT INTO wnph.recovery_cases(id,canonical_key,work_id,initial_scope,created_by)
-  VALUES (v_case_id,'synthetic:release-media-case',v_work_id,'synthetic media custody fixture','acceptance');
-  INSERT INTO wnph.recovery_decisions(id,recovery_case_id,decision_outcome,decision_scope,decision_summary)
-  VALUES (v_recovery_decision_id,v_case_id,'qualify','synthetic media source package','synthetic fixture only');
-  INSERT INTO wnph.publication_source_packages(id,canonical_key,recovery_case_id,expression_id,qualifying_decision_id,
-    package_role,source_model,model_version,package_status,render_contract,notes)
-  VALUES (v_source_package_id,'synthetic:release-media-package',v_case_id,v_expr_id,v_recovery_decision_id,
-    'synthetic_media','synthetic','v1','ready','{}'::jsonb,'acceptance fixture');
-  INSERT INTO wnph.publication_source_assets(id,source_package_id,asset_key,asset_role,source_locator,storage_uri,media_type,metadata)
-  VALUES (v_source_asset_id,v_source_package_id,'SYNTHETIC_UNRELEASED_MEDIA','illustration','{}'::jsonb,
-    'private://synthetic/unreleased-media','image/png',jsonb_build_object('synthetic',true));
-  INSERT INTO wnph.publication_expression_media_placements(id,expression_id,placement_key,source_asset_id,media_role,
-    sequence_ordinal,anchor_kind,anchor_data,placement_policy,accessibility,evidence)
-  VALUES (v_media_placement_id,v_expr_id,'synthetic-unreleased-placement',v_source_asset_id,'illustration',77,
-    'front_matter','{}'::jsonb,jsonb_build_object('release_state','unreleased'),
-    jsonb_build_object('alt_text','synthetic unreleased image'),jsonb_build_object('synthetic',true));
-  v_public := public.wnph_publication_release_v1('synthetic-public-slug');
-  IF v_public->'payload'<>v_frozen_one THEN RAISE EXCEPTION 'acceptance: later private or review-only manuscript and unreleased media changed the public freeze'; END IF;
-  IF position('SYNTHETIC_PRIVATE_LATER_TEXT' in v_public::text)>0
-     OR position('SYNTHETIC_NONADMITTED_TEXT' in v_public::text)>0
-     OR position('SYNTHETIC_UNRELEASED_MEDIA' in v_public::text)>0 THEN
-    RAISE EXCEPTION 'acceptance: mutable non-admitted text or unreleased media entered frozen public payload';
+  v_public:=public.wnph_public_title_v1('synthetic-public-slug');
+  v_chapter:=public.wnph_public_read_chapter_v1('synthetic-public-slug',1);
+  v_library:=public.wnph_public_library_v1();
+  IF v_public#>>'{bibliographic,title}'<>'Synthetic authorized title v1'
+     OR v_chapter#>>'{blocks,1,text_content}'<>'APPROVED_PUBLIC_TEXT'
+     OR position('SYNTHETIC_PRIVATE_LATER_TEXT' in v_public::text||v_chapter::text||v_library::text)>0
+     OR position('SYNTHETIC_NONADMITTED_TEXT' in v_public::text||v_chapter::text||v_library::text)>0
+     OR position('synthetic-unreleased-placement' in v_public::text||v_chapter::text||v_library::text)>0 THEN
+    RAISE EXCEPTION 'acceptance: public readers exposed private, non-admitted or unreleased media material';
   END IF;
-  v_expected_failure := false;
-  BEGIN PERFORM public.wnph_publication_release_v1(v_expr_key);
-  EXCEPTION WHEN SQLSTATE 'P0002' THEN v_expected_failure := true; END;
-  IF NOT v_expected_failure THEN RAISE EXCEPTION 'acceptance: entirely unreleased Expression returned public content'; END IF;
 
+  -- An unreleased Expression has no reader or catalogue entry.
+  IF NOT EXISTS (SELECT 1 FROM wnph.expressions WHERE id=v_other_expr_id AND status='private_developing') THEN
+    RAISE EXCEPTION 'acceptance: unreleased Expression fixture was not private';
+  END IF;
+  v_expected_failure:=false;
+  BEGIN PERFORM public.wnph_public_title_v1('synthetic-unreleased-slug');
+  EXCEPTION WHEN SQLSTATE 'P0002' THEN v_expected_failure:=true; END;
+  IF NOT v_expected_failure THEN RAISE EXCEPTION 'acceptance: title reader exposed an unreleased Expression'; END IF;
+  v_expected_failure:=false;
+  BEGIN PERFORM public.wnph_public_read_chapter_v1('synthetic-unreleased-slug',1);
+  EXCEPTION WHEN SQLSTATE 'P0002' THEN v_expected_failure:=true; END;
+  IF NOT v_expected_failure OR position('synthetic-unreleased-slug' in public.wnph_public_library_v1()::text)>0 THEN
+    RAISE EXCEPTION 'acceptance: chapter or library reader exposed an unreleased Expression';
+  END IF;
+
+  -- A separately authorized successor supersedes v1; all three readers resolve it.
   INSERT INTO wnph.publication_releases(id,release_key,public_slug,work_id,expression_id,release_sequence,release_state,
     render_master_sha256,public_payload,payload_sha256,supersedes_release_id,decision_basis)
   VALUES (v_release_two_id,'synthetic:release:v2','synthetic-public-slug',v_work_id,v_expr_id,2,'released',v_hash,
     v_frozen_two,encode(extensions.digest(convert_to(v_frozen_two::text,'UTF8'),'sha256'),'hex'),v_release_one_id,jsonb_build_object('synthetic',true));
-  v_public := public.wnph_publication_release_v1('synthetic-public-slug');
-  IF v_public->'payload'<>v_frozen_two OR v_public->>'payload_sha256'<>encode(extensions.digest(convert_to(v_frozen_two::text,'UTF8'),'sha256'),'hex') THEN
-    RAISE EXCEPTION 'acceptance: superseded release did not resolve to exact separately authorized successor';
+  v_public:=public.wnph_public_title_v1('synthetic-public-slug');
+  v_chapter:=public.wnph_public_read_chapter_v1('synthetic-public-slug',1);
+  v_library:=public.wnph_public_library_v1();
+  IF v_public#>>'{bibliographic,title}'<>'Synthetic authorized title v2'
+     OR v_chapter#>>'{blocks,1,text_content}'<>'APPROVED_PUBLIC_TEXT_V2'
+     OR v_library#>>'{books,0,release_sequence}'<>'2' THEN
+    RAISE EXCEPTION 'acceptance: readers did not resolve the separately authorized current release';
   END IF;
+
+  -- A current withdrawal removes the item from title, chapter and catalogue paths.
   INSERT INTO wnph.publication_releases(id,release_key,public_slug,work_id,expression_id,release_sequence,release_state,
     render_master_sha256,public_payload,payload_sha256,supersedes_release_id,decision_basis)
   VALUES (v_release_three_id,'synthetic:release:withdrawn','synthetic-public-slug',v_work_id,v_expr_id,3,'withdrawn',v_hash,
     NULL,NULL,v_release_two_id,jsonb_build_object('synthetic',true));
-  v_expected_failure := false;
-  BEGIN PERFORM public.wnph_publication_release_v1('synthetic-public-slug');
-  EXCEPTION WHEN SQLSTATE 'P0002' THEN v_expected_failure := true; END;
-  IF NOT v_expected_failure THEN RAISE EXCEPTION 'acceptance: withdrawn current release remained public'; END IF;
+  v_expected_failure:=false;
+  BEGIN PERFORM public.wnph_public_title_v1('synthetic-public-slug'); EXCEPTION WHEN SQLSTATE 'P0002' THEN v_expected_failure:=true; END;
+  IF NOT v_expected_failure THEN RAISE EXCEPTION 'acceptance: title reader exposed a withdrawn release'; END IF;
+  v_expected_failure:=false;
+  BEGIN PERFORM public.wnph_public_read_chapter_v1('synthetic-public-slug',1); EXCEPTION WHEN SQLSTATE 'P0002' THEN v_expected_failure:=true; END;
+  IF NOT v_expected_failure OR position('synthetic-public-slug' in public.wnph_public_library_v1()::text)>0 THEN
+    RAISE EXCEPTION 'acceptance: chapter or library reader exposed a withdrawn release';
+  END IF;
 
+  -- Two current rows for one slug are ambiguous and none is chosen by sequence.
   INSERT INTO wnph.publication_releases(id,release_key,public_slug,work_id,expression_id,release_sequence,release_state,
     render_master_sha256,public_payload,payload_sha256,decision_basis)
   VALUES
@@ -497,10 +585,30 @@ BEGIN
       v_frozen_one,encode(extensions.digest(convert_to(v_frozen_one::text,'UTF8'),'sha256'),'hex'),jsonb_build_object('synthetic',true)),
     (v_ambiguous_release_two_id,'synthetic:ambiguous:two','synthetic-ambiguous-slug',v_work_id,v_expr_id,5,'released',v_hash,
       v_frozen_two,encode(extensions.digest(convert_to(v_frozen_two::text,'UTF8'),'sha256'),'hex'),jsonb_build_object('synthetic',true));
-  v_expected_failure := false;
-  BEGIN PERFORM public.wnph_publication_release_v1('synthetic-ambiguous-slug');
-  EXCEPTION WHEN SQLSTATE 'P0002' THEN v_expected_failure := true; END;
-  IF NOT v_expected_failure THEN RAISE EXCEPTION 'acceptance: ambiguous unsuperseded releases were publicly selected'; END IF;
+  v_expected_failure:=false;
+  BEGIN PERFORM public.wnph_public_title_v1('synthetic-ambiguous-slug'); EXCEPTION WHEN SQLSTATE 'P0002' THEN v_expected_failure:=true; END;
+  IF NOT v_expected_failure THEN RAISE EXCEPTION 'acceptance: title reader selected an ambiguous release'; END IF;
+  v_expected_failure:=false;
+  BEGIN PERFORM public.wnph_public_read_chapter_v1('synthetic-ambiguous-slug',1); EXCEPTION WHEN SQLSTATE 'P0002' THEN v_expected_failure:=true; END;
+  IF NOT v_expected_failure OR position('synthetic-ambiguous-slug' in public.wnph_public_library_v1()::text)>0 THEN
+    RAISE EXCEPTION 'acceptance: chapter or library reader exposed an ambiguous release';
+  END IF;
+
+  -- A released payload with a mismatched stored digest is rejected on every
+  -- public path and omitted from the catalogue.
+  INSERT INTO wnph.publication_releases(id,release_key,public_slug,work_id,expression_id,release_sequence,release_state,
+    render_master_sha256,public_payload,payload_sha256,decision_basis)
+  VALUES (v_corrupt_release_id,'synthetic:release:corrupt-digest','synthetic-corrupt-digest-slug',v_work_id,v_expr_id,6,'released',v_hash,
+    v_frozen_one,repeat('f',64),jsonb_build_object('synthetic',true));
+  v_expected_failure:=false;
+  BEGIN PERFORM public.wnph_public_title_v1('synthetic-corrupt-digest-slug'); EXCEPTION WHEN SQLSTATE 'P0002' THEN v_expected_failure:=true; END;
+  IF NOT v_expected_failure THEN RAISE EXCEPTION 'acceptance: title reader exposed a payload with a mismatched digest'; END IF;
+  v_expected_failure:=false;
+  BEGIN PERFORM public.wnph_public_read_chapter_v1('synthetic-corrupt-digest-slug',1); EXCEPTION WHEN SQLSTATE 'P0002' THEN v_expected_failure:=true; END;
+  IF NOT v_expected_failure OR position('synthetic-corrupt-digest-slug' in public.wnph_public_library_v1()::text)>0 THEN
+    RAISE EXCEPTION 'acceptance: chapter or library reader exposed a payload with a mismatched digest';
+  END IF;
+
 END;
 $acceptance$;
 
