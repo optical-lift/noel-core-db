@@ -3373,7 +3373,7 @@ fi
 
 if [ "$existing_person_capacity_guard_correction_probe" = true ]; then
   phase="existing Person capacity lifecycle guard correction"
-  [[ "$database_url" =~ ^postgresql://postgres:postgres@127[.]0[.]0[.][1-9][0-9]*:[0-9]+/postgres$ ]]
+  [[ "$database_url" =~ ^postgresql://postgres:postgres@127[.]0[.]0[.]1:[0-9]+/postgres$ ]]
   psql "$database_url" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema'" \
     >"$artifacts_dir/existing-person-capacity-guard-correction-reload.log" 2>&1
   python3 "$capacity_dir/validate_existing_person_capacity_lifecycle_guard_correction.py" \
