@@ -751,7 +751,9 @@ if [[ "$candidate_migration_name" =~ ^[0-9]{14}_shared_titus_scheduled_offering_
       --validator-commit "$VALIDATOR_HEAD" \
       --source-pin candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/candidate.sql=a6c87d586cd1205583ac1b430de90a0a241f1844 \
       --pin candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/reproduction.sql=f8cb04cd4b42fde27347b559aec6777ad120c5e5 \
-      --pin candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/postconditions.sql=f37480189b098a52e43533155987e34517192a29
+      --pin candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/postconditions.sql=f37480189b098a52e43533155987e34517192a29 \
+      --pin candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/reproduction_v2.sql=541874a36566e527e909ab8e0144efd5298a413f \
+      --pin candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/postconditions_v2.sql=41ed2468526c71461228a7c84ddc24e910208454
   elif [ "$universal_recurrence_proof" = true ]; then
     echo 'Refuse universal recurrence proof outside the exact corrected schedule composition.' >&2
     exit 2
@@ -2389,9 +2391,9 @@ if [ "$universal_recurrence_proof" = true ]; then
   (( local_database_port >= 38000 && local_database_port <= 60999 ))
   recurrence_source="$repo_root/candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1"
   test "$(git hash-object "$recurrence_source/candidate.sql")" = a6c87d586cd1205583ac1b430de90a0a241f1844
-  test "$(git hash-object "$recurrence_source/reproduction.sql")" = f8cb04cd4b42fde27347b559aec6777ad120c5e5
-  test "$(git hash-object "$recurrence_source/postconditions.sql")" = f37480189b098a52e43533155987e34517192a29
-  psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$recurrence_source/reproduction.sql" \
+  test "$(git hash-object "$recurrence_source/reproduction_v2.sql")" = 541874a36566e527e909ab8e0144efd5298a413f
+  test "$(git hash-object "$recurrence_source/postconditions_v2.sql")" = 41ed2468526c71461228a7c84ddc24e910208454
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$recurrence_source/reproduction_v2.sql" \
     >"$artifacts_dir/recurrence-baseline-reproduction.log" 2>&1
   baseline_receipt='PASS baseline failure SQLSTATE=23503 constraint=occurrences_entity_id_fkey relation=local_intel.occurrences phase=occurrence_insert; no partial materialization'
   grep -Fq "$baseline_receipt" "$artifacts_dir/recurrence-baseline-reproduction.log"
@@ -2587,9 +2589,9 @@ if [ "$universal_recurrence_proof" = true ]; then
   (( local_database_port >= 38000 && local_database_port <= 60999 ))
   recurrence_source="$repo_root/candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1"
   test "$(git hash-object "$recurrence_source/candidate.sql")" = a6c87d586cd1205583ac1b430de90a0a241f1844
-  test "$(git hash-object "$recurrence_source/reproduction.sql")" = f8cb04cd4b42fde27347b559aec6777ad120c5e5
-  test "$(git hash-object "$recurrence_source/postconditions.sql")" = f37480189b098a52e43533155987e34517192a29
-  psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$recurrence_source/postconditions.sql" \
+  test "$(git hash-object "$recurrence_source/reproduction_v2.sql")" = 541874a36566e527e909ab8e0144efd5298a413f
+  test "$(git hash-object "$recurrence_source/postconditions_v2.sql")" = 41ed2468526c71461228a7c84ddc24e910208454
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$recurrence_source/postconditions_v2.sql" \
     >"$artifacts_dir/recurrence-postconditions.log" 2>&1
   recurrence_receipt='PASS optional Subject correspondence, malformed mapping denial, denial atomicity, replay/history, canonical bindings, and private public-calendar projection'
   grep -Fq "$recurrence_receipt" "$artifacts_dir/recurrence-postconditions.log"
