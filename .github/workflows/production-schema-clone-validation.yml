@@ -83,6 +83,7 @@ jobs:
                           'recurrence_source_blob':'a6c87d586cd1205583ac1b430de90a0a241f1844',
                           'reproduction_blob':'541874a36566e527e909ab8e0144efd5298a413f',
                           'postconditions_blob':'41ed2468526c71461228a7c84ddc24e910208454',
+                          'schedule_discovery_correction_blob':'b3de1f95ff36cf3a46315ad276e90e4c71d5a445',
                           'derived_schedule_probe_blob':'3b8376caccfb55d49c0809778c128a74c3674854',
                           'derived_validator_blob':'5c41e016672461f175d8383ef6570571f85fcbe0',
                           'schedule_sql_blob':'6f530d5ad125d074a69eaf6b9dcd411bc586da2b',
@@ -103,6 +104,7 @@ jobs:
                   handle.write('migration_version=held-titus-scheduled-offering-delivery-subject-correspondence\nrelease_lane=shared\n')
                   handle.write('candidate_sha='+expected['candidate_sha']+'\n')
                   handle.write('recurrence_candidate_sha='+expected['recurrence_candidate_sha']+'\n')
+                  handle.write('schedule_discovery_correction_blob='+expected['schedule_discovery_correction_blob']+'\n')
                   handle.write('universal_recurrence_proof=1\n')
               raise SystemExit(0)
 
@@ -906,6 +908,8 @@ jobs:
             test ! -e "$overlay"
             expected_head="839b36dc9dfcfb6aab47998875ceb0ba295d1bad"
             foundation_head="4e0585e1db414365db3f4fd957548cb64acf2d9b"
+            schedule_discovery_correction="candidates/shared-teaching-offering-occurrence-v1/scheduled_discovery_transaction_mode.sql"
+            test "$(git hash-object "$schedule_discovery_correction")" = b3de1f95ff36cf3a46315ad276e90e4c71d5a445
             validator_head="$(git rev-parse HEAD)"
             printf 'validator_head=%s\n' "$validator_head" >> "$GITHUB_OUTPUT"
             test "$(git -C candidate rev-parse HEAD)" = "$expected_head"
@@ -1008,9 +1012,13 @@ jobs:
               printf '\n'; cat "$matrix/classroom_issuance.sql"
               printf '\n'; cat "$matrix/classroom_discovery.sql"
               printf '\n'; cat "$schedule/candidate.sql"
+              if [[ "$MIGRATION_VERSION" == "held-titus-scheduled-offering-delivery-subject-correspondence" ]]; then
+                printf '\n'; cat "$schedule_discovery_correction"
+              fi
             } > "$candidate_migration"
             if [[ "$MIGRATION_VERSION" == "held-titus-scheduled-offering-delivery-subject-correspondence" ]]; then
-              test "$(git hash-object "$candidate_migration")" = d81fafd42e4165104f393226d24c3ed4825fe323
+              # Historical pre-correction composition retained for provenance: d81fafd42e4165104f393226d24c3ed4825fe323
+              test "$(git hash-object "$candidate_migration")" = 90a7489ff0b032db091581b473b159d32e0881f9
             else
               test "$(git hash-object "$candidate_migration")" = 965dbecfcc3010e4e0c933b229fefbae25b2fee1
             fi
@@ -2783,3 +2791,4 @@ jobs:
           [View the full GitHub Actions run]($RUN_URL) to inspect the validation summary, migration diagnostics, lint delta, and any failed steps.
 
           This status report does not authorize a database release or attest to untested two-person permission and concurrency requirements."
+
