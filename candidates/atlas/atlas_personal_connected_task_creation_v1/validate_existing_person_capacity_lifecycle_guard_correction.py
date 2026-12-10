@@ -157,6 +157,22 @@ def main():
     def list_blocks(actor, inactive=False):
         return invoke(actor, f"{LIST}(null,null,{str(inactive).lower()})")["items"]
 
+    def list_with_malformed_evidence(actor, block_id):
+        claim = json.dumps(claims[actor], sort_keys=True)
+        query = ("begin; update atlas.principal_capacity_blocks set metadata="
+                 "jsonb_set(metadata,'{sourceEvidenceId}',to_jsonb('not-a-uuid'::text),true) "
+                 + "where id='" + ident(block_id) + "' and principal_id='" + principals[actor] + "'; "
+                 "set local role authenticated; select set_config('request.jwt.claims'," + lit(claim) + ",true); "
+                 "select " + LIST + "(null,null,true); rollback;")
+        result = subprocess.run(["psql", args.db_url, "-X", "-qAt", "-v", "ON_ERROR_STOP=1", "-c", query],
+                                capture_output=True, text=True)
+        check(result.returncode == 0, "Malformed legacy evidence metadata must not break capacity reads: " + result.stderr)
+        payload = json.loads(result.stdout.strip().splitlines()[-1])
+        row = next((item for item in payload["items"] if item["id"] == ident(block_id)), None)
+        check(row is not None and row.get("sourceEvidenceId") is None,
+              "Malformed evidence identity must be omitted from capacity read")
+        trace.append({"diagnostic":"malformedSourceEvidenceMetadata","outcome":"allowed","sourceEvidenceId":None})
+
     def history(block_id, actor):
         # Verify exact event kind, transitions, and actor, not only counts.
         return json.loads(sql(f"""select coalesce(jsonb_agg(jsonb_build_object('kind',event_kind,
@@ -190,6 +206,10 @@ def main():
     wid = ident(worker["capacityBlock"]["id"])
     check(wid != aid and worker["personEntityId"] == PEOPLE["worker"], "Independent source identity")
     assert_minutes("worker", DAY, 60)
+    valid_worker_row = next((row for row in list_blocks("worker", True) if row["id"] == wid), None)
+    check(valid_worker_row is not None and valid_worker_row.get("sourceEvidenceId") == EVIDENCE,
+          "Valid Person-scoped evidence identity must remain readable")
+    list_with_malformed_evidence("worker", wid)
     record("owner", dict(a, sourceKey="clone-foreign-evidence", sourceEvidenceId=EVIDENCE), expect="42501")
     transition("worker", aid, "cancel", expect="P0002")
     invoke("worker", f"{READ}('{principals['owner']}','{DAY}'::date)", expect="42501")
@@ -254,3 +274,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
