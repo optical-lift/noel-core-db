@@ -208,6 +208,7 @@ signed_private_callback_executor_probe=false
 signed_private_callback_runtime_probe=false
 signed_managed_completion_probe=false
 signed_worker_acquisition_probe=false
+signed_numbered_outbound_application_probe=false
 signed_moonwell_application_probe=false
 signed_private_course_working_loop_probe=false
 signed_sk101_course_management_probe=false
@@ -569,6 +570,55 @@ if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_moonwell_applica
   "$app_python" -m pip install --require-hashes --only-binary=:all: -r "$app_runtime/moonwell-application-proof/source/requirements-private-callback.lock"
   "$app_python" -m py_compile "$app_runtime/moonwell-application-proof/"*.py "$app_runtime/moonwell-application-proof/source/"*.py
   signed_moonwell_application_probe=true
+  signed_private_callback_runtime_probe=true
+fi
+
+# Exact generated migration plus previously isolated-tested application code.
+# All candidate code is pinned, only disposable localhost credentials are used.
+if [ "$(basename "$candidate_migration")" = "20261210221106_shared_transcript_outbound_worker_v1.sql" ]; then
+  numbered_held="$repo_root/outbound-proof/candidates/shared-transcript-outbound-worker-v1"
+  numbered_native="$repo_root/outbound-proof/candidates/shared-listening-delivery-artifact-v1"
+  if [ "$lane" != shared ] || \
+     [ "$version" != 20261210221106 ] || \
+     [ -n "$candidate_fixture" ] || \
+     [ -z "$candidate_validation" ] || \
+     [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ] || \
+     [ "$(git -C "$repo_root/candidate" rev-parse HEAD)" != aee4ade1025b1528cbd6a1141b5bbf7754199614 ] || \
+     [ "$(git -C "$repo_root/outbound-proof" rev-parse HEAD)" != 299de22df6ae4a713c5f89d9cc93f865d83c583c ] || \
+     [ "$(git hash-object "$candidate_migration")" != 3d80118077933fcd5d4e3a34a13c61dcaaa3c732 ] || \
+     [ "$(git hash-object "$candidate_validation")" != 8042a323cc17588e1837f2f65eb7bd1ece0aace5 ] || \
+     [ "$(git hash-object "$numbered_held/canonical_outbound_worker_candidate.sql")" != 3d80118077933fcd5d4e3a34a13c61dcaaa3c732 ] || \
+     [ "$(git hash-object "$numbered_held/canonical_outbound_worker_postconditions.sql")" != 8042a323cc17588e1837f2f65eb7bd1ece0aace5 ] || \
+     [ "$(git hash-object "$numbered_held/verify_canonical_outbound_worker_package.py")" != 2379fb638cbd7f818a7aa114338d0bb90e3099a4 ] || \
+     [ "$(git hash-object "$numbered_held/verify_managed_completion_signed.py")" != 4fa19b2c84d3b944f2e9410199315839e932e42a ] || \
+     [ "$(git hash-object "$numbered_held/verify_worker_login.py")" != de15e41cbf69b7c424997f61cd6408a917ba8220 ] || \
+     [ "$(git hash-object "$numbered_held/application-proof/source-pins.json")" != 389151638b34ce87a26b34ae24ea3cd87491876d ] || \
+     [ "$(git hash-object "$numbered_held/application-proof/verify_source_pins.py")" != 6b7a032d7e5266dd904fe9258a8a6766a7d3d068 ] || \
+     [ "$(git hash-object "$numbered_held/application-proof/verify_selected_application.py")" != 4e9c183c58c070d786c9666bcc82197af673dbe3 ] || \
+     [ "$(git hash-object "$numbered_held/application-proof/verify_private_callback_application_signed.py")" != 87686a932ce804a12357f1b3e7fffdc17ed46b3d ] || \
+     [ "$(git hash-object "$numbered_held/application-proof/source/native_listening_source_evidence.py")" != a9b7d149c61d0dc5275cf33fc310493063d7fce6 ] || \
+     [ "$(git hash-object "$numbered_held/application-proof/source/outbound_job_transport.py")" != be56074241b475fb388b7c41f705b0acd8a93db9 ] || \
+     [ "$(git hash-object "$numbered_held/application-proof/source/outbound_worker.py")" != 7fc4210112d4866fd4ca9d6e2b8927759b72af0e ] || \
+     [ "$(git hash-object "$numbered_held/application-proof/source/private_native_callback_executor.py")" != 07fed6d6cd996cc9070d93216a4da61573fe010c ] || \
+     [ "$(git hash-object "$numbered_held/application-proof/source/private_native_callback_host.py")" != 586c6f6cd1df098bdd8e8e48a8baaf354b23d707 ] || \
+     [ "$(git hash-object "$numbered_held/application-proof/source/private_native_callback_transaction.py")" != a8bf3b4aa8175b97243c1c11342989b85c205ad7 ] || \
+     [ "$(git hash-object "$numbered_held/application-proof/source/requirements-private-callback.lock")" != f67223728d8d87f2c38d9890725b46594dcd5e57 ] || \
+     [ "$(git hash-object "$repo_root/candidates/shared-listening-delivery-artifact-v1/verify_private_callback_runtime_signed.py")" != 944c6d2bef403abf899f92ce3fa8343bb3860c11 ] || \
+     [ "$(git hash-object "$numbered_native/verify_private_callback_runtime_signed.py")" != 944c6d2bef403abf899f92ce3fa8343bb3860c11 ] || \
+     [ "$(git hash-object "$repo_root/candidates/shared-listening-delivery-artifact-v1/verify_private_callback_executor_signed.py")" != 2431a312b1002bc05241bafad1c81da002dfa7df ] || \
+     [ "$(git hash-object "$numbered_native/verify_private_callback_executor_signed.py")" != 2431a312b1002bc05241bafad1c81da002dfa7df ] || \
+     [ "$(git hash-object "$repo_root/candidates/shared-listening-delivery-artifact-v1/verify_generated_listening_storage_signed.py")" != e7d3f38887ea1419940bf371f1dbb8aea7b16455 ] || \
+     [ "$(git hash-object "$numbered_native/verify_generated_listening_storage_signed.py")" != e7d3f38887ea1419940bf371f1dbb8aea7b16455 ]; then
+    echo 'Refuse unpinned numbered outbound application proof or nonlocal credentials.' >&2
+    exit 2
+  fi
+  python3 "$numbered_held/verify_canonical_outbound_worker_package.py"
+  python3 "$numbered_held/application-proof/verify_source_pins.py"
+  python3 -m venv "$runtime_dir/numbered-outbound-venv"
+  numbered_outbound_python="$runtime_dir/numbered-outbound-venv/bin/python"
+  "$numbered_outbound_python" -m pip install --require-hashes --only-binary=:all: -r "$numbered_held/application-proof/source/requirements-private-callback.lock"
+  "$numbered_outbound_python" -m py_compile "$numbered_held/application-proof/verify_selected_application.py" "$numbered_held/verify_worker_login.py" "$numbered_held/verify_managed_completion_signed.py"
+  signed_numbered_outbound_application_probe=true
   signed_private_callback_runtime_probe=true
 fi
 
@@ -3630,7 +3680,12 @@ PY_CALLBACK_EXISTING_STORAGE_POLICIES
     # role using the helper's in-memory, loopback-only disposable credential.
     phase="genuine signed runtime login and native Storage proof"
     psql "$database_url" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema'" >"$artifacts_dir/private-callback-local-reload.log" 2>&1
-    if [ "$signed_managed_completion_probe" = true ]; then
+    if [ "$signed_numbered_outbound_application_probe" = true ]; then
+      (cd "$project_dir"; "$numbered_outbound_python" "$numbered_held/application-proof/verify_selected_application.py" --db-url "$database_url" \
+        --output "$artifacts_dir/signed-numbered-outbound-application-summary.txt") \
+        >"$artifacts_dir/signed-numbered-outbound-application.log" 2>&1
+      test "$(cat "$artifacts_dir/signed-numbered-outbound-application-summary.txt")" = 'PASS exact Transcript Core selected worker transport and managed callback driver, signed local producer/Storage, receipt validation and recovery; clone only.'
+    elif [ "$signed_managed_completion_probe" = true ]; then
       (cd "$project_dir"; python3 "$managed_signed_proof" --db-url "$database_url" \
         --output "$artifacts_dir/signed-managed-completion-summary.txt") \
         >"$artifacts_dir/signed-managed-completion.log" 2>&1
@@ -3747,7 +3802,9 @@ if [ "$pre1_rest_proof" = true ]; then
 fi
 
 
-if [ "$signed_worker_acquisition_probe" = true ]; then
+if [ "$signed_numbered_outbound_application_probe" = true ]; then
+  printf '\nSIGNED numbered outbound application: exact generated migration, pinned Transcript Core driver, actual worker and callback LOGIN, signed local producer and Storage, selected claim/heartbeat, atomic completion, receipt recovery and credential/permission cleanup. TEST ONLY; no production TLS, real media, host activation or publication.\n' >> "$artifacts_dir/summary.md"
+elif [ "$signed_worker_acquisition_probe" = true ]; then
   printf '\nSIGNED outbound authenticated acquisition: genuine disposable worker and callback LOGIN, signed selected submission, local Storage, actual claim/heartbeat, managed completion and exact recovery, denied replay and credential/enrollment/grant cleanup. TEST ONLY; no production TLS, actual media, host activation or publication.\n' >> "$artifacts_dir/summary.md"
 elif [ "$signed_managed_completion_probe" = true ]; then
   printf '\nSIGNED outbound managed completion: genuine existing callback LOGIN; exact source, signed producer, real local Storage, managed lease/receipt, denied replay and credential/grant cleanup. Lease is fixture-issued; no Moonwell LOGIN, actual media, hosted authority or publication. TEST ONLY.\n' >> "$artifacts_dir/summary.md"
