@@ -719,6 +719,7 @@ candidate_migration_name="$(basename "$candidate_migration")"
 if [[ "$candidate_migration_name" =~ ^[0-9]{14}_shared_titus_scheduled_offering_delivery(_subject_correspondence)?_clone_only_v1[.]sql$ ]]; then
   matrix_source="$repo_root/candidate/candidates/shared-titus-institution-delivery-rights-v1"
   schedule_source="$repo_root/candidate/candidates/shared-teaching-offering-occurrence-v1"
+  schedule_discovery_correction="$repo_root/candidates/shared-teaching-offering-occurrence-v1/scheduled_discovery_transaction_mode.sql"
   runtime_root="$titus_institutional_classroom_matrix_root/candidates"
   expected_composition=965dbecfcc3010e4e0c933b229fefbae25b2fee1
   expected_schedule_name=shared_titus_scheduled_offering_delivery_clone_only_v1.sql
@@ -726,7 +727,8 @@ if [[ "$candidate_migration_name" =~ ^[0-9]{14}_shared_titus_scheduled_offering_
   expected_overlay_runner=650e590489d6a5e2a7b81be654cde96b05fb486d
   expected_schedule_probe=0150e5bf742c85ee3a5f00e1a09ac26d8cf7b0c3
   if [[ "$candidate_migration_name" == *_subject_correspondence_clone_only_v1.sql ]]; then
-    expected_composition=d81fafd42e4165104f393226d24c3ed4825fe323
+    # Historical pre-correction composition retained for provenance: expected_composition=d81fafd42e4165104f393226d24c3ed4825fe323
+    expected_composition=90a7489ff0b032db091581b473b159d32e0881f9
     expected_schedule_name=shared_titus_scheduled_offering_delivery_subject_correspondence_clone_only_v1.sql
     expected_overlay_validator=5c41e016672461f175d8383ef6570571f85fcbe0
     expected_overlay_runner=599454f91fd083275ecf2b5f8362965a3044cd12
@@ -753,6 +755,7 @@ if [[ "$candidate_migration_name" =~ ^[0-9]{14}_shared_titus_scheduled_offering_
      [ "$(git hash-object "$schedule_source/candidate.sql")" != 6f530d5ad125d074a69eaf6b9dcd411bc586da2b ] ||
      [ "$(git hash-object "$schedule_source/fixture.json")" != 0b6124ee5aaba39dfce8c34e98f4af51d5b4db47 ] ||
      [ "$(git hash-object "$schedule_source/signed_schedule_probe.mjs")" != 0150e5bf742c85ee3a5f00e1a09ac26d8cf7b0c3 ] ||
+     [ "$(git hash-object "$schedule_discovery_correction")" != b3de1f95ff36cf3a46315ad276e90e4c71d5a445 ] ||
      [ "$(git hash-object "$schedule_source/schedule_contract.test.mjs")" != c6550155134b135581703717dde1a1f536afc4ae ] ||
      [ "$(git hash-object "$runtime_root/shared-titus-institution-delivery-rights-v1/run_institution_scenario.mjs")" != "$expected_overlay_runner" ] ||
      [ "$(git hash-object "$runtime_root/shared-titus-institution-delivery-rights-v1/signed_participation_probe.mjs")" != 4d057865ab2b66e796edfb39d00c48b5d073e91e ] ||
@@ -3816,3 +3819,4 @@ if [ "$signed_existing_person_auth_claim_probe" = true ]; then
   printf '\nSIGNED existing Person new Auth binding: actual local GoTrue recipient, native Ledger steward, wrong-email, repeated claim and revoked-session checks passed.\n' \
     >> "$artifacts_dir/summary.md"
 fi
+
