@@ -1,5 +1,217 @@
-undefined
+-- HELD Radio realization/circulation adapter. Applies only after the held
+-- canonical U1 + Radio source. Reuses WNPH Work / Expression / Manifestation
+-- identity. This adds no Titus Work or Edition registry and publishes nothing
+-- during candidate application.
+DO $preflight$
+BEGIN
+ IF current_setting('app.shared_course_clone',true) IS DISTINCT FROM 'approved'
+ OR to_regclass('titus.radio_programs_v1') IS NULL
+ OR to_regclass('titus.radio_stations_v1') IS NULL
+ OR to_regclass('wnph.historical_works') IS NULL
+ OR to_regclass('wnph.expressions') IS NULL
+ OR to_regclass('wnph.manifestations') IS NULL
+ OR to_regclass('wnph.rights_components') IS NULL
+ OR to_regprocedure('titus.require_radio_operator_self_v1(uuid,text)') IS NULL
+ THEN RAISE EXCEPTION 'held Radio publication prerequisites missing' USING ERRCODE='42501'; END IF;
+END $preflight$;
 
+-- The WNPH rights component is the evidence source. This row records the
+-- explicit operation grant and its evidence locator/digest; rights status,
+-- authorship, custody, and institutional authority do not imply this grant.
+CREATE TABLE titus.radio_distribution_rights_v1 (
+ right_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ right_key text NOT NULL UNIQUE CHECK (btrim(right_key)<>''),
+ rights_component_id uuid NOT NULL REFERENCES wnph.rights_components(id) ON DELETE RESTRICT,
+ work_id uuid NOT NULL REFERENCES wnph.historical_works(id) ON DELETE RESTRICT,
+ expression_id uuid NOT NULL REFERENCES wnph.expressions(id) ON DELETE RESTRICT,
+ manifestation_id uuid NOT NULL REFERENCES wnph.manifestations(id) ON DELETE RESTRICT,
+ grantor_label text NOT NULL CHECK (btrim(grantor_label)<>''),
+ evidence_locator text NOT NULL CHECK (btrim(evidence_locator)<>''),
+ evidence_sha256 text NOT NULL CHECK (evidence_sha256 ~ '^[0-9a-f]{64}$'),
+ permitted_operations text[] NOT NULL CHECK (
+   cardinality(permitted_operations)>0 AND
+   permitted_operations <@ ARRAY['private_catalog','private_stream','private_read']::text[]),
+ valid_from timestamptz NOT NULL,
+ valid_until timestamptz,
+ supersedes_right_id uuid UNIQUE REFERENCES titus.radio_distribution_rights_v1(right_id) ON DELETE RESTRICT,
+ recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ CHECK (valid_until IS NULL OR valid_until>valid_from),
+ CHECK (supersedes_right_id IS NULL OR supersedes_right_id<>right_id),
+ UNIQUE(right_id,work_id,expression_id,manifestation_id)
+);
+CREATE UNIQUE INDEX radio_distribution_rights_active_key_v1
+ ON titus.radio_distribution_rights_v1(right_key) WHERE supersedes_right_id IS NULL;
+ALTER TABLE titus.radio_distribution_rights_v1 ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON titus.radio_distribution_rights_v1 FROM PUBLIC,anon,authenticated,service_role;
+
+-- This receipt is inserted only by the approved signed producer/verification
+-- carrier after private Storage readback. No client INSERT/UPDATE/DELETE path.
+CREATE TABLE titus.radio_verified_artifact_admissions_v1 (
+ admission_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ admission_key text NOT NULL UNIQUE CHECK (btrim(admission_key)<>''),
+ work_id uuid NOT NULL REFERENCES wnph.historical_works(id) ON DELETE RESTRICT,
+ expression_id uuid NOT NULL REFERENCES wnph.expressions(id) ON DELETE RESTRICT,
+ manifestation_id uuid NOT NULL REFERENCES wnph.manifestations(id) ON DELETE RESTRICT,
+ delivery_package_id uuid NOT NULL REFERENCES transcript_core.delivery_packages(id) ON DELETE RESTRICT,
+ asset_id uuid NOT NULL REFERENCES transcript_core.assets(id) ON DELETE RESTRICT,
+ artifact_role text NOT NULL CHECK (btrim(artifact_role)<>''),
+ artifact_sha256 text NOT NULL CHECK (artifact_sha256 ~ '^[0-9a-f]{64}$'),
+ byte_size bigint NOT NULL CHECK (byte_size>0),
+ source_master_sha256 text NOT NULL CHECK (source_master_sha256 ~ '^[0-9a-f]{64}$'),
+ export_receipt_sha256 text NOT NULL CHECK (export_receipt_sha256 ~ '^[0-9a-f]{64}$'),
+ readback_sha256 text NOT NULL CHECK (readback_sha256 ~ '^[0-9a-f]{64}$'),
+ verification_receipt_sha256 text NOT NULL CHECK (verification_receipt_sha256 ~ '^[0-9a-f]{64}$'),
+ verified_at timestamptz NOT NULL,
+ CHECK (artifact_sha256=readback_sha256),
+ UNIQUE(admission_id,work_id,expression_id,manifestation_id)
+);
+ALTER TABLE titus.radio_verified_artifact_admissions_v1 ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON titus.radio_verified_artifact_admissions_v1 FROM PUBLIC,anon,authenticated,service_role;
+
+-- A staging record is private and has no catalog or delivery effect.
+CREATE TABLE titus.radio_publication_staging_v1 (
+ staging_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ actor_id uuid NOT NULL REFERENCES reality.entities(id) ON DELETE RESTRICT,
+ request_id uuid NOT NULL,
+ ledger_id uuid NOT NULL REFERENCES ledger.ledgers(id) ON DELETE RESTRICT,
+ program_id uuid NOT NULL REFERENCES titus.radio_programs_v1(program_id) ON DELETE RESTRICT,
+ work_id uuid NOT NULL REFERENCES wnph.historical_works(id) ON DELETE RESTRICT,
+ expression_id uuid NOT NULL REFERENCES wnph.expressions(id) ON DELETE RESTRICT,
+ manifestation_id uuid NOT NULL REFERENCES wnph.manifestations(id) ON DELETE RESTRICT,
+ artifact_admission_id uuid NOT NULL REFERENCES titus.radio_verified_artifact_admissions_v1(admission_id) ON DELETE RESTRICT,
+ staged_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ UNIQUE(actor_id,request_id),
+ UNIQUE(staging_id,work_id,expression_id,manifestation_id,artifact_admission_id)
+);
+ALTER TABLE titus.radio_publication_staging_v1 ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON titus.radio_publication_staging_v1 FROM PUBLIC,anon,authenticated,service_role;
+
+-- The publication receipt is the atomic Publish transition. Immutable receipt
+-- makes one completed command immediately catalog-eligible; staging alone is
+-- never eligible. No review queue or implicit publication.
+CREATE TABLE titus.radio_publication_receipts_v1 (
+ publication_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ staging_id uuid NOT NULL UNIQUE,
+ work_id uuid NOT NULL,
+ expression_id uuid NOT NULL,
+ manifestation_id uuid NOT NULL,
+ artifact_admission_id uuid NOT NULL,
+ right_id uuid NOT NULL,
+ publisher_person_id uuid NOT NULL REFERENCES reality.entities(id) ON DELETE RESTRICT,
+ publisher_responsibility_id uuid NOT NULL REFERENCES reality.responsibility_relations(id) ON DELETE RESTRICT,
+ ledger_id uuid NOT NULL REFERENCES ledger.ledgers(id) ON DELETE RESTRICT,
+ program_id uuid NOT NULL REFERENCES titus.radio_programs_v1(program_id) ON DELETE RESTRICT,
+ request_id uuid NOT NULL,
+ published_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ FOREIGN KEY(staging_id,work_id,expression_id,manifestation_id,artifact_admission_id)
+   REFERENCES titus.radio_publication_staging_v1(staging_id,work_id,expression_id,manifestation_id,artifact_admission_id) ON DELETE RESTRICT,
+ FOREIGN KEY(right_id,work_id,expression_id,manifestation_id)
+   REFERENCES titus.radio_distribution_rights_v1(right_id,work_id,expression_id,manifestation_id) ON DELETE RESTRICT,
+ FOREIGN KEY(artifact_admission_id,work_id,expression_id,manifestation_id)
+   REFERENCES titus.radio_verified_artifact_admissions_v1(admission_id,work_id,expression_id,manifestation_id) ON DELETE RESTRICT,
+ UNIQUE(publisher_person_id,request_id)
+);
+ALTER TABLE titus.radio_publication_receipts_v1 ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON titus.radio_publication_receipts_v1 FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE FUNCTION titus.reject_radio_publication_mutation_v1()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $immutable$
+BEGIN
+ RAISE EXCEPTION 'Radio publication source receipts are append-only' USING ERRCODE='55000';
+END $immutable$;
+REVOKE ALL ON FUNCTION titus.reject_radio_publication_mutation_v1() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER radio_distribution_rights_immutable_v1 BEFORE UPDATE OR DELETE ON titus.radio_distribution_rights_v1
+ FOR EACH ROW EXECUTE FUNCTION titus.reject_radio_publication_mutation_v1();
+CREATE TRIGGER radio_artifact_admissions_immutable_v1 BEFORE UPDATE OR DELETE ON titus.radio_verified_artifact_admissions_v1
+ FOR EACH ROW EXECUTE FUNCTION titus.reject_radio_publication_mutation_v1();
+CREATE TRIGGER radio_publication_staging_immutable_v1 BEFORE UPDATE OR DELETE ON titus.radio_publication_staging_v1
+ FOR EACH ROW EXECUTE FUNCTION titus.reject_radio_publication_mutation_v1();
+CREATE TRIGGER radio_publication_receipts_immutable_v1 BEFORE UPDATE OR DELETE ON titus.radio_publication_receipts_v1
+ FOR EACH ROW EXECUTE FUNCTION titus.reject_radio_publication_mutation_v1();
+
+CREATE FUNCTION public.titus_radio_publish_edition_self_api_v1(
+ p_ledger_id uuid,p_program_id uuid,p_work_id uuid,p_expression_id uuid,
+ p_manifestation_id uuid,p_artifact_admission_id uuid,p_right_id uuid,p_request_id uuid)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path TO pg_catalog AS $publish$
+DECLARE authority jsonb; actor uuid; responsibility uuid; stage titus.radio_publication_staging_v1%ROWTYPE;
+ right_row titus.radio_distribution_rights_v1%ROWTYPE; prior titus.radio_publication_receipts_v1%ROWTYPE;
+ v_publication uuid; at_time timestamptz:=clock_timestamp();
+BEGIN
+ IF p_ledger_id IS NULL OR p_program_id IS NULL OR p_work_id IS NULL OR p_expression_id IS NULL
+ OR p_manifestation_id IS NULL OR p_artifact_admission_id IS NULL OR p_right_id IS NULL OR p_request_id IS NULL
+ THEN RAISE EXCEPTION 'exact Edition publication required' USING ERRCODE='22023'; END IF;
+ authority:=titus.require_radio_operator_self_v1(p_ledger_id,'publish_edition');
+ actor:=(authority->>'personId')::uuid;
+ responsibility:=(authority->>'responsibilityId')::uuid;
+ PERFORM 1 FROM titus.radio_programs_v1 p JOIN titus.radio_stations_v1 s ON s.station_id=p.station_id
+ WHERE p.program_id=p_program_id AND p.retired_at IS NULL AND s.ledger_id=p_ledger_id AND s.retired_at IS NULL
+ FOR UPDATE OF p,s;
+ IF NOT FOUND THEN RAISE EXCEPTION 'publication program unavailable' USING ERRCODE='42501'; END IF;
+ PERFORM 1 FROM ledger.ledgers WHERE id=p_ledger_id AND ledger_state='active' AND retired_at IS NULL FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'publication Ledger unavailable' USING ERRCODE='42501'; END IF;
+ SELECT * INTO stage FROM titus.radio_publication_staging_v1
+ WHERE actor_id=actor AND ledger_id=p_ledger_id AND program_id=p_program_id AND work_id=p_work_id
+ AND expression_id=p_expression_id AND manifestation_id=p_manifestation_id
+ AND artifact_admission_id=p_artifact_admission_id FOR UPDATE;
+ IF stage.staging_id IS NULL THEN RAISE EXCEPTION 'exact staged Edition unavailable' USING ERRCODE='42501'; END IF;
+ SELECT * INTO right_row FROM titus.radio_distribution_rights_v1 r
+ WHERE r.right_id=p_right_id AND r.work_id=p_work_id AND r.expression_id=p_expression_id
+ AND r.manifestation_id=p_manifestation_id AND r.valid_from<=at_time
+ AND (r.valid_until IS NULL OR r.valid_until>at_time)
+ AND 'private_catalog'=ANY(r.permitted_operations)
+ AND 'private_stream'=ANY(r.permitted_operations)
+ AND NOT EXISTS(SELECT 1 FROM titus.radio_distribution_rights_v1 successor
+   WHERE successor.supersedes_right_id=r.right_id)
+ FOR SHARE;
+ IF right_row.right_id IS NULL THEN RAISE EXCEPTION 'current exact Edition distribution right unavailable' USING ERRCODE='42501'; END IF;
+ IF NOT EXISTS(
+   SELECT 1 FROM wnph.rights_components c JOIN wnph.rights_determinations d ON d.id=c.determination_id
+   WHERE c.id=right_row.rights_component_id AND d.overall_status='cleared'
+   AND c.component_status IN ('public_domain','reuse_permitted','licensed')
+   AND c.rationale IS NOT NULL AND btrim(c.rationale)<>''
+   AND ((c.work_id=p_work_id AND c.expression_id IS NULL AND c.manifestation_id IS NULL)
+     OR (c.expression_id=p_expression_id AND c.work_id IS NULL AND c.manifestation_id IS NULL)
+     OR (c.manifestation_id=p_manifestation_id AND c.work_id IS NULL AND c.expression_id IS NULL))
+ ) THEN RAISE EXCEPTION 'source-backed exact rights evidence is not cleared' USING ERRCODE='42501'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM wnph.expressions e WHERE e.id=p_expression_id AND e.work_id=p_work_id)
+ OR NOT EXISTS(SELECT 1 FROM wnph.expression_manifestations em
+   WHERE em.expression_id=p_expression_id AND em.manifestation_id=p_manifestation_id)
+ THEN RAISE EXCEPTION 'canonical Work / Expression / Edition correspondence unavailable' USING ERRCODE='42501'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM titus.radio_verified_artifact_admissions_v1 a
+   JOIN transcript_core.delivery_package_artifacts b ON b.delivery_package_id=a.delivery_package_id
+    AND b.asset_id=a.asset_id AND b.artifact_sha256=a.artifact_sha256 AND b.byte_size=a.byte_size
+    AND b.source_master_sha256=a.source_master_sha256 AND b.export_receipt_sha256=a.export_receipt_sha256
+   WHERE a.admission_id=p_artifact_admission_id AND a.work_id=p_work_id
+    AND a.expression_id=p_expression_id AND a.manifestation_id=p_manifestation_id
+    AND a.artifact_sha256=a.readback_sha256)
+ THEN RAISE EXCEPTION 'verified artifact admission unavailable' USING ERRCODE='42501'; END IF;
+ SELECT * INTO prior FROM titus.radio_publication_receipts_v1
+ WHERE publisher_person_id=actor AND request_id=p_request_id;
+ IF prior.publication_id IS NOT NULL THEN
+  IF prior.staging_id<>stage.staging_id OR prior.right_id<>p_right_id OR prior.program_id<>p_program_id
+  THEN RAISE EXCEPTION 'conflicting Publish retry' USING ERRCODE='23505'; END IF;
+  v_publication:=prior.publication_id;
+ ELSE
+  INSERT INTO titus.radio_publication_receipts_v1(staging_id,work_id,expression_id,manifestation_id,
+   artifact_admission_id,right_id,publisher_person_id,publisher_responsibility_id,ledger_id,program_id,request_id)
+  VALUES(stage.staging_id,p_work_id,p_expression_id,p_manifestation_id,p_artifact_admission_id,p_right_id,
+   actor,responsibility,p_ledger_id,p_program_id,p_request_id) RETURNING publication_id INTO v_publication;
+ END IF;
+ RETURN jsonb_build_object('contractVersion','titus_radio_publish_edition_v1',
+  'publicationId',v_publication,'programId',p_program_id,'workId',p_work_id,
+  'expressionId',p_expression_id,'editionId',p_manifestation_id,'artifactAdmissionId',p_artifact_admission_id,
+  'published',true,'alreadyPublished',prior.publication_id IS NOT NULL);
+END $publish$;
+
+REVOKE ALL ON FUNCTION public.titus_radio_publish_edition_self_api_v1(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid)
+ FROM PUBLIC,anon,authenticated;
+DO $acl$
+BEGIN
+ IF EXISTS(SELECT FROM pg_roles WHERE rolname='service_role') THEN
+  EXECUTE 'REVOKE ALL ON FUNCTION public.titus_radio_publish_edition_self_api_v1(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid) FROM service_role';
+ END IF;
+END $acl$;
+GRANT EXECUTE ON FUNCTION public.titus_radio_publish_edition_self_api_v1(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid) TO authenticated;
 -- Incomplete staging is writable only through this current self/authority API.
 CREATE FUNCTION public.titus_radio_stage_edition_self_api_v1(
  p_ledger_id uuid,p_program_id uuid,p_work_id uuid,p_expression_id uuid,
