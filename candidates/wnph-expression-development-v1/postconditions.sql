@@ -323,10 +323,10 @@ BEGIN
   IF jsonb_array_length(v_packet#>'{manuscript_context,blocks}')<>1
      OR v_packet#>>'{manuscript_context,blocks,0,record_key}'='chapter-1:p-1'
      OR coalesce((v_packet#>>'{manuscript_context,complete_for_selected_keys}')::boolean,true) IS NOT FALSE
-     OR coalesce((v_packet#>>'{manuscript_context,block_page,final_page_for_selected_context}')::boolean,false) IS NOT TRUE THEN
+     OR coalesce((v_packet#>>'{manuscript_context,final_page_for_selected_context}')::boolean,false) IS NOT TRUE THEN
     RAISE EXCEPTION 'acceptance: manuscript block cursor did not advance in stable order; page=%, blocks=%, complete=%, final=%',
-      v_packet->'{manuscript_context,block_page}',v_packet->'{manuscript_context,blocks}',
-      v_packet#>>'{manuscript_context,complete_for_selected_keys}',v_packet#>>'{manuscript_context,block_page,final_page_for_selected_context}';
+      v_packet#>'{manuscript_context,block_page}',v_packet#>'{manuscript_context,blocks}',
+      v_packet#>>'{manuscript_context,complete_for_selected_keys}',v_packet#>>'{manuscript_context,final_page_for_selected_context}';
   END IF;
 
   -- More than one packet page of support history must return a stable cursor.
