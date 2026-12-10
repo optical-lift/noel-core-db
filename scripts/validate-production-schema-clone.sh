@@ -1310,9 +1310,9 @@ fi
 guard_correction_proof="$capacity_dir/validate_existing_person_capacity_lifecycle_guard_correction.py"
 if [[ "$(basename "$candidate_migration")" = "20261210214500_atlas_existing_person_capacity_lifecycle_guard_correction_clone_only_v1.sql" ]]; then
   if [ "$lane" != atlas ] || [ -z "$candidate_fixture" ] || [ -n "$candidate_validation" ] ||
-     [ "$(git -C candidate rev-parse HEAD)" != badfb760b9ae3e5fb40e49dceac1cee47724f3ff ] ||
-     [ "$(git hash-object "$candidate_migration")" != 1e44eb0d715467f92f2f33470a33f910dc364560 ] ||
-     [ "$(git hash-object "$guard_correction_proof")" != 006b3c5cf0cf7021c4df98ca68873447e809cd00 ] ||
+     [ "$(git -C candidate rev-parse HEAD)" != 2e6db9b5ea25aeacafb0e825935d4608c77d1838 ] ||
+     [ "$(git hash-object "$candidate_migration")" != d0a16d71573fed484ca2152a4542ffde2df52844 ] ||
+     [ "$(git hash-object "$guard_correction_proof")" != 6b055516c2f1207d329676d651b768d5aac5115c ] ||
      [ "$(git hash-object "$candidate_fixture")" != 78a163e06573a85fbdaf7c4e62dfbd0dfe4ccd5d ] ||
      [ "$(git hash-object "$repo_root/scripts/validate-atlas-work-prerequisite-signed-http.py")" != eb3bbfb45848a7fca90cc503e153f1451d8d7471 ] ||
      [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ]; then
