@@ -119,7 +119,7 @@ def fixture_claims(proof):
     # ONLY on the already bounded isolated service. Add request-GUC support
     # to its two mock Auth functions; preserve its existing test-GUC fallback
     # for earlier fictional admin submission. Restore exact originals.
-    original=proof.admin("SELECT pg_get_functiondef('auth.uid()'::regprocedure)||E'\\n'||pg_get_functiondef('auth.jwt()'::regprocedure);")
+    original=proof.admin("SELECT pg_get_functiondef('auth.uid()'::regprocedure)||E';\\n'||pg_get_functiondef('auth.jwt()'::regprocedure)||';';")
     require(original,"Missing isolated Auth fixture definitions")
     try:
         proof.admin("""CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS
