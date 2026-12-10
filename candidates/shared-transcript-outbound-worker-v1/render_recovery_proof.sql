@@ -618,3 +618,62 @@ BEGIN
 END $unchanged$;
 ROLLBACK;
 SELECT 'OUTBOUND_RENDER_RECOVERY_PASS: pending/committed exact recovery, retry/terminal failure, revoked admission/source authority boundaries, immutable row, ACLs' AS result;
+
+-- Disposable PostgreSQL 17 migration-administrator fidelity test.
+-- The ordinary isolated installer is a superuser. Reproduce the real
+-- non-superuser creator edge separately, with NOLOGIN fixture roles only.
+BEGIN;
+CREATE ROLE fixture_outbound_migration_admin NOLOGIN CREATEROLE NOSUPERUSER NOBYPASSRLS;
+GRANT CREATE ON DATABASE postgres TO fixture_outbound_migration_admin;
+SET LOCAL SESSION AUTHORIZATION fixture_outbound_migration_admin;
+CREATE ROLE fixture_outbound_migration_writer NOLOGIN NOINHERIT NOSUPERUSER NOCREATEROLE NOBYPASSRLS;
+CREATE SCHEMA fixture_outbound_migration_schema;
+CREATE FUNCTION fixture_outbound_migration_schema.fixed() RETURNS integer LANGUAGE sql AS 'SELECT 1';
+DO $owner_preflight$
+BEGIN
+ IF pg_has_role(current_user,'fixture_outbound_migration_writer','SET')
+ OR pg_has_role(current_user,'fixture_outbound_migration_writer','USAGE')
+ OR NOT EXISTS (SELECT 1 FROM pg_auth_members m JOIN pg_roles r ON r.oid=m.roleid
+ JOIN pg_roles u ON u.oid=m.member WHERE r.rolname='fixture_outbound_migration_writer'
+ AND u.rolname=current_user AND m.admin_option AND NOT m.inherit_option AND NOT m.set_option)
+ THEN RAISE EXCEPTION 'FIXTURE_CREATOR_EDGE_NOT_REPRESENTATIVE'; END IF;
+ BEGIN
+  EXECUTE 'ALTER FUNCTION fixture_outbound_migration_schema.fixed() OWNER TO fixture_outbound_migration_writer';
+  RAISE EXCEPTION 'FIXTURE_UNEXPECTED_OWNER_TRANSFER';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $owner_preflight$;
+-- This is a proof of a candidate migration-only correction, not an
+-- authorization to add SET/INHERIT/CREATE to a live role or runtime.
+GRANT fixture_outbound_migration_writer TO fixture_outbound_migration_admin
+ WITH ADMIN TRUE, SET TRUE, INHERIT TRUE;
+DO $create_preflight$
+BEGIN
+ IF NOT pg_has_role(current_user,'fixture_outbound_migration_writer','SET')
+ OR NOT pg_has_role(current_user,'fixture_outbound_migration_writer','USAGE')
+ OR has_schema_privilege('fixture_outbound_migration_writer','fixture_outbound_migration_schema','CREATE')
+ THEN RAISE EXCEPTION 'FIXTURE_MIGRATION_EDGE_MISMATCH'; END IF;
+ BEGIN
+  EXECUTE 'ALTER FUNCTION fixture_outbound_migration_schema.fixed() OWNER TO fixture_outbound_migration_writer';
+  RAISE EXCEPTION 'FIXTURE_UNEXPECTED_TRANSFER_WITHOUT_SCHEMA_CREATE';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $create_preflight$;
+GRANT CREATE ON SCHEMA fixture_outbound_migration_schema TO fixture_outbound_migration_writer;
+ALTER FUNCTION fixture_outbound_migration_schema.fixed() OWNER TO fixture_outbound_migration_writer;
+CREATE OR REPLACE FUNCTION fixture_outbound_migration_schema.fixed() RETURNS integer LANGUAGE sql AS 'SELECT 2';
+REVOKE CREATE ON SCHEMA fixture_outbound_migration_schema FROM fixture_outbound_migration_writer;
+GRANT fixture_outbound_migration_writer TO fixture_outbound_migration_admin
+ WITH ADMIN TRUE, SET FALSE, INHERIT FALSE;
+DO $owner_postflight$
+BEGIN
+ IF pg_has_role(current_user,'fixture_outbound_migration_writer','SET')
+ OR pg_has_role(current_user,'fixture_outbound_migration_writer','USAGE')
+ OR has_schema_privilege('fixture_outbound_migration_writer','fixture_outbound_migration_schema','CREATE')
+ OR (SELECT pg_get_userbyid(proowner) FROM pg_proc
+ WHERE oid='fixture_outbound_migration_schema.fixed()'::regprocedure)
+ IS DISTINCT FROM 'fixture_outbound_migration_writer'
+ OR fixture_outbound_migration_schema.fixed()<>2
+ THEN RAISE EXCEPTION 'FIXTURE_MIGRATION_AUTHORITY_NOT_RESTORED'; END IF;
+END $owner_postflight$;
+RESET SESSION AUTHORIZATION;
+ROLLBACK;
+SELECT 'OUTBOUND_NONSUPERUSER_INSTALL_PROOF_PASS: default creator SET and target schema CREATE denials; bounded transfer and replacement; privileges restored' AS result;
