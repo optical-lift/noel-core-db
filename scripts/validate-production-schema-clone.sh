@@ -794,6 +794,7 @@ if [[ "$candidate_migration_name" =~ ^[0-9]{14}_shared_titus_scheduled_offering_
   expected_schedule_name=shared_titus_scheduled_offering_delivery_clone_only_v1.sql
   expected_overlay_validator=edcc59a84890c0708bc5617c6996503c6fbab0f9
   expected_overlay_runner=650e590489d6a5e2a7b81be654cde96b05fb486d
+  expected_overlay_participation=4d057865ab2b66e796edfb39d00c48b5d073e91e
   expected_schedule_probe=0150e5bf742c85ee3a5f00e1a09ac26d8cf7b0c3
   if [[ "$candidate_migration_name" == *_subject_correspondence_clone_only_v1.sql ]]; then
     # Historical pre-correction composition retained for provenance: expected_composition=d81fafd42e4165104f393226d24c3ed4825fe323
@@ -801,7 +802,14 @@ if [[ "$candidate_migration_name" =~ ^[0-9]{14}_shared_titus_scheduled_offering_
     expected_schedule_name=shared_titus_scheduled_offering_delivery_subject_correspondence_clone_only_v1.sql
     expected_overlay_validator=5c41e016672461f175d8383ef6570571f85fcbe0
     expected_overlay_runner=599454f91fd083275ecf2b5f8362965a3044cd12
+    expected_overlay_participation=4d057865ab2b66e796edfb39d00c48b5d073e91e
     expected_schedule_probe=3b8376caccfb55d49c0809778c128a74c3674854
+  fi
+  if [ "$titus_offering_capacity_probe" = true ]; then
+    expected_overlay_validator=16924e7aad4069c2a3c3e442134600c7c3adf1f2a
+    expected_overlay_runner=1735f4aee597c5901c81cd8138c16b8331a0d20c
+    expected_overlay_participation=7308cf4f97d963d0c4de25538ce80049ba72e539
+    expected_schedule_probe=66c919981be177f02495960ec569bd9a85aeb85c
   fi
   if [ "$lane" != shared ] ||
      [ "$candidate_migration_name" != "${version}_${expected_schedule_name}" ] ||
@@ -827,7 +835,7 @@ if [[ "$candidate_migration_name" =~ ^[0-9]{14}_shared_titus_scheduled_offering_
      [ "$(git hash-object "$schedule_discovery_correction")" != b3de1f95ff36cf3a46315ad276e90e4c71d5a445 ] ||
      [ "$(git hash-object "$schedule_source/schedule_contract.test.mjs")" != c6550155134b135581703717dde1a1f536afc4ae ] ||
      [ "$(git hash-object "$runtime_root/shared-titus-institution-delivery-rights-v1/run_institution_scenario.mjs")" != "$expected_overlay_runner" ] ||
-     [ "$(git hash-object "$runtime_root/shared-titus-institution-delivery-rights-v1/signed_participation_probe.mjs")" != 4d057865ab2b66e796edfb39d00c48b5d073e91e ] ||
+     [ "$(git hash-object "$runtime_root/shared-titus-institution-delivery-rights-v1/signed_participation_probe.mjs")" != "$expected_overlay_participation" ] ||
      [ "$(git hash-object "$runtime_root/shared-titus-institution-delivery-rights-v1/validate-titus-institution-signed-local.py")" != "$expected_overlay_validator" ] ||
      [ "$(git hash-object "$runtime_root/shared-teaching-offering-occurrence-v1/candidate.sql")" != 6f530d5ad125d074a69eaf6b9dcd411bc586da2b ] ||
      [ "$(git hash-object "$runtime_root/shared-teaching-offering-occurrence-v1/fixture.json")" != 0b6124ee5aaba39dfce8c34e98f4af51d5b4db47 ] ||
@@ -847,14 +855,14 @@ if [[ "$candidate_migration_name" =~ ^[0-9]{14}_shared_titus_scheduled_offering_
        [ "$(git hash-object "$capacity_source/postconditions.sql")" != e7cb76810d1f84fecaa1163bc785429196f0f5ee ] ||
        [ "$(sha256sum "$capacity_source/capacity.sql" | cut -d' ' -f1)" != 76520bb8643985c76d0ba32ddd5c552b467dea3a975d1d8b818baba03d60b867 ] ||
        [ "$(sha256sum "$capacity_source/postconditions.sql" | cut -d' ' -f1)" != 31cde623796e4350deffd078b3892760316cd6ce9587373cdab8da145be9339f ] ||
-       [ "$(git hash-object "$capacity_source/signed_capacity_probe.mjs")" != e99026c101254a66bfec663b2817e7c2c17ae447 ] ||
-       [ "$(git hash-object "$capacity_source/run_signed_capacity_clone.mjs")" != 4fc5cafdabfcf21a455068c9fb26b7df0f393d64 ] ||
-       [ "$(git hash-object "$capacity_source/prepare_signed_capacity_learners.mjs")" != 3b563313aec6ce465ae4b9cfa8368e8a0d5f7e56 ] ||
-       [ "$(git hash-object "$capacity_source/capacity_contract.test.mjs")" != e68924b50a4575206391aad34e3de8d5abe18170 ] ||
-       [ "$(git hash-object "$capacity_source/signed_capacity_probe.strict.test.mjs")" != a35f9f3d27bef5623af18ab5598b62991da3c538 ] ||
-       [ "$(git hash-object "$capacity_source/two_phase_runner.strict.test.mjs")" != b3f3c7a79d1fee8c5d120c260553d4b02260d8b8 ] ||
-       [ "$(git hash-object "$runtime_root/shared-titus-institution-delivery-rights-v1/run_institution_scenario.mjs")" != 2d2522fa2c26d0cb0f58cff9d5c2de2da4ae1809 ] ||
-       [ "$(git hash-object "$runtime_root/shared-titus-institution-delivery-rights-v1/validate-titus-institution-signed-local.py")" != d5915fa67487153b6a36bf33ca690d40e6d16d1f ] ||
+       [ "$(git hash-object "$capacity_source/signed_capacity_probe.mjs")" != 16c08928f73ed40f09fd19d9b6ef91660c7a8e68 ] ||
+       [ "$(git hash-object "$capacity_source/run_signed_capacity_clone.mjs")" != 877ad48ddac04874b42bf0b925d8e1ae5d703d39 ] ||
+       [ "$(git hash-object "$capacity_source/prepare_signed_capacity_learners.mjs")" != 5e38d6dec68bf4bf8546eadcd6c338045db52707 ] ||
+       [ "$(git hash-object "$capacity_source/capacity_contract.test.mjs")" != 9c89de83fe79c638c514d5ce66cf0fe00cf9370e ] ||
+       [ "$(git hash-object "$capacity_source/signed_capacity_probe.strict.test.mjs")" != 1891869701a891d3f0abe3f8add53d0426f7fc4c ] ||
+       [ "$(git hash-object "$capacity_source/two_phase_runner.strict.test.mjs")" != 38854b4f3531b5ea200da6be1013a857ce12ae90 ] ||
+       [ "$(git hash-object "$runtime_root/shared-titus-institution-delivery-rights-v1/run_institution_scenario.mjs")" != 1735f4aee597c5901c81cd8138c16b8331a0d20c ] ||
+       [ "$(git hash-object "$runtime_root/shared-titus-institution-delivery-rights-v1/validate-titus-institution-signed-local.py")" != 16924e7aad4069c2a3c3e442134600c7c3adf1f2 ] ||
        [ "$(git hash-object "$runtime_root/shared-titus-institution-delivery-rights-v1/signed_participation_probe.mjs")" != 7308cf4f97d963d0c4de25538ce80049ba72e539 ] ||
        [ "$(git hash-object "$runtime_root/shared-teaching-offering-occurrence-v1/signed_schedule_probe.mjs")" != 66c919981be177f02495960ec569bd9a85aeb85c ]; then
       echo 'Refuse capacity proof without exact two-phase source pins and accepted Track C composition.' >&2
@@ -2843,17 +2851,21 @@ if [ "$signed_titus_institutional_classroom_matrix" = true ]; then
       (cd "$project_dir"; UNIVERSAL_RECURRENCE_PROOF=1 RUN_SIGNED_SCHEDULE_PROBE=1 python3 "$matrix_candidate_dir/validate-titus-institution-signed-local.py" --db-url "$database_url" \
         --candidate-dir "$matrix_candidate_dir" --output "$artifacts_dir/titus-scheduled-offering-receipt.txt" \
         >"$([[ "$titus_offering_capacity_probe" == true ]] && echo "$capacity_local_log" || echo "$artifacts_dir/titus-scheduled-offering-local.log")" 2>&1)
-      test "$(cat "$artifacts_dir/titus-signed-recurrence-receipt.txt")" = 'PASS signed recurrence concurrency, replay, calendar privacy, recurrence discovery, and unauthorized materialization denial'
     else
       (cd "$project_dir"; RUN_SIGNED_SCHEDULE_PROBE=1 python3 "$matrix_candidate_dir/validate-titus-institution-signed-local.py" --db-url "$database_url" \
       --candidate-dir "$matrix_candidate_dir" --output "$artifacts_dir/titus-scheduled-offering-receipt.txt" \
       >"$artifacts_dir/titus-scheduled-offering-local.log" 2>&1)
     fi
-    test "$(cat "$artifacts_dir/titus-scheduled-offering-receipt.txt")" = 'PASS signed institutional rights, personal compatibility, two-Offering isolation, issuance, private writing, submission discovery, feedback, withdrawal and competing issue/withdrawal; signed scheduling acceptance passed'
     if [ "$titus_offering_capacity_probe" = true ]; then
-      test "$(cat "$artifacts_dir/titus-signed-recurrence-receipt.txt")" = 'PASS signed recurrence concurrency, replay, calendar privacy, recurrence discovery, and unauthorized materialization denial'
+      test "$(cat "$artifacts_dir/titus-signed-recurrence-receipt.txt")" = 'PASS signed schedule fixture: authorized recurrence creation and materialization, exact 15-session associations, sealed-Class disclosure, cross-Offering denial, and inactive-binding denial'
+      test "$(cat "$artifacts_dir/titus-scheduled-offering-receipt.txt")" = 'PASS capacity phase-one: 21 independently authenticated and consented learners, pre-capacity invitations, sealed Classes, active calendar bindings, Offering/Class associations, and positive Class/schedule disclosure'
       test "$(cat "$artifacts_dir/titus-offering-capacity-receipt.txt")" = 'PASS signed Offering capacity: 21 consented learners, exact 20-place serialized admission, historical custody, explicit release, independent authority termination, and personal teaching compatibility'
       echo 'PASS exact distinct capacity diagnostic scope and separate Track C and capacity receipts'
+    else
+      if [ "$universal_recurrence_proof" = true ]; then
+        test "$(cat "$artifacts_dir/titus-signed-recurrence-receipt.txt")" = 'PASS signed recurrence concurrency, replay, calendar privacy, recurrence discovery, and unauthorized materialization denial'
+      fi
+      test "$(cat "$artifacts_dir/titus-scheduled-offering-receipt.txt")" = 'PASS signed institutional rights, personal compatibility, two-Offering isolation, issuance, private writing, submission discovery, feedback, withdrawal and competing issue/withdrawal; signed scheduling acceptance passed'
     fi
   else
     (cd "$project_dir"; python3 "$matrix_candidate_dir/validate-titus-institution-signed-local.py" --db-url "$database_url" \

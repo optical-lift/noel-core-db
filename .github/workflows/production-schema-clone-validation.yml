@@ -58,19 +58,19 @@ jobs:
                           'foundation_candidate_sha':'4e0585e1db414365db3f4fd957548cb64acf2d9b',
                           'recurrence_candidate_sha':'e8377482ce37cba6f27b70fa63d97bb20f5b66aa',
                           'schedule_discovery_correction_blob':'b3de1f95ff36cf3a46315ad276e90e4c71d5a445',
-                          'capacity_candidate_sha':'081ac5e1675e19c7bc37c176028de36a36450468',
+                          'capacity_candidate_sha':'42b041e249634f96176e4907acbca17c53733b74',
                           'capacity_sql_blob':'aa81cda8c550892041f566b8caecf58bcaf75d7a',
                           'capacity_sql_sha256':'76520bb8643985c76d0ba32ddd5c552b467dea3a975d1d8b818baba03d60b867',
                           'capacity_postconditions_blob':'e7cb76810d1f84fecaa1163bc785429196f0f5ee',
                           'capacity_postconditions_sha256':'31cde623796e4350deffd078b3892760316cd6ce9587373cdab8da145be9339f',
-                          'capacity_probe_blob':'e99026c101254a66bfec663b2817e7c2c17ae447',
-                          'capacity_preparer_blob':'3b563313aec6ce465ae4b9cfa8368e8a0d5f7e56',
-                          'capacity_runner_blob':'4fc5cafdabfcf21a455068c9fb26b7df0f393d64',
-                          'capacity_contract_blob':'e68924b50a4575206391aad34e3de8d5abe18170',
-                          'capacity_strict_probe_blob':'a35f9f3d27bef5623af18ab5598b62991da3c538',
-                          'capacity_strict_runner_blob':'b3f3c7a79d1fee8c5d120c260553d4b02260d8b8',
-                          'derived_validator_blob':'d5915fa67487153b6a36bf33ca690d40e6d16d1f',
-                          'derived_runner_blob':'2d2522fa2c26d0cb0f58cff9d5c2de2da4ae1809',
+                          'capacity_probe_blob':'16c08928f73ed40f09fd19d9b6ef91660c7a8e68',
+                          'capacity_preparer_blob':'5e38d6dec68bf4bf8546eadcd6c338045db52707',
+                          'capacity_runner_blob':'877ad48ddac04874b42bf0b925d8e1ae5d703d39',
+                          'capacity_contract_blob':'9c89de83fe79c638c514d5ce66cf0fe00cf9370e',
+                          'capacity_strict_probe_blob':'1891869701a891d3f0abe3f8add53d0426f7fc4c',
+                          'capacity_strict_runner_blob':'38854b4f3531b5ea200da6be1013a857ce12ae90',
+                          'derived_validator_blob':'16924e7aad4069c2a3c3e442134600c7c3adf1f2',
+                          'derived_runner_blob':'1735f4aee597c5901c81cd8138c16b8331a0d20c',
                           'derived_schedule_probe_blob':'66c919981be177f02495960ec569bd9a85aeb85c',
                           'capacity_derived_participation_blob':'7308cf4f97d963d0c4de25538ce80049ba72e539',
                           'class_outline_helper_blob':'795dbf7d72ac7cf9e64e047cab2bf3e4eebbb0ef',
@@ -1115,21 +1115,21 @@ jobs:
               test "$(git hash-object "$overlay/candidates/shared-titus-institution-delivery-rights-v1/run_institution_scenario.mjs")" = 650e590489d6a5e2a7b81be654cde96b05fb486d
             fi
             if [[ "$MIGRATION_VERSION" == "held-titus-offering-capacity" ]]; then
-              test "$(git -C capacity-source rev-parse HEAD)" = 081ac5e1675e19c7bc37c176028de36a36450468
+              test "$(git -C capacity-source rev-parse HEAD)" = 42b041e249634f96176e4907acbca17c53733b74
               cap="capacity-source/candidates/shared-titus-institution-offering-capacity-v1"
               test "$(git hash-object "$cap/capacity.sql")" = aa81cda8c550892041f566b8caecf58bcaf75d7a
               test "$(git hash-object "$cap/postconditions.sql")" = e7cb76810d1f84fecaa1163bc785429196f0f5ee
-              test "$(git hash-object "$cap/signed_capacity_probe.mjs")" = e99026c101254a66bfec663b2817e7c2c17ae447
-              test "$(git hash-object "$cap/run_signed_capacity_clone.mjs")" = 4fc5cafdabfcf21a455068c9fb26b7df0f393d64
-              test "$(git hash-object "$cap/prepare_signed_capacity_learners.mjs")" = 3b563313aec6ce465ae4b9cfa8368e8a0d5f7e56
-              test "$(git hash-object "$cap/capacity_contract.test.mjs")" = e68924b50a4575206391aad34e3de8d5abe18170
-              test "$(git hash-object "$cap/signed_capacity_probe.strict.test.mjs")" = a35f9f3d27bef5623af18ab5598b62991da3c538
-              test "$(git hash-object "$cap/two_phase_runner.strict.test.mjs")" = b3f3c7a79d1fee8c5d120c260553d4b02260d8b8
+              test "$(git hash-object "$cap/signed_capacity_probe.mjs")" = 16c08928f73ed40f09fd19d9b6ef91660c7a8e68
+              test "$(git hash-object "$cap/run_signed_capacity_clone.mjs")" = 877ad48ddac04874b42bf0b925d8e1ae5d703d39
+              test "$(git hash-object "$cap/prepare_signed_capacity_learners.mjs")" = 5e38d6dec68bf4bf8546eadcd6c338045db52707
+              test "$(git hash-object "$cap/capacity_contract.test.mjs")" = 9c89de83fe79c638c514d5ce66cf0fe00cf9370e
+              test "$(git hash-object "$cap/signed_capacity_probe.strict.test.mjs")" = 1891869701a891d3f0abe3f8add53d0426f7fc4c
+              test "$(git hash-object "$cap/two_phase_runner.strict.test.mjs")" = 38854b4f3531b5ea200da6be1013a857ce12ae90
               python3 scripts/prepare-titus-offering-capacity-overlay.py \
                 --matrix-root "$matrix" --schedule-root "$schedule" --capacity-root "$cap" \
                 --candidate-root candidate --output-root "$overlay" --overlay-ready
-              test "$(git hash-object "$overlay/candidates/shared-titus-institution-delivery-rights-v1/run_institution_scenario.mjs")" = 2d2522fa2c26d0cb0f58cff9d5c2de2da4ae1809
-              test "$(git hash-object "$overlay/candidates/shared-titus-institution-delivery-rights-v1/validate-titus-institution-signed-local.py")" = d5915fa67487153b6a36bf33ca690d40e6d16d1f
+              test "$(git hash-object "$overlay/candidates/shared-titus-institution-delivery-rights-v1/run_institution_scenario.mjs")" = 1735f4aee597c5901c81cd8138c16b8331a0d20c
+              test "$(git hash-object "$overlay/candidates/shared-titus-institution-delivery-rights-v1/validate-titus-institution-signed-local.py")" = 16924e7aad4069c2a3c3e442134600c7c3adf1f2
               test "$(git hash-object "$overlay/candidates/shared-titus-institution-delivery-rights-v1/signed_participation_probe.mjs")" = 7308cf4f97d963d0c4de25538ce80049ba72e539
               test "$(git hash-object "$overlay/candidates/shared-teaching-offering-occurrence-v1/signed_schedule_probe.mjs")" = 66c919981be177f02495960ec569bd9a85aeb85c
             fi

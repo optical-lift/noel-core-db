@@ -6,18 +6,18 @@ from pathlib import Path
 
 CAPACITY_PINS={
  'capacity.sql':'aa81cda8c550892041f566b8caecf58bcaf75d7a',
- 'capacity_contract.test.mjs':'e68924b50a4575206391aad34e3de8d5abe18170',
+ 'capacity_contract.test.mjs':'9c89de83fe79c638c514d5ce66cf0fe00cf9370e',
  'postconditions.sql':'e7cb76810d1f84fecaa1163bc785429196f0f5ee',
- 'prepare_signed_capacity_learners.mjs':'3b563313aec6ce465ae4b9cfa8368e8a0d5f7e56',
- 'run_signed_capacity_clone.mjs':'4fc5cafdabfcf21a455068c9fb26b7df0f393d64',
- 'signed_capacity_probe.mjs':'e99026c101254a66bfec663b2817e7c2c17ae447',
- 'signed_capacity_probe.strict.test.mjs':'a35f9f3d27bef5623af18ab5598b62991da3c538',
- 'two_phase_runner.strict.test.mjs':'b3f3c7a79d1fee8c5d120c260553d4b02260d8b8',
+ 'prepare_signed_capacity_learners.mjs':'5e38d6dec68bf4bf8546eadcd6c338045db52707',
+ 'run_signed_capacity_clone.mjs':'877ad48ddac04874b42bf0b925d8e1ae5d703d39',
+ 'signed_capacity_probe.mjs':'16c08928f73ed40f09fd19d9b6ef91660c7a8e68',
+ 'signed_capacity_probe.strict.test.mjs':'1891869701a891d3f0abe3f8add53d0426f7fc4c',
+ 'two_phase_runner.strict.test.mjs':'38854b4f3531b5ea200da6be1013a857ce12ae90',
 }
 DERIVED_PINS={
  'signed_participation_probe.mjs':'7308cf4f97d963d0c4de25538ce80049ba72e539',
- 'run_institution_scenario.mjs':'2d2522fa2c26d0cb0f58cff9d5c2de2da4ae1809',
- 'validate-titus-institution-signed-local.py':'d5915fa67487153b6a36bf33ca690d40e6d16d1f',
+ 'run_institution_scenario.mjs':'1735f4aee597c5901c81cd8138c16b8331a0d20c',
+ 'validate-titus-institution-signed-local.py':'16924e7aad4069c2a3c3e442134600c7c3adf1f2',
  'signed_schedule_probe.mjs':'66c919981be177f02495960ec569bd9a85aeb85c',
 }
 PHASE_ONE_TOKENS=(
@@ -96,6 +96,8 @@ def main():
  scenario=matrix_out/'run_institution_scenario.mjs';s=scenario.read_text()
  s=once(s,'import {verifySignedSchedule,verifyWithdrawnSchedule,verifyRevokedDeliveryRightSchedule} from "../shared-teaching-offering-occurrence-v1/signed_schedule_probe.mjs";',
   'import {verifySignedSchedule,verifyWithdrawnSchedule,verifyRevokedDeliveryRightSchedule} from "../shared-teaching-offering-occurrence-v1/signed_schedule_probe.mjs";\nimport {runTwoPhaseSignedCapacityClone} from "../shared-titus-institution-offering-capacity-v1/run_signed_capacity_clone.mjs";', 'capacity runner import')
+ s=once(s,'let scheduleProbeResult=null;', 'let setCalendarBindingState;\nlet scheduleProbeResult=null;', 'expose guarded calendar state fixture helper')
+ s=once(s,' const setCalendarBindingState=(ledgerId,occurrenceId,state)=>{', ' setCalendarBindingState=(ledgerId,occurrenceId,state)=>{', 'share guarded calendar helper with capacity preparation')
  s=once(s,'scheduleProbeResult=await verifySignedSchedule({request,publicRpc:rpc,fixture,offering,', 'scheduleProbeResult=await verifySignedSchedule({request,publicRpc:rpc,fixture,offering,', 'schedule probe capture')
  # Insert capacity execution after Track C exercise and before inherited baseline ending sequence.
  anchor='''stage="isolation";
@@ -106,6 +108,11 @@ const denyCross=async(actor,name,params)=>{'''
   const capacityDir=new URL("../shared-titus-institution-offering-capacity-v1/",import.meta.url);
   const capPath=new URL("capacity.sql",capacityDir).pathname,postPath=new URL("postconditions.sql",capacityDir).pathname;
   const bindClass="shared_teaching_offering_class_occurrence_bind_self_api_v1";
+  const inactiveOccurrence=scheduleProbeResult.occurrenceIds[0];
+  setCalendarBindingState(fixture.canonicalLedgerId,inactiveOccurrence,"active");
+  const restoredMain=await rpc(actors.learner,"shared_teaching_scheduled_class_discovery_self_api_v1",{
+   p_offering_id:offering,p_teacher_offer_id:first.teacherOffer.p_request,p_learner_offer_id:first.learnerOffer.p_request});
+  assert.equal(restoredMain.status,200);assert.equal(restoredMain.data.sessions.length,15,"restored main Offering discloses all exact occurrences");
   const secondInvitations=[];
   for(const unit of fixture.original.scheduleUnits){
    const issued=await rpc(actors.teacher,"shared_teaching_institution_unit_issue_self_api_v1",{
@@ -118,12 +125,17 @@ const denyCross=async(actor,name,params)=>{'''
     p_session_number:session.sessionNumber,p_delivery_kind:session.deliveryKind,p_unit_id:session.unitId,
     p_unit_revision_id:session.unitRevisionId,p_snapshot_id:fixture.original.snapshotId,
     p_occurrence_id:session.occurrenceId,p_request_id:randomUUID()};
-   const bound=await request(actors.manager,bindClass,args,"atlas");
+   const bound=await rpc(actors.manager,bindClass,args);
    assert.equal(bound.status,200,"second Offering actual Class/occurrence association");
   }
+  const secondSchedule=await rpc(actors.learner,"shared_teaching_scheduled_class_discovery_self_api_v1",{
+   p_offering_id:secondOffering.offering,p_teacher_offer_id:second.teacherOffer.p_request,
+   p_learner_offer_id:second.learnerOffer.p_request});
+  assert.equal(secondSchedule.status,200,"second Offering independently discloses its active schedule");
+  assert.equal(secondSchedule.data.sessions.length,15,"second Offering schedule contains all fifteen associations");
   const mainScheduled=scheduleProbeResult.sessions.map(x=>({...x,offeringId}));
   const restoreFixtureCalendarBindings=async()=>{
-   setCalendarBindingState(fixture.canonicalLedgerId,scheduleProbeResult.occurrenceIds[0],"active");
+   setCalendarBindingState(fixture.canonicalLedgerId,inactiveOccurrence,"active");
    const probe=await rpc(actors.learner,"shared_teaching_scheduled_class_discovery_self_api_v1",{
     p_offering_id:offering,p_teacher_offer_id:first.teacherOffer.p_request,p_learner_offer_id:first.learnerOffer.p_request});
    assert.equal(probe.status,200);assert.equal(probe.data.sessions.length,15,"restored baseline calendar yields 15 exact sessions");
@@ -133,7 +145,7 @@ const denyCross=async(actor,name,params)=>{'''
    capacitySqlPath:capPath,expectedCapacitySqlSha256:"76520bb8643985c76d0ba32ddd5c552b467dea3a975d1d8b818baba03d60b867",
    postconditionsSqlPath:postPath,expectedPostconditionsSqlSha256:"31cde623796e4350deffd078b3892760316cd6ce9587373cdab8da145be9339f",
    rpc,fixture:{...actors,canonicalLedgerId,offering,teacherOfferId:first.teacherOffer.p_request,
-    deliveryRightId:firstOfferingResult.right,sealedUnit:fixture.original.scheduleUnits[0].unitId,
+    author:actors.author,deliveryRightId:secondOffering.right,sealedUnit:fixture.original.scheduleUnits[0].unitId,
     sealedClass:{...fixture.original.scheduleUnits[0],body:fixture.original.scheduleUnits[0].body},
    sealedClasses:fixture.original.scheduleUnits.map(x=>({...x,body:x.body})),otherOffering:secondOffering.offering,
     otherTeacherOffer:second.teacherOffer.p_request,
@@ -145,7 +157,8 @@ const denyCross=async(actor,name,params)=>{'''
   verifyPersonalTeachingCompatibility:async()=>verifyPersonalTeachingCompatibility({rpc,fixture,
    institutionInvitations:[first.issued.invitationId,second.issued.invitationId]}),
    restoreFixtureCalendarBindings,
-   readHistory:async ids=>witness("select jsonb_build_object('admissions',(select coalesce(jsonb_agg(to_jsonb(x)),'[]') from atlas.teaching_course_offering_admission_events_v1 x where offering_id=any(array['"+ids.map(uuid).join("','")+"']::uuid[])),'capacity',(select coalesce(jsonb_agg(to_jsonb(x)),'[]') from atlas.teaching_course_offering_capacity_events_v1 x where offering_id=any(array['"+ids.map(uuid).join("','")+"']::uuid[])),'releases',(select coalesce(jsonb_agg(to_jsonb(x)),'[]') from atlas.teaching_course_offering_seat_release_events_v1 x where offering_id=any(array['"+ids.map(uuid).join("','")+"']::uuid[])))"),
+   readHistory:async ids=>witness("select jsonb_build_object('admissions',(select coalesce(jsonb_agg(to_jsonb(x) order by x.admission_event_id),'[]') from atlas.teaching_course_offering_admission_events_v1 x where offering_id=any(array['"+ids.map(uuid).join("','")+"']::uuid[])),'capacity',(select coalesce(jsonb_agg(to_jsonb(x) order by x.capacity_event_id),'[]') from atlas.teaching_course_offering_capacity_events_v1 x where offering_id=any(array['"+ids.map(uuid).join("','")+"']::uuid[])),'releases',(select coalesce(jsonb_agg(to_jsonb(x) order by x.seat_release_event_id),'[]') from atlas.teaching_course_offering_seat_release_events_v1 x where offering_id=any(array['"+ids.map(uuid).join("','")+"']::uuid[])))"),
+  readOriginalEditions:async()=>witness("select jsonb_agg(row order by id) from (select c.id,jsonb_build_object('course',to_jsonb(c),'sealed',to_jsonb(s)) row from atlas.teaching_courses c join atlas.teaching_course_version_curriculum_snapshots s on s.course_id=c.id where c.id='"+uuid(fixture.courseId)+"') q"),
   assertHistoryMutationDenied:async eventId=>{const targets=[
    ["atlas.teaching_course_offering_admission_events_v1","admission_event_id"],
    ["atlas.teaching_course_offering_capacity_events_v1","capacity_event_id"],
@@ -158,15 +171,16 @@ const denyCross=async(actor,name,params)=>{'''
    throw new Error("private fictional history witness did not resolve exact event identity");
   }
   });
-  console.log("PASS signed institutional rights, personal compatibility, two-Offering isolation, issuance, private writing, submission discovery, feedback, withdrawal and competing issue/withdrawal; signed scheduling acceptance passed");
-  console.log("PASS signed recurrence concurrency, replay, calendar privacy, recurrence discovery, and unauthorized materialization denial");
+  console.log("PASS capacity phase-one: 21 independently authenticated and consented learners, pre-capacity invitations, sealed Classes, active calendar bindings, Offering/Class associations, and positive Class/schedule disclosure");
+  console.log("PASS signed schedule fixture: authorized recurrence creation and materialization, exact 15-session associations, sealed-Class disclosure, cross-Offering denial, and inactive-binding denial");
   console.log("PASS signed Offering capacity: 21 consented learners, exact 20-place serialized admission, historical custody, explicit release, independent authority termination, and personal teaching compatibility");
-  process.exit(0);
- }
-
+ } else {
  stage="isolation";
  const denyCross=async(actor,name,params)=>{'''
  s=once(s,anchor,insert,'capacity integration before baseline ending')
+ s=once(s,'console.log(process.env.RUN_SIGNED_SCHEDULE_PROBE==="1"?baseReceipt+"; signed scheduling acceptance passed":baseReceipt);',
+  'console.log(process.env.RUN_SIGNED_SCHEDULE_PROBE==="1"?baseReceipt+"; signed scheduling acceptance passed":baseReceipt);\n }',
+  'close capacity-specific scenario branch without an early success exit')
  scenario.write_text(s)
  # Return full class session list for exact second-Offering association in the derived source.
  # Extend signed local identity fixture with 21 isolated local auth sessions.
@@ -174,8 +188,13 @@ const denyCross=async(actor,name,params)=>{'''
  v=once(v,"roles = ('author','learner','outsider','administrator','manager','teacher','unadmittedRoot')",
   "roles = ('author','learner','outsider','administrator','manager','teacher','unadmittedRoot') + tuple('capacityLearner'+str(i).zfill(2) for i in range(1,22))",
   'separate authenticated capacity learners')
+ v=once(v,'scheduled-teaching|isolation|personal','scheduled-teaching|capacity-fixture|isolation|personal',
+  'allow sanitized capacity fixture stage diagnostics')
+ v=once(v,'expected="PASS signed institutional rights, personal compatibility, two-Offering isolation, issuance, private writing, submission discovery, feedback, withdrawal and competing issue/withdrawal"\n    if os.getenv("RUN_SIGNED_SCHEDULE_PROBE")=="1":\n        expected += "; signed scheduling acceptance passed"',
+  'expected="PASS signed institutional rights, personal compatibility, two-Offering isolation, issuance, private writing, submission discovery, feedback, withdrawal and competing issue/withdrawal"\n    if os.getenv("RUN_SIGNED_CAPACITY_PROBE")=="1":\n        expected="PASS capacity phase-one: 21 independently authenticated and consented learners, pre-capacity invitations, sealed Classes, active calendar bindings, Offering/Class associations, and positive Class/schedule disclosure"\n    elif os.getenv("RUN_SIGNED_SCHEDULE_PROBE")=="1":\n        expected += "; signed scheduling acceptance passed"',
+  'scope receipt to capacity operations actually executed')
  v=once(v,'    output_lines=run.stdout.strip().splitlines()\n    check(len(output_lines)==2 and output_lines[0]==expected and output_lines[1]=="PASS signed recurrence concurrency, replay, calendar privacy, recurrence discovery, and unauthorized materialization denial","missing separate signed recurrence/privacy receipt")\n    Path(a.output).write_text(expected+"\\n",encoding="utf-8")\n    Path(a.output).with_name("titus-signed-recurrence-receipt.txt").write_text(output_lines[1]+"\\n",encoding="utf-8")',
-  '    output_lines=run.stdout.strip().splitlines()\n    recurrence_receipt="PASS signed recurrence concurrency, replay, calendar privacy, recurrence discovery, and unauthorized materialization denial"\n    if os.getenv("RUN_SIGNED_CAPACITY_PROBE")=="1":\n        check(len(output_lines)==3 and output_lines[0]==expected and output_lines[1]==recurrence_receipt and output_lines[2]=="PASS signed Offering capacity: 21 consented learners, exact 20-place serialized admission, historical custody, explicit release, independent authority termination, and personal teaching compatibility","missing exact capacity acceptance receipts")\n        Path(a.output).with_name("titus-offering-capacity-receipt.txt").write_text(output_lines[2]+"\\n",encoding="utf-8")\n    else:\n        check(len(output_lines)==2 and output_lines[0]==expected and output_lines[1]==recurrence_receipt,"missing separate signed recurrence/privacy receipt")\n    Path(a.output).write_text(expected+"\\n",encoding="utf-8")\n    Path(a.output).with_name("titus-signed-recurrence-receipt.txt").write_text(output_lines[1]+"\\n",encoding="utf-8")',
+  '    output_lines=run.stdout.strip().splitlines()\n    recurrence_receipt="PASS signed schedule fixture: authorized recurrence creation and materialization, exact 15-session associations, sealed-Class disclosure, cross-Offering denial, and inactive-binding denial"\n    if os.getenv("RUN_SIGNED_CAPACITY_PROBE")=="1":\n        check(len(output_lines)==3 and output_lines[0]==expected and output_lines[1]==recurrence_receipt and output_lines[2]=="PASS signed Offering capacity: 21 consented learners, exact 20-place serialized admission, historical custody, explicit release, independent authority termination, and personal teaching compatibility","missing exact capacity acceptance receipts")\n        Path(a.output).with_name("titus-offering-capacity-receipt.txt").write_text(output_lines[2]+"\\n",encoding="utf-8")\n    else:\n        check(len(output_lines)==2 and output_lines[0]==expected and output_lines[1]==recurrence_receipt,"missing separate signed recurrence/privacy receipt")\n    Path(a.output).write_text(expected+"\\n",encoding="utf-8")\n    Path(a.output).with_name("titus-signed-recurrence-receipt.txt").write_text(output_lines[1]+"\\n",encoding="utf-8")',
   'separate exact capacity acceptance receipts')
  # Pass parent's capacity flag through the validator child process.
  v=once(v,'run=subprocess.run(["node",str(child)],input=json.dumps(payload),text=True,capture_output=True,timeout=180,env={**os.environ,"UNIVERSAL_RECURRENCE_PROOF":"1"})',
