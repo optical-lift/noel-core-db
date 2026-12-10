@@ -53,7 +53,9 @@ with tempfile.TemporaryDirectory(prefix="titus-schedule-assembly-source-") as tm
         path.write_bytes(data)
         fixture_bytes[name] = data
     env = os.environ.copy()
-    env.update({"u1": str(u1), "matrix": str(matrix), "schedule": str(schedule), "candidate_migration": str(out)})
+    env.update({"u1": str(u1), "matrix": str(matrix), "schedule": str(schedule),
+                "candidate_migration": str(out),
+                "MIGRATION_VERSION": "held-titus-scheduled-offering-delivery"})
     subprocess.run(["bash", "-c", "set -euo pipefail\n" + snippet], env=env, check=True)
     expected = b"SET app.shared_course_clone = 'approved';\n\n" + b"\n".join(fixture_bytes[name] for name in names)
     actual = out.read_bytes()
