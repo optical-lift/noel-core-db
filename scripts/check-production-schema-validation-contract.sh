@@ -241,6 +241,47 @@ for fragment in (
     if fragment not in harness:
         errors.append('Missing exact cumulative Person evidence local gate: '+fragment)
 
+# Exact private Person capacity extraction and lifecycle clone admissions.
+for fragment in (
+    'atlas_private_person_capacity_parity_baseline_clone_only_v1',
+    'atlas_private_person_capacity_parity_extracted_clone_only_v1',
+    'atlas_existing_person_capacity_lifecycle_clone_only_v1',
+    '113a33b054cea82dc6cc96a34f093472aa4fe17b',
+    '1a85315598f7da9852f74a059b130811266f3e35',
+    '5bc0f80426baba3dcc2d33d0e346d8f4efcc8884',
+    '095f3849ad2f4134bc94279942e9440d533cc75a',
+    '5fe379f7404a99170e6c1d068c63c0a9440acbfe',
+    '14d27bce0c7f850a03640252e0382a4e6066e822',
+    '78a163e06573a85fbdaf7c4e62dfbd0dfe4ccd5d',
+    'Exact owner-held Person private capacity baseline clone authorization required',
+    'Exact owner-held Person private capacity extracted clone authorization required',
+    'Exact owner-held existing Person capacity lifecycle clone authorization required',
+    'held-private-person-capacity-baseline',
+    'held-private-person-capacity-extracted',
+    'held-existing-person-capacity-lifecycle',
+    'native_plan_transition_consolidation_held.sql',
+    'personal_cumulative_planning_evidence_held.sql',
+    'private_capacity_calculation_baseline_held.sql',
+    'private_capacity_calculation_extracted_held.sql',
+    'validate_private_capacity_calculation_parity.py',
+    'validate_existing_person_capacity_lifecycle.py',
+):
+    if fragment not in workflow:
+        errors.append('Missing exact private Person capacity admission: ' + fragment)
+for fragment in (
+    'REFUSE unpinned or privileged private Person capacity clone proof',
+    'REFUSE unpinned or privileged existing Person capacity lifecycle clone proof',
+    'private_capacity_variant',
+    'existing_person_capacity_lifecycle_probe',
+    'private_person_capacity_extracted_clone_only_v1',
+    'atlas_existing_person_capacity_lifecycle_clone_only_v1',
+    'PASS existing Person capacity lifecycle under genuine local session claims and authenticated SQL role; no Work mutations',
+    'complete normalized traces externally',
+    'No signed public read API acceptance',
+):
+    if fragment not in harness:
+        errors.append('Missing exact private Person capacity local gate: ' + fragment)
+
 # Exact independent native plan transition clone variants, no new snapshot exception.
 for fragment in ["77b2ecb2e4635fe5ebb8f02d198bcf1a2794956e","0d8fc9ed844d5d8caff39a0fca9fb5d5c7228ecd","2554236737e7dba3c6b6167745ce89c338cdcaec","b20dbb75ab4453fd1f5d374c07d66bdbba880956","78a163e06573a85fbdaf7c4e62dfbd0dfe4ccd5d","atlas_native_plan_transition_baseline_clone_only_v1","atlas_native_plan_transition_consolidated_clone_only_v1","held-native-plan-transition-baseline","held-native-plan-transition-consolidated","Exact owner-held native plan transition baseline authorization required","Exact owner-held native plan transition consolidated authorization required"]:
     if fragment not in workflow:
