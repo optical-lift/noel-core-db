@@ -13,11 +13,13 @@ CANDIDATE_DIR = ROOT / "candidates/shared-atlas-ledger-recurrence-subject-corres
 CANDIDATE = CANDIDATE_DIR / "candidate.sql"
 REPRODUCTION = CANDIDATE_DIR / "reproduction.sql"
 POSTCONDITIONS = CANDIDATE_DIR / "postconditions.sql"
+WORKFLOW = ROOT / ".github/workflows/production-schema-clone-validation.yml"
 
 base = BASE.read_text(encoding="utf-8")
 candidate = CANDIDATE.read_text(encoding="utf-8")
 reproduction = REPRODUCTION.read_text(encoding="utf-8")
 post = POSTCONDITIONS.read_text(encoding="utf-8")
+workflow = WORKFLOW.read_text(encoding="utf-8")
 
 
 def function_body(source: str, name: str) -> str:
@@ -94,4 +96,17 @@ for fragment in (
 ):
     assert fragment in post, f"disposable PostgreSQL acceptance matrix incomplete: {fragment}"
 
-print("PASS held universal recurrence Subject correspondence source and disposable SQL packet contract")
+for fragment in (
+    "shared_titus_scheduled_offering_delivery_subject_correspondence_clone_only_v1",
+    "e8377482ce37cba6f27b70fa63d97bb20f5b66aa",
+    "a6c87d586cd1205583ac1b430de90a0a241f1844",
+    "d81fafd42e4165104f393226d24c3ed4825fe323",
+    '"*_${migration_name}.sql"',
+    "merge-base --is-ancestor \"$recurrence_head\" FETCH_HEAD",
+):
+    assert fragment in workflow, f"dependent protected package provenance missing: {fragment}"
+schedule_branch = workflow.index("# Exact scheduled Offering acceptance package")
+if workflow.index("cat recurrence-correction/candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/candidate.sql", schedule_branch) > workflow.index('cat "$u1/titus_account_context_candidate.sql"', schedule_branch):
+    raise AssertionError("recurrence correction must precede Titus SQL in the dependent composition")
+
+print("PASS held universal recurrence Subject correspondence and dependent Titus package source contract")
