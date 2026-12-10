@@ -380,6 +380,7 @@ declare
   v_adjusted_available integer:=0;
   v_discretionary integer:=0;
   v_maximum integer:=0;
+  v_extracted_result jsonb;
 begin
   if p_day is null then raise exception 'A Principal capacity date is required.' using errcode='22023'; end if;
   select * into v_principal from atlas.principals where id=p_principal_id;
@@ -387,6 +388,14 @@ begin
   if auth.uid() is not null then perform atlas.require_current_auth_session_v1(auth.uid()); end if;
   if auth.uid() is not null and v_principal.user_id<>auth.uid() then
     raise exception 'Principal capacity may only be read by that Principal.' using errcode='42501';
+  end if;
+  -- If the independently extracted calculation helper has already been
+  -- admitted in this composed clone, keep using it. The standalone correction
+  -- fixture has no helper and continues through the original calculation body.
+  if to_regprocedure('atlas.principal_capacity_day_calculation_internal_v1(uuid,date)') is not null then
+    execute 'select atlas.principal_capacity_day_calculation_internal_v1($1,$2)'
+      into v_extracted_result using p_principal_id,p_day;
+    return v_extracted_result;
   end if;
   v_timezone:=atlas.principal_authoritative_timezone_v1(p_principal_id);
 
