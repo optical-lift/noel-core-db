@@ -222,7 +222,8 @@ function strictFixture(raceWinner){
     otherOffering,otherTeacherOffer,otherParticipant,sealedUnit:unit,
     sealedClass:{revisionId:revision,activityId:activity,body:"## Question {#titus-activity:00000000-0000-4000-8000-000000000602}\n\nWhat did you observe?"},
     expectedSessions,existingInvitationForLearner:async person=>invitationByPerson.get(person),
-    readHistory:async()=>history(),assertHistoryMutationDenied:async()=>{}});
+    readHistory:async()=>history(),assertHistoryMutationDenied:async()=>{},
+    verifyPersonalTeachingCompatibility:async()=>{}});
   return {verify,unknown,raceWinner,admissions,learners,rpcTrace};
 }
 

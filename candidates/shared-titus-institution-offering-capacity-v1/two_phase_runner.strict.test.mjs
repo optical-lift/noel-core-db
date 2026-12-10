@@ -78,6 +78,8 @@ function harness({failOverlay=false,receipt=true}={}){
     assert.equal(requests.filter(x=>x.name==="shared_teaching_institution_unit_issue_self_api_v1").length,21,
       "pre-capacity material preparation precedes the signed capacity matrix");
     assert.equal(args.participants.length,21);
+    assert.equal(typeof args.verifyPersonalTeachingCompatibility,"function",
+      "personal compatibility callback must reach the signed acceptance probe");
     return receipt?{offeringCapacity:20,admittedBeforeWithdrawal:20,competingFinalPlace:true,
       explicitSeatRelease:true,laterAdmissionIsSeparate:true,oldReplayDenied:true,
       samePersonOccupancy:true,unauthorizedDenied:true,offeringIsolation:true,historicalCustody:true,
@@ -91,7 +93,7 @@ function harness({failOverlay=false,receipt=true}={}){
       createSignedLocalLearner,assertLocalLoopback:async()=>true,
       restoreFixtureCalendarBindings:async()=>{calendarRestores.push(true);return true;},readHistory:async()=>({}),
       assertHistoryMutationDenied:async()=>{},command,readBytes:p=>p.endsWith("postconditions.sql")?post:sql,
-      fetchImpl,pause:async()=>{},capacityProbe});}};
+      verifyPersonalTeachingCompatibility:async()=>{},fetchImpl,pause:async()=>{},capacityProbe});}};
 }
 
 test("two-phase runner applies only after pre-capacity material, readiness, and exact receipt",async()=>{

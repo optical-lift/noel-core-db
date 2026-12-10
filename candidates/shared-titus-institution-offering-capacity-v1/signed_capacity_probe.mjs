@@ -23,7 +23,7 @@ function denied(result,label,{status,code}){
 export async function verifyOfferingCapacity({
   rpc,fixture,offering,teacherOffer,participants,otherOffering,otherTeacherOffer,
   otherParticipant,sealedUnit,sealedClass,expectedSessions,existingInvitationForLearner,
-  readHistory,assertHistoryMutationDenied
+  readHistory,assertHistoryMutationDenied,verifyPersonalTeachingCompatibility
 }){
   const {manager,administrator,teacher,outsider}=fixture;
   assertDistinctSignedActors([manager,administrator,teacher,fixture.author,outsider,otherParticipant.actor,
@@ -446,6 +446,10 @@ export async function verifyOfferingCapacity({
   exactDenied(await call(loser.actor,"shared_teaching_scheduled_class_discovery_self_api_v1",{
     p_offering_id:offering,p_teacher_offer_id:teacherOffer,p_learner_offer_id:loser.learnerOfferId
   }),"teacher appointment termination ends schedule access");
+
+  assert.equal(typeof verifyPersonalTeachingCompatibility,"function",
+    "personal classroom compatibility must be exercised after capacity DDL and before right revocation");
+  await verifyPersonalTeachingCompatibility();
 
   // The second Offering retains its own current account, consent, appointment,
   // and capacity admission while the shared delivery right is revoked last.

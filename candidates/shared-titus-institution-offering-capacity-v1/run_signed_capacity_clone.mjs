@@ -60,7 +60,7 @@ export async function runTwoPhaseSignedCapacityClone({
   projectDir,dbUrl,capacitySqlPath,expectedCapacitySqlSha256,
   postconditionsSqlPath,expectedPostconditionsSqlSha256,
   rpc,fixture,createSignedLocalLearner,assertLocalLoopback,restoreFixtureCalendarBindings,
-  readHistory,assertHistoryMutationDenied,command=execFileSync,readBytes=readFileSync,
+  readHistory,assertHistoryMutationDenied,verifyPersonalTeachingCompatibility,command=execFileSync,readBytes=readFileSync,
   fetchImpl=fetch,pause,capacityProbe=verifyOfferingCapacity
 }){
   assertLoopbackDatabase(dbUrl);
@@ -158,7 +158,8 @@ export async function runTwoPhaseSignedCapacityClone({
   const result=await capacityProbe({
     rpc,fixture:{manager,administrator,teacher,outsider},offering,teacherOffer:teacherOfferId,participants,
     otherOffering,otherTeacherOffer,otherParticipant,sealedUnit,
-    sealedClass,expectedSessions,existingInvitationForLearner,readHistory,assertHistoryMutationDenied
+    sealedClass,expectedSessions,existingInvitationForLearner,readHistory,assertHistoryMutationDenied,
+    verifyPersonalTeachingCompatibility
   });
   for(const [key,value] of Object.entries({offeringCapacity:20,admittedBeforeWithdrawal:20,
       competingFinalPlace:true,explicitSeatRelease:true,laterAdmissionIsSeparate:true,
