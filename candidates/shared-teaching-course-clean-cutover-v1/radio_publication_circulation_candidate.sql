@@ -56,8 +56,9 @@ BEGIN
   'publicationId',x.publication_id,'programId',x.program_id,'title',x.title,
   'editionId',x.manifestation_id,'publishedAt',x.published_at) ORDER BY x.published_at DESC,x.publication_id),'[]'::jsonb)
  INTO total,rows FROM (
-  SELECT pr.publication_id,pr.program_id,m.canonical_key AS title,pr.manifestation_id,pr.published_at
+  SELECT pr.publication_id,pr.program_id,w.canonical_label AS title,pr.manifestation_id,pr.published_at
   FROM titus.radio_publication_receipts_v1 pr
+  JOIN wnph.historical_works w ON w.id=pr.work_id
   JOIN titus.radio_programs_v1 p ON p.program_id=pr.program_id AND p.retired_at IS NULL AND p.established_at<=at_time
   JOIN titus.radio_stations_v1 st ON st.station_id=p.station_id AND st.ledger_id=pr.ledger_id
     AND st.retired_at IS NULL AND st.established_at<=at_time
