@@ -42,7 +42,7 @@ def step_script(name: str) -> str:
 
 
 def schedule_package_block() -> str:
-    marker = '          if [[ "$RELEASE_LANE" == "shared" && ( "$MIGRATION_VERSION" == "held-titus-scheduled-offering-delivery" || "$MIGRATION_VERSION" == "held-titus-scheduled-offering-delivery-subject-correspondence" ) ]]; then'
+    marker = '          if [[ "$RELEASE_LANE" == "shared" && ( "$MIGRATION_VERSION" == "held-titus-scheduled-offering-delivery" || "$MIGRATION_VERSION" == "held-titus-scheduled-offering-delivery-subject-correspondence" || "$MIGRATION_VERSION" == "held-titus-offering-capacity" ) ]]; then'
     start = source.index(marker)
     end = source.index('          if [[ "$RELEASE_LANE" == "shared" && "$MIGRATION_VERSION" == "held-titus-institution-foundation" ]]; then', start)
     return textwrap.dedent(source[start:end])
@@ -233,7 +233,8 @@ def overlay_regression(tmp: Path) -> None:
     runner_temp.mkdir()
     output = tmp / "github-output.txt"
     env = os.environ.copy()
-    env.update({"RUNNER_TEMP": str(runner_temp), "GITHUB_OUTPUT": str(output)})
+    env.update({"RUNNER_TEMP": str(runner_temp), "GITHUB_OUTPUT": str(output),
+                "MIGRATION_VERSION": "held-titus-scheduled-offering-delivery"})
     run(["bash", "-c", "set -euo pipefail\n" + allocation], cwd=ROOT, env=env)
     published = dict(line.split("=", 1) for line in output.read_text().splitlines())
     run_root = Path(published["matrix_run_root"])
