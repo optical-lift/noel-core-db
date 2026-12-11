@@ -410,14 +410,14 @@ BEGIN
  RETURN jsonb_build_object('contractVersion','titus_radio_publication_workspace_v1',
   'personId',actor,'ledgerId',p_ledger_id,'programs',programs,'eligibleEditions',rows);
 END $workspace$;
-REVOKE ALL ON FUNCTION public.titus_radio_publication_workspace_self_api_v1(uuid,uuid) FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.titus_radio_publication_workspace_self_api_v1(uuid) FROM PUBLIC,anon,authenticated;
 DO $workspace_acl$
 BEGIN
  IF to_regrole('service_role') IS NOT NULL THEN
-  EXECUTE 'REVOKE ALL ON FUNCTION public.titus_radio_publication_workspace_self_api_v1(uuid,uuid) FROM service_role';
+  EXECUTE 'REVOKE ALL ON FUNCTION public.titus_radio_publication_workspace_self_api_v1(uuid) FROM service_role';
  END IF;
 END $workspace_acl$;
-GRANT EXECUTE ON FUNCTION public.titus_radio_publication_workspace_self_api_v1(uuid,uuid) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.titus_radio_publication_workspace_self_api_v1(uuid) TO authenticated;
 
 REVOKE ALL ON FUNCTION public.titus_radio_stage_edition_self_api_v1(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid),
  public.titus_radio_catalog_self_api_v1(uuid) FROM PUBLIC,anon,authenticated;
