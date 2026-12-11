@@ -51,7 +51,7 @@ def source_order():
     assert 'test -z "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}"' in segment
     assert '[[ "$database_url" =~ ^postgresql://postgres:postgres@127[.]0[.]0[.]1:[0-9]+/postgres$ ]]' in segment
 
-    probe = HARNESS[signed:signed + 8000]
+    probe = HARNESS[signed:HARNESS.index('\nif [ "$signed_sk101_standing_management_probe"', signed)]
     assert '(cd "$project_dir"; RUN_SIGNED_SCHEDULE_PROBE=1 python3 "$matrix_candidate_dir/validate-titus-institution-signed-local.py"' in probe
     assert '(cd "$project_dir"; python3 "$matrix_candidate_dir/validate-titus-institution-signed-local.py"' in probe
     assert 'matrix_candidate_dir="$titus_institutional_classroom_matrix_root/candidates/' in probe

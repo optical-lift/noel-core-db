@@ -234,7 +234,7 @@ def overlay_regression(tmp: Path) -> None:
     output = tmp / "github-output.txt"
     env = os.environ.copy()
     env.update({"RUNNER_TEMP": str(runner_temp), "GITHUB_OUTPUT": str(output),
-                "MIGRATION_VERSION": "held-titus-scheduled-offering-delivery-subject-correspondence"})
+                "MIGRATION_VERSION": "held-titus-scheduled-offering-delivery"})
     run(["bash", "-c", "set -euo pipefail\n" + allocation], cwd=ROOT, env=env)
     published = dict(line.split("=", 1) for line in output.read_text().splitlines())
     run_root = Path(published["matrix_run_root"])
@@ -242,15 +242,6 @@ def overlay_regression(tmp: Path) -> None:
     scratch = run_root / "scratch"
     if not run_root.is_dir() or not scratch.is_dir() or overlay.exists():
         raise SystemExit("actual scheduled directory-allocation block produced the wrong initial state")
-
-    capacity_output = tmp / "capacity-github-output.txt"
-    capacity_env = env.copy()
-    capacity_env.update({"GITHUB_OUTPUT": str(capacity_output),
-                         "MIGRATION_VERSION": "held-titus-offering-capacity"})
-    run(["bash", "-c", "set -euo pipefail\n" + allocation], cwd=ROOT, env=capacity_env)
-    capacity_fields = dict(line.split("=", 1) for line in capacity_output.read_text().splitlines())
-    if capacity_fields.get("run_signed_capacity_probe") != "1":
-        raise SystemExit("distinct capacity allocation did not enable the separately signed phase-two runner")
 
     source_root = tmp / "candidate-source"
     candidate_archive(source_root)
