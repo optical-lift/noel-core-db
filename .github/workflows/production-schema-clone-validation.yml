@@ -69,7 +69,7 @@ jobs:
                           'capacity_contract_blob':'ddc6ad7f1893eea41675f1fed25bd5e90c7cceb6',
                           'capacity_strict_probe_blob':'3ba3ae6791bb680bf1c31b4bd4ba0f489fcad407',
                           'capacity_strict_fixture_blob':'995e0a0cb98d464cef19b7822624ae2eea0a6cab',
-                          'capacity_connected_regression_blob':'8c0066c6a5853eb0f2b53fc1c6e9df832877acf2',
+                          'capacity_connected_regression_blob':'d944edf4faaea70cc7d71b41f58075f889af3971',
                           'capacity_strict_runner_blob':'38854b4f3531b5ea200da6be1013a857ce12ae90',
                           'derived_validator_blob':'16924e7aad4069c2a3c3e442134600c7c3adf1f2',
                           'derived_runner_blob':'9d8cc228654440c47957a4aae013502ddd0bdcca',
@@ -1149,7 +1149,7 @@ jobs:
               test "$(git hash-object "$overlay/candidates/shared-titus-institution-delivery-rights-v1/validate-titus-institution-signed-local.py")" = 16924e7aad4069c2a3c3e442134600c7c3adf1f2
               test "$(git hash-object "$overlay/candidates/shared-titus-institution-delivery-rights-v1/signed_participation_probe.mjs")" = 7308cf4f97d963d0c4de25538ce80049ba72e539
               test "$(git hash-object "$overlay/candidates/shared-teaching-offering-occurrence-v1/signed_schedule_probe.mjs")" = 66c919981be177f02495960ec569bd9a85aeb85c
-              test "$(git hash-object scripts/test-titus-offering-capacity-connected.mjs)" = 8c0066c6a5853eb0f2b53fc1c6e9df832877acf2
+              test "$(git hash-object scripts/test-titus-offering-capacity-connected.mjs)" = d944edf4faaea70cc7d71b41f58075f889af3971
               node scripts/test-titus-offering-capacity-connected.mjs --overlay-root "$overlay" --capacity-root "$cap"
             fi
             migration_name="shared_titus_scheduled_offering_delivery_clone_only_v1"

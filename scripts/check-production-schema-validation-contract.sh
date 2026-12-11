@@ -1480,7 +1480,7 @@ capacity_pins = (
     '938018a0b64a1278e5509e101425c31fc1112a4b',
     '3ba3ae6791bb680bf1c31b4bd4ba0f489fcad407',
     '995e0a0cb98d464cef19b7822624ae2eea0a6cab',
-    '8c0066c6a5853eb0f2b53fc1c6e9df832877acf2',
+    'd944edf4faaea70cc7d71b41f58075f889af3971',
     '38854b4f3531b5ea200da6be1013a857ce12ae90',
     '7308cf4f97d963d0c4de25538ce80049ba72e539',
     'run_signed_capacity_probe=1',

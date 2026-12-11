@@ -21,7 +21,7 @@ fields={
 'capacity_probe_blob':'5d4b8f2a2fe253151f20f10cb74190b3bea92d4d','capacity_preparer_blob':'5e38d6dec68bf4bf8546eadcd6c338045db52707',
 'capacity_runner_blob':'938018a0b64a1278e5509e101425c31fc1112a4b','capacity_contract_blob':'ddc6ad7f1893eea41675f1fed25bd5e90c7cceb6',
 'capacity_strict_probe_blob':'3ba3ae6791bb680bf1c31b4bd4ba0f489fcad407','capacity_strict_fixture_blob':'995e0a0cb98d464cef19b7822624ae2eea0a6cab',
-'capacity_connected_regression_blob':'8c0066c6a5853eb0f2b53fc1c6e9df832877acf2',
+'capacity_connected_regression_blob':'d944edf4faaea70cc7d71b41f58075f889af3971',
 'capacity_strict_runner_blob':'38854b4f3531b5ea200da6be1013a857ce12ae90',
 'derived_validator_blob':'16924e7aad4069c2a3c3e442134600c7c3adf1f2','derived_runner_blob':'9d8cc228654440c47957a4aae013502ddd0bdcca',
 'derived_schedule_probe_blob':'66c919981be177f02495960ec569bd9a85aeb85c','capacity_derived_participation_blob':'7308cf4f97d963d0c4de25538ce80049ba72e539','class_outline_helper_blob':'795dbf7d72ac7cf9e64e047cab2bf3e4eebbb0ef',
