@@ -206,8 +206,33 @@ BEGIN
     END IF;
   END IF;
   IF COALESCE(NEW.is_fixture, true) THEN
+    -- A fixture belonging to another study cannot refer to a private human
+    -- subject or observation. The inherited fixture branch otherwise returns
+    -- before validating its foreign keys' study membership.
+    IF TG_TABLE_NAME IN ('condition_first_observatory_condition_observations',
+                         'condition_first_observatory_operation_episodes') THEN
+      IF EXISTS (
+        SELECT 1 FROM draft.condition_first_observatory_subjects sub
+        JOIN draft.condition_first_observatory_studies st ON st.study_id=sub.study_id
+        WHERE sub.subject_id=NEW.subject_id AND st.real_human_data_authorized
+      ) THEN
+        RAISE EXCEPTION 'Fixture cannot reference private human research';
+      END IF;
+    END IF;
+    IF TG_TABLE_NAME IN ('condition_first_observatory_marker_instances',
+                         'condition_first_observatory_operation_episodes') THEN
+      IF EXISTS (
+        SELECT 1 FROM draft.condition_first_observatory_condition_observations obs
+        JOIN draft.condition_first_observatory_studies st ON st.study_id=obs.study_id
+        WHERE obs.observation_id=NEW.observation_id AND st.real_human_data_authorized
+      ) THEN
+        RAISE EXCEPTION 'Fixture cannot reference private human research';
+      END IF;
+    END IF;
     IF EXISTS (SELECT 1 FROM draft.condition_first_observatory_studies st
-        WHERE st.study_id=NEW.study_id AND st.real_human_data_authorized) THEN
+        WHERE st.study_id=NEW.study_id AND st.real_human_data_authorized)
+       OR EXISTS (SELECT 1 FROM draft.condition_first_human_study_admissions_v1
+        WHERE study_id=NEW.study_id) THEN
       RAISE EXCEPTION 'Private human studies cannot disguise real rows as fixtures';
     END IF;
     IF EXISTS (
