@@ -164,7 +164,7 @@ BEGIN
  OR to_regprocedure('titus.radio_publication_entitled_self_v1(uuid,text)') IS NULL
  OR NOT (SELECT relrowsecurity FROM pg_class WHERE oid='titus.radio_publication_receipts_v1'::regclass)
  OR has_table_privilege('authenticated','titus.radio_publication_receipts_v1','SELECT')
- OR has_table_privilege('service_role','titus.radio_verified_artifact_admissions_v1','INSERT')
+ OR CASE WHEN to_regrole('service_role') IS NULL THEN false ELSE has_table_privilege('service_role','titus.radio_verified_artifact_admissions_v1','INSERT') END
  THEN RAISE EXCEPTION 'Radio publication source shape or private ACL changed'; END IF;
  IF EXISTS(SELECT 1 FROM titus.radio_publication_receipts_v1)
  OR EXISTS(SELECT 1 FROM titus.radio_publication_staging_v1)
