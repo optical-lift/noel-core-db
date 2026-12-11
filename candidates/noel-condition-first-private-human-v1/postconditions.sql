@@ -66,6 +66,15 @@ BEGIN
   IF NOT rejected THEN RAISE EXCEPTION 'Unadmitted study activation denial failed'; END IF;
   INSERT INTO draft.condition_first_human_study_admissions_v1(study_id,authorized_by,authorization_reference)
     VALUES(st,'synthetic-test','synthetic://study-consent'),(other_st,'synthetic-test','synthetic://other-study-consent');
+  rejected:=false;
+  BEGIN
+    INSERT INTO draft.condition_first_observatory_subjects(study_id,subject_key,subject_kind,is_fixture)
+      VALUES(st,'pending-fixture','individual',true);
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS msg=MESSAGE_TEXT;
+    rejected:=msg LIKE 'Private human studies cannot disguise%';
+  END;
+  IF NOT rejected THEN RAISE EXCEPTION 'Pending human study fixture denial failed'; END IF;
   UPDATE draft.condition_first_observatory_studies SET status='active_private_human_observation',real_human_data_authorized=true WHERE study_id IN(st,other_st);
   rejected:=false;
   BEGIN
@@ -164,6 +173,16 @@ BEGIN
     VALUES('__validation_human_fixture_compat__','Synthetic fixture','Compatibility only','individual','active_fixture_only') RETURNING study_id INTO fixture_st;
   INSERT INTO draft.condition_first_observatory_subjects(study_id,subject_key,subject_kind,is_fixture)
     VALUES(fixture_st,'synthetic-fixture','individual',true);
+  FOR q,expected IN SELECT * FROM (VALUES
+    (format('INSERT INTO draft.condition_first_observatory_condition_observations(study_id,subject_id,evidence_source_type,condition_domain,is_fixture) VALUES(%s,%s,%L,%L,true)',fixture_st,subj,'fixture','wrong-human-subject'),'Fixture cannot reference private human research%'),
+    (format('INSERT INTO draft.condition_first_observatory_marker_instances(study_id,observation_id,marker_type,marker_state,is_fixture) VALUES(%s,%s,%L,%L,true)',fixture_st,obs,'time_state','wrong-human-observation'),'Fixture cannot reference private human research%'),
+    (format('INSERT INTO draft.condition_first_observatory_operation_episodes(study_id,subject_id,observation_id,operation_key,authorization_state,is_fixture) VALUES(%s,%s,%s,%L,%L,true)',fixture_st,subj,obs,'wrong-human-operation','not_evaluated'),'Fixture cannot reference private human research%')
+  ) AS v(sql,pattern) LOOP
+    rejected:=false;
+    BEGIN EXECUTE q;
+    EXCEPTION WHEN OTHERS THEN GET STACKED DIAGNOSTICS msg=MESSAGE_TEXT; rejected:=msg LIKE expected; END;
+    IF NOT rejected THEN RAISE EXCEPTION 'Cross-study fixture denial % failed; received %',expected,msg; END IF;
+  END LOOP;
   INSERT INTO draft.condition_first_observatory_studies(study_key,study_title,study_purpose,subject_scope,status)
     VALUES('__validation_human_nonhuman_compat__','Synthetic nonhuman','Compatibility only','individual','active_nonhuman_observation') RETURNING study_id INTO live_st;
   INSERT INTO draft.condition_first_living_study_admissions_v1(study_id,authorized_by,authorization_reference)
