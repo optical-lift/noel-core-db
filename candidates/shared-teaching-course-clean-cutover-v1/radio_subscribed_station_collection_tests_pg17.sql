@@ -234,7 +234,7 @@ DECLARE a jsonb;
 BEGIN
  a:=public.titus_radio_publication_workspace_self_api_v1('77777777-7777-4777-8777-777777777777');
  IF jsonb_array_length(a->'eligibleEditions')<>1 OR a->'eligibleEditions'->0->>'artifactRole'<>'listening_mp3'
- OR a->'personId' IS DISTINCT FROM 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+ OR a->>'personId' IS DISTINCT FROM 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
  THEN RAISE EXCEPTION 'first publisher workspace did not return exact audio candidate'; END IF;
  PERFORM public.titus_radio_stage_edition_self_api_v1('77777777-7777-4777-8777-777777777777','f7000000-0000-4000-8000-000000000001','f9000000-0000-4000-8000-000000000001','f9000000-0000-4000-8000-000000000011','f9000000-0000-4000-8000-000000000021','f9000000-0000-4000-8000-000000000091','f9000000-0000-4000-8000-000000000061','f9000000-0000-4000-8000-000000000101');
 END $publisher_workspace_a$;
@@ -244,7 +244,7 @@ DECLARE b jsonb;
 BEGIN
  b:=public.titus_radio_publication_workspace_self_api_v1('88888888-8888-4888-8888-888888888888');
  IF jsonb_array_length(b->'eligibleEditions')<>1 OR b->'eligibleEditions'->0->>'artifactRole'<>'written_pdf'
- OR b->'personId' IS DISTINCT FROM 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
+ OR b->>'personId' IS DISTINCT FROM 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
  THEN RAISE EXCEPTION 'second publisher workspace did not return exact written candidate'; END IF;
  PERFORM public.titus_radio_stage_edition_self_api_v1('88888888-8888-4888-8888-888888888888','f7000000-0000-4000-8000-000000000002','f9000000-0000-4000-8000-000000000002','f9000000-0000-4000-8000-000000000012','f9000000-0000-4000-8000-000000000022','f9000000-0000-4000-8000-000000000092','f9000000-0000-4000-8000-000000000062','f9000000-0000-4000-8000-000000000102');
 END $publisher_workspace_b$;
