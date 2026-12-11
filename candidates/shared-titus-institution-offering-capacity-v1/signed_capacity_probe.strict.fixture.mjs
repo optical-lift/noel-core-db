@@ -186,7 +186,8 @@ export function strictFixture(raceWinner){
       return ok({unit:{text:found.body}});
     }
     if(name==="shared_teaching_private_study_answer_save_self_api_v1"){
-      const learner=learners.find(x=>x.actor.sub===actor.sub);
+      const learner=[...participationByOffer.values()].find(x=>x.actor.sub===actor.sub&&x.offering===offering&&
+        current.get(x.learnerOfferId)&&matchingAdmission(x.learnerOfferId,offering));
       if(!learner||args.p_unit!==unit||args.p_activity!==activity||
          !current.get(learner.learnerOfferId)||
          (capacityByOffering.get(offering)!==null&&!matchingAdmission(learner.learnerOfferId,offering)))return forbidden("42501");
@@ -194,13 +195,15 @@ export function strictFixture(raceWinner){
       return ok({answerRevisionId:id,revisionNumber:args.p_expected_revision+1});
     }
     if(name==="shared_teaching_private_study_answer_read_self_api_v1"){
-      const learner=learners.find(x=>x.actor.sub===actor.sub);
+      const learner=[...participationByOffer.values()].find(x=>x.actor.sub===actor.sub&&x.offering===offering&&
+        current.get(x.learnerOfferId)&&matchingAdmission(x.learnerOfferId,offering));
       if(!learner||!current.get(learner.learnerOfferId)||!matchingAdmission(learner.learnerOfferId,offering))return forbidden("42501");
       const answer=[...submissions.values()].find(x=>x.actor.sub===actor.sub);
       return ok({text:answer?.text??null});
     }
     if(name==="shared_teaching_private_answer_submit_self_api_v1"){
-      const learner=learners.find(x=>x.actor.sub===actor.sub);
+      const learner=[...participationByOffer.values()].find(x=>x.actor.sub===actor.sub&&x.offering===offering&&
+        current.get(x.learnerOfferId)&&matchingAdmission(x.learnerOfferId,offering));
       if(!learner||!current.get(learner.learnerOfferId)||
          (capacityByOffering.get(offering)!==null&&!matchingAdmission(learner.learnerOfferId,offering)))return forbidden("42501");
       const submission=[...submissions.values()].find(x=>x.revision===args.p_answer_revision_id);
