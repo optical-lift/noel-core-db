@@ -349,6 +349,70 @@ BEGIN
  RETURN jsonb_build_object('contractVersion','titus_radio_catalog_v1','personId',actor,'publications',rows);
 END $catalog$;
 
+CREATE FUNCTION public.titus_radio_publication_workspace_self_api_v1(p_ledger_id uuid,p_program_id uuid)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path TO pg_catalog AS $workspace$
+DECLARE authority jsonb; actor uuid; rows jsonb; at_time timestamptz:=clock_timestamp();
+BEGIN
+ IF p_ledger_id IS NULL OR p_program_id IS NULL THEN
+  RAISE EXCEPTION 'publisher context required' USING ERRCODE='22023';
+ END IF;
+ authority:=titus.require_radio_operator_self_v1(p_ledger_id,'stage_edition');
+ actor:=(authority->>'personId')::uuid;
+ PERFORM titus.require_radio_operator_self_v1(p_ledger_id,'publish_edition');
+ IF actor IS NULL THEN RAISE EXCEPTION 'current publisher required' USING ERRCODE='42501'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM ledger.ledgers WHERE id=p_ledger_id AND ledger_state='active' AND retired_at IS NULL)
+ OR NOT EXISTS(SELECT 1 FROM titus.radio_programs_v1 p JOIN titus.radio_stations_v1 st
+   ON st.station_id=p.station_id AND st.ledger_id=p_ledger_id
+   WHERE p.program_id=p_program_id AND p.retired_at IS NULL AND st.retired_at IS NULL)
+ THEN RAISE EXCEPTION 'current publisher program unavailable' USING ERRCODE='42501'; END IF;
+ SELECT coalesce(jsonb_agg(jsonb_build_object('workId',x.work_id,'expressionId',x.expression_id,
+  'editionId',x.manifestation_id,'artifactAdmissionId',x.admission_id,'artifactRole',x.artifact_role,
+  'rightId',x.right_id,'title',x.title) ORDER BY x.title,x.manifestation_id),'[]'::jsonb)
+ INTO rows FROM (
+  SELECT DISTINCT w.id work_id,e.id expression_id,m.id manifestation_id,a.admission_id,
+   a.artifact_role,r.right_id,w.canonical_label title
+  FROM wnph.historical_works w
+  JOIN wnph.expressions e ON e.work_id=w.id
+  JOIN wnph.expression_manifestations em ON em.expression_id=e.id
+  JOIN wnph.manifestations m ON m.id=em.manifestation_id AND m.status='established'
+  JOIN titus.radio_distribution_rights_v1 r ON r.work_id=w.id AND r.expression_id=e.id
+   AND r.manifestation_id=m.id AND r.valid_from<=at_time AND (r.valid_until IS NULL OR r.valid_until>at_time)
+   AND 'private_catalog'=ANY(r.permitted_operations)
+   AND NOT EXISTS(SELECT 1 FROM titus.radio_distribution_rights_v1 n WHERE n.supersedes_right_id=r.right_id)
+  JOIN wnph.rights_components c ON c.id=r.rights_component_id
+  JOIN wnph.rights_determinations d ON d.id=c.determination_id AND d.overall_status='cleared'
+  JOIN titus.radio_verified_artifact_admissions_v1 a ON a.work_id=w.id AND a.expression_id=e.id AND a.manifestation_id=m.id
+   AND a.artifact_sha256=a.readback_sha256
+  JOIN transcript_core.delivery_package_artifacts b ON b.delivery_package_id=a.delivery_package_id
+   AND b.asset_id=a.asset_id AND b.artifact_sha256=a.artifact_sha256 AND b.byte_size=a.byte_size
+   AND b.source_master_sha256=a.source_master_sha256 AND b.export_receipt_sha256=a.export_receipt_sha256
+  JOIN transcript_core.assets asset ON asset.id=a.asset_id AND asset.storage_bucket='generated-renders'
+   AND asset.content_hash=a.artifact_sha256 AND asset.byte_size=a.byte_size
+  WHERE c.component_status IN ('public_domain','reuse_permitted','licensed')
+   AND c.supersedes_component_id IS NULL AND d.supersedes_determination_id IS NULL
+   AND c.rationale IS NOT NULL AND btrim(c.rationale)<>''
+   AND ((c.work_id=w.id AND c.expression_id IS NULL AND c.manifestation_id IS NULL)
+    OR (c.expression_id=e.id AND c.work_id IS NULL AND c.manifestation_id IS NULL)
+    OR (c.manifestation_id=m.id AND c.work_id IS NULL AND c.expression_id IS NULL))
+   AND ((a.artifact_role='listening_mp3' AND asset.mime_type='audio/mpeg'
+      AND 'private_stream'=ANY(r.permitted_operations))
+    OR (a.artifact_role='written_pdf' AND asset.mime_type='application/pdf'
+      AND 'private_read'=ANY(r.permitted_operations)))
+  ORDER BY w.canonical_label,m.id LIMIT 101
+ ) x;
+ IF jsonb_array_length(rows)>100 THEN RAISE EXCEPTION 'publisher workspace exceeds response bound' USING ERRCODE='54000'; END IF;
+ RETURN jsonb_build_object('contractVersion','titus_radio_publication_workspace_v1',
+  'personId',actor,'ledgerId',p_ledger_id,'programId',p_program_id,'eligibleEditions',rows);
+END $workspace$;
+REVOKE ALL ON FUNCTION public.titus_radio_publication_workspace_self_api_v1(uuid,uuid) FROM PUBLIC,anon,authenticated;
+DO $workspace_acl$
+BEGIN
+ IF to_regrole('service_role') IS NOT NULL THEN
+  EXECUTE 'REVOKE ALL ON FUNCTION public.titus_radio_publication_workspace_self_api_v1(uuid,uuid) FROM service_role';
+ END IF;
+END $workspace_acl$;
+GRANT EXECUTE ON FUNCTION public.titus_radio_publication_workspace_self_api_v1(uuid,uuid) TO authenticated;
+
 REVOKE ALL ON FUNCTION public.titus_radio_stage_edition_self_api_v1(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid),
  public.titus_radio_catalog_self_api_v1(uuid) FROM PUBLIC,anon,authenticated;
 DO $api_acl$
