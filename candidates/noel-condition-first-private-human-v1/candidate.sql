@@ -59,7 +59,7 @@ BEGIN
   NEW.authorized_at:=clock_timestamp();
   IF TG_TABLE_NAME='condition_first_human_study_admissions_v1' THEN
     SELECT status,subject_scope,real_human_data_authorized INTO st
-      FROM draft.condition_first_observatory_studies WHERE study_id=NEW.study_id FOR SHARE;
+      FROM draft.condition_first_observatory_studies WHERE study_id=NEW.study_id FOR UPDATE;
     IF NOT FOUND OR st.status NOT IN ('designed','registered') OR st.real_human_data_authorized
        OR st.subject_scope NOT IN ('individual','mixed')
        OR EXISTS (SELECT 1 FROM draft.condition_first_living_study_admissions_v1 WHERE study_id=NEW.study_id)
@@ -118,6 +118,22 @@ CREATE TRIGGER guard_condition_first_human_study_admission_v1 BEFORE INSERT OR U
 CREATE TRIGGER guard_condition_first_human_subject_consent_v1 BEFORE INSERT OR UPDATE OR DELETE
   ON draft.condition_first_human_subject_consents_v1 FOR EACH ROW
   EXECUTE FUNCTION draft.guard_condition_first_human_admission_history_v1();
+
+-- Keep nonhuman admission separate, including a pending human admission.
+CREATE FUNCTION draft.guard_condition_first_nonhuman_admission_separation_v1()
+RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,draft AS $body$
+BEGIN
+  PERFORM 1 FROM draft.condition_first_observatory_studies WHERE study_id=NEW.study_id FOR SHARE;
+  IF EXISTS (SELECT 1 FROM draft.condition_first_human_study_admissions_v1 WHERE study_id=NEW.study_id)
+     OR EXISTS (SELECT 1 FROM draft.condition_first_observatory_studies WHERE study_id=NEW.study_id AND real_human_data_authorized) THEN
+    RAISE EXCEPTION 'Nonhuman admission cannot overlap a private human admission';
+  END IF;
+  RETURN NEW;
+END;
+$body$;
+CREATE TRIGGER guard_condition_first_nonhuman_admission_separation_v1 BEFORE INSERT
+  ON draft.condition_first_living_study_admissions_v1 FOR EACH ROW
+  EXECUTE FUNCTION draft.guard_condition_first_nonhuman_admission_separation_v1();
 
 CREATE FUNCTION draft.guard_condition_first_human_study_state_v1()
 RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,draft AS $body$
@@ -333,12 +349,14 @@ CREATE TABLE draft.condition_first_human_packets_v1 (
   source_reference text NOT NULL CHECK (btrim(source_reference)<>''),
   source_fidelity text NOT NULL CHECK (source_fidelity IN ('verbatim','summary','partial','structured_original')),
   source_event_at timestamptz,
+  source_temporality text NOT NULL DEFAULT 'undetermined' CHECK (source_temporality IN ('contemporaneous','retrospective','undetermined')),
   prospective_from timestamptz,
   recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   body_text text,
   structured_payload jsonb NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(structured_payload)='object'),
   CHECK (coalesce(btrim(body_text),'')<>'' OR structured_payload<>'{}'::jsonb),
-  CHECK (prospective_from IS NULL OR (record_kind='reading' AND prospective_from>=recorded_at)),
+  CHECK (source_event_at IS NULL OR source_event_at<=recorded_at),
+  CHECK (prospective_from IS NULL OR (record_kind='reading' AND source_temporality='contemporaneous' AND prospective_from>=recorded_at)),
   UNIQUE(study_id,subject_id,target_date,record_key),
   UNIQUE(study_id,subject_id,target_date,packet_id),
   FOREIGN KEY(study_id,subject_id,target_date,parent_packet_id)
@@ -360,6 +378,7 @@ BEGIN
   IF NEW.prospective_from IS NOT NULL AND
     (NEW.prospective_from<NEW.recorded_at OR (NEW.prospective_from AT TIME ZONE NEW.timezone_name)::date<>NEW.target_date
      OR NEW.source_fidelity NOT IN ('verbatim','structured_original')
+     OR NEW.source_temporality<>'contemporaneous'
      OR EXISTS (SELECT 1 FROM draft.condition_first_human_packets_v1
        WHERE study_id=NEW.study_id AND subject_id=NEW.subject_id AND target_date=NEW.target_date
          AND record_kind IN ('response','observation','adjudication'))
@@ -404,6 +423,7 @@ REVOKE ALL ON FUNCTION draft.guard_condition_first_human_admission_history_v1(),
   draft.require_condition_first_human_consent_v1(bigint,text),
   draft.require_condition_first_human_subject_v1(bigint,bigint),
   draft.guard_condition_first_human_study_state_v1(),
+  draft.guard_condition_first_nonhuman_admission_separation_v1(),
   draft.guard_condition_first_human_source_delete_v1(),
   draft.guard_condition_first_human_packet_v1(),
   draft.guard_condition_first_real_human_rows()
