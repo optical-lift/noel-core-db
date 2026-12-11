@@ -192,7 +192,10 @@ BEGIN
  AND r.manifestation_id=p_manifestation_id AND r.valid_from<=at_time
  AND (r.valid_until IS NULL OR r.valid_until>at_time)
  AND 'private_catalog'=ANY(r.permitted_operations)
- AND 'private_stream'=ANY(r.permitted_operations)
+ AND EXISTS(SELECT 1 FROM titus.radio_verified_artifact_admissions_v1 ax
+   WHERE ax.admission_id=p_artifact_admission_id AND
+   ((ax.artifact_role='listening_mp3' AND 'private_stream'=ANY(r.permitted_operations))
+    OR (ax.artifact_role='written_pdf' AND 'private_read'=ANY(r.permitted_operations))))
  AND NOT EXISTS(SELECT 1 FROM titus.radio_distribution_rights_v1 successor
    WHERE successor.supersedes_right_id=r.right_id)
  FOR SHARE;
@@ -268,14 +271,35 @@ BEGIN
  WHERE admission_id=p_artifact_admission_id AND work_id=p_work_id
  AND expression_id=p_expression_id AND manifestation_id=p_manifestation_id FOR SHARE;
  IF admission.admission_id IS NULL THEN RAISE EXCEPTION 'verified artifact unavailable' USING ERRCODE='42501'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM transcript_core.delivery_package_artifacts b
+  JOIN transcript_core.assets asset ON asset.id=b.asset_id AND asset.storage_bucket='generated-renders'
+   AND asset.content_hash=b.artifact_sha256 AND asset.byte_size=b.byte_size
+  WHERE b.delivery_package_id=admission.delivery_package_id AND b.asset_id=admission.asset_id
+   AND b.artifact_sha256=admission.artifact_sha256 AND b.byte_size=admission.byte_size
+   AND b.source_master_sha256=admission.source_master_sha256
+   AND b.export_receipt_sha256=admission.export_receipt_sha256
+   AND ((admission.artifact_role='listening_mp3' AND asset.mime_type='audio/mpeg')
+     OR (admission.artifact_role='written_pdf' AND asset.mime_type='application/pdf')))
+ THEN RAISE EXCEPTION 'verified artifact role or export correspondence unavailable' USING ERRCODE='42501'; END IF;
  SELECT * INTO right_row FROM titus.radio_distribution_rights_v1 r
  WHERE r.right_id=p_right_id AND r.work_id=p_work_id AND r.expression_id=p_expression_id
  AND r.manifestation_id=p_manifestation_id AND r.valid_from<=clock_timestamp()
  AND (r.valid_until IS NULL OR r.valid_until>clock_timestamp())
- AND 'private_catalog'=ANY(r.permitted_operations) AND 'private_stream'=ANY(r.permitted_operations)
+ AND 'private_catalog'=ANY(r.permitted_operations)
+ AND ((admission.artifact_role='listening_mp3' AND 'private_stream'=ANY(r.permitted_operations))
+  OR (admission.artifact_role='written_pdf' AND 'private_read'=ANY(r.permitted_operations)))
  AND NOT EXISTS(SELECT 1 FROM titus.radio_distribution_rights_v1 n WHERE n.supersedes_right_id=r.right_id)
  FOR SHARE;
  IF right_row.right_id IS NULL THEN RAISE EXCEPTION 'current exact distribution right unavailable' USING ERRCODE='42501'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM wnph.rights_components c JOIN wnph.rights_determinations d ON d.id=c.determination_id
+  WHERE c.id=right_row.rights_component_id AND d.overall_status='cleared'
+   AND c.component_status IN ('public_domain','reuse_permitted','licensed')
+   AND c.supersedes_component_id IS NULL AND d.supersedes_determination_id IS NULL
+   AND c.rationale IS NOT NULL AND btrim(c.rationale)<>''
+   AND ((c.work_id=p_work_id AND c.expression_id IS NULL AND c.manifestation_id IS NULL)
+    OR (c.expression_id=p_expression_id AND c.work_id IS NULL AND c.manifestation_id IS NULL)
+    OR (c.manifestation_id=p_manifestation_id AND c.work_id IS NULL AND c.expression_id IS NULL)))
+ THEN RAISE EXCEPTION 'source-backed exact rights evidence is not cleared' USING ERRCODE='42501'; END IF;
  IF NOT EXISTS(SELECT 1 FROM wnph.expressions e WHERE e.id=p_expression_id AND e.work_id=p_work_id)
  OR NOT EXISTS(SELECT 1 FROM wnph.expression_manifestations em
    WHERE em.expression_id=p_expression_id AND em.manifestation_id=p_manifestation_id)
