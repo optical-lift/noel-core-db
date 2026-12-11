@@ -42,7 +42,13 @@ CREATE TABLE titus.radio_distribution_rights_v1 (
 CREATE UNIQUE INDEX radio_distribution_rights_active_key_v1
  ON titus.radio_distribution_rights_v1(right_key) WHERE supersedes_right_id IS NULL;
 ALTER TABLE titus.radio_distribution_rights_v1 ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON titus.radio_distribution_rights_v1 FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON titus.radio_distribution_rights_v1 FROM PUBLIC,anon,authenticated;
+DO $service_role_acl$
+BEGIN
+ IF to_regrole('service_role') IS NOT NULL THEN
+  EXECUTE 'REVOKE ALL ON titus.radio_distribution_rights_v1 FROM service_role';
+ END IF;
+END $service_role_acl$;
 
 -- This receipt is inserted only by the approved signed producer/verification
 -- carrier after private Storage readback. No client INSERT/UPDATE/DELETE path.
@@ -66,7 +72,13 @@ CREATE TABLE titus.radio_verified_artifact_admissions_v1 (
  UNIQUE(admission_id,work_id,expression_id,manifestation_id)
 );
 ALTER TABLE titus.radio_verified_artifact_admissions_v1 ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON titus.radio_verified_artifact_admissions_v1 FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON titus.radio_verified_artifact_admissions_v1 FROM PUBLIC,anon,authenticated;
+DO $service_role_acl$
+BEGIN
+ IF to_regrole('service_role') IS NOT NULL THEN
+  EXECUTE 'REVOKE ALL ON titus.radio_verified_artifact_admissions_v1 FROM service_role';
+ END IF;
+END $service_role_acl$;
 
 -- A staging record is private and has no catalog or delivery effect.
 CREATE TABLE titus.radio_publication_staging_v1 (
@@ -84,7 +96,13 @@ CREATE TABLE titus.radio_publication_staging_v1 (
  UNIQUE(staging_id,work_id,expression_id,manifestation_id,artifact_admission_id)
 );
 ALTER TABLE titus.radio_publication_staging_v1 ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON titus.radio_publication_staging_v1 FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON titus.radio_publication_staging_v1 FROM PUBLIC,anon,authenticated;
+DO $service_role_acl$
+BEGIN
+ IF to_regrole('service_role') IS NOT NULL THEN
+  EXECUTE 'REVOKE ALL ON titus.radio_publication_staging_v1 FROM service_role';
+ END IF;
+END $service_role_acl$;
 
 -- The publication receipt is the atomic Publish transition. Immutable receipt
 -- makes one completed command immediately catalog-eligible; staging alone is
@@ -112,7 +130,13 @@ CREATE TABLE titus.radio_publication_receipts_v1 (
  UNIQUE(publisher_person_id,request_id)
 );
 ALTER TABLE titus.radio_publication_receipts_v1 ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON titus.radio_publication_receipts_v1 FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON titus.radio_publication_receipts_v1 FROM PUBLIC,anon,authenticated;
+DO $service_role_acl$
+BEGIN
+ IF to_regrole('service_role') IS NOT NULL THEN
+  EXECUTE 'REVOKE ALL ON titus.radio_publication_receipts_v1 FROM service_role';
+ END IF;
+END $service_role_acl$;
 
 CREATE FUNCTION titus.reject_radio_publication_mutation_v1()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $immutable$
@@ -450,7 +474,13 @@ CREATE TABLE titus.radio_listening_cursors_v1 (
  PRIMARY KEY(person_id,publication_id)
 );
 ALTER TABLE titus.radio_listening_cursors_v1 ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON titus.radio_listening_cursors_v1 FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON titus.radio_listening_cursors_v1 FROM PUBLIC,anon,authenticated;
+DO $service_role_acl$
+BEGIN
+ IF to_regrole('service_role') IS NOT NULL THEN
+  EXECUTE 'REVOKE ALL ON titus.radio_listening_cursors_v1 FROM service_role';
+ END IF;
+END $service_role_acl$;
 
 CREATE FUNCTION public.titus_radio_listening_cursor_self_api_v1(
  p_publication_id uuid,p_position_seconds numeric DEFAULT NULL)
