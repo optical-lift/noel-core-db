@@ -265,8 +265,9 @@ export function strictFixture(raceWinner){
       if(args.p_action==="accept"&&participationByOffer.has(args.p_offer)){
         current.set(args.p_offer,true);return ok({});
       }
-      if(args.p_offer!==participant.learnerOfferId||args.p_action!=="withdraw")return forbidden("42501");
-      current.set(participant.learnerOfferId,false);return ok({});
+      const relationship=participationByOffer.get(args.p_offer);
+      if(!relationship||relationship.actor.sub!==actor.sub||args.p_action!=="withdraw")return forbidden("42501");
+      current.set(args.p_offer,false);return ok({});
     }
     if(name==="titus_institution_account_withdraw_self_api_v1"){
       const participant=learners.find(p=>p.actor.sub===actor.sub);
