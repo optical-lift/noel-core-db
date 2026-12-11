@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
 import {mkdtempSync,writeFileSync,rmSync} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -126,7 +127,7 @@ globalThis.__TITUS_CAPACITY_REGRESSION_DEPS__={
   original:{...fixture.sealedClasses[0],body:fixture.sealedClasses[0].body,scheduleUnits:fixture.sealedClasses,
    snapshotId:fixture.sealedClasses[0].snapshotId},assertOriginsUnchanged:async()=>true}),
  verifySignedEditionRights:async()=>true,
- verifyInstitutionOffering:async()=>{offeringCount++;return offeringCount===1?{offering:fixture.offering,right:uuid(508)}:{offering:fixture.otherOffering,right:uuid(508)};},
+ verifyInstitutionOffering:async()=>{offeringCount++;return offeringCount===1?{offering:fixture.offering,right:uuid(508)}:{offering:fixture.otherOffering,right:uuid(509)};},
  verifyInstitutionParticipation:async({offering})=>{participationCount++;const second=offering===fixture.otherOffering;
   return {teacherOffer:{p_request:second?fixture.otherTeacherOffer:fixture.teacherOffer},
    learnerOffer:{p_request:second?fixture.otherParticipant.learnerOfferId:fixture.baseLearnerOffer},
@@ -141,7 +142,7 @@ try{
  const originalCwd=process.cwd(),originalLog=console.log;
  for(const raceWinner of [0,1]){
   process.env.RACE_WINNER=String(raceWinner);
-  process.env.RUN_SIGNED_SCHEDULE_PROBE='1';process.env.RUN_SIGNED_CAPACITY_PROBE='1';process.env.UNIVERSAL_RECURRENCE_PROOF='0';
+  process.env.RUN_SIGNED_SCHEDULE_PROBE='1';process.env.RUN_SIGNED_CAPACITY_PROBE='1';process.env.UNIVERSAL_RECURRENCE_PROOF='1';
   process.on('uncaughtException',error=>{process.stderr.write(String(error?.stack??error)+'\n');process.stderr.write(JSON.stringify({admissions:globalThis.__CAPACITY_FIXTURE__?.admissions?.length,tail:globalThis.__CAPACITY_RESULTS__?.slice(-6)})+'\n');});
   await import(pathToFileURL(preload).href+'?race='+raceWinner);
   process.chdir(overlay);
@@ -149,12 +150,35 @@ try{
   try{await import(pathToFileURL(driver).href+'?run='+raceWinner);}
   finally{console.log=originalLog;process.chdir(originalCwd);}
   if(process.exitCode===1)originalLog('DEBUG connected fixture',JSON.stringify({admissions:globalThis.__CAPACITY_FIXTURE__.admissions,tail:globalThis.__CAPACITY_FIXTURE__.rpcTrace.slice(-12)}));
-  assert(receipts.some(x=>x.startsWith('PASS capacity phase-one: 21 independently authenticated and consented learners')),
-    'exact connected phase-one receipt required');
-  assert(receipts.some(x=>x.startsWith('PASS signed schedule fixture: authorized recurrence creation and materialization')),
-    'exact accepted scheduling receipt required');
-  assert(receipts.some(x=>x.startsWith('PASS signed Offering capacity: 21 consented learners, exact 20-place serialized admission')),
-    'exact capacity receipt required');
+  assert.deepEqual(receipts,[
+    'PASS capacity phase-one: 21 independently authenticated and consented learners, pre-capacity invitations, sealed Classes, active calendar bindings, Offering/Class associations, and positive Class/schedule disclosure',
+    'PASS signed schedule fixture: authorized recurrence creation and materialization, exact 15-session associations, sealed-Class disclosure, cross-Offering denial, and inactive-binding denial',
+    'PASS signed Offering capacity: 21 consented learners, exact 20-place serialized admission, historical custody, explicit release, independent authority termination, and personal teaching compatibility',
+    'PASS signed recurrence concurrency, replay, calendar privacy, recurrence discovery, and unauthorized materialization denial'
+  ],'exact four connected receipts and order required');
  }
+ const receiptCases=spawnSync('python3',['-c',String.raw`
+import importlib.util,json,sys
+spec=importlib.util.spec_from_file_location("derived_capacity_validator",sys.argv[1])
+mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
+phase="PASS capacity phase-one: 21 independently authenticated and consented learners, pre-capacity invitations, sealed Classes, active calendar bindings, Offering/Class associations, and positive Class/schedule disclosure"
+schedule="PASS signed schedule fixture: authorized recurrence creation and materialization, exact 15-session associations, sealed-Class disclosure, cross-Offering denial, and inactive-binding denial"
+capacity="PASS signed Offering capacity: 21 consented learners, exact 20-place serialized admission, historical custody, explicit release, independent authority termination, and personal teaching compatibility"
+recurrence="PASS signed recurrence concurrency, replay, calendar privacy, recurrence discovery, and unauthorized materialization denial"
+valid=[phase,schedule,capacity,recurrence]
+cases=[("all four ordered",valid,0,True),("missing recurrence",valid[:3],0,False),
+ ("missing capacity",[phase,schedule,recurrence],0,False),("duplicate",valid+[recurrence],0,False),
+ ("extra output",valid+["PASS unrelated"],0,False),("wrong order",[phase,capacity,schedule,recurrence],0,False),
+ ("failed execution",valid,1,False)]
+for name,lines,status,accepted in cases:
+ try:mod.validate_capacity_receipts(lines,phase,status)
+ except AssertionError:
+  if accepted:raise SystemExit("valid receipts rejected: "+name)
+ else:
+  if not accepted:raise SystemExit("invalid receipt set accepted: "+name)
+print("PASS exact four-receipt validator: valid ordered set accepted; missing, duplicate, extra, reordered, and failed outputs rejected")
+`,path.join(overlay,'candidates/shared-titus-institution-delivery-rights-v1/validate-titus-institution-signed-local.py')],{encoding:'utf8'});
+ assert.equal(receiptCases.status,0,receiptCases.stderr||receiptCases.stdout);
+ console.log(receiptCases.stdout.trim());
  console.log('PASS connected capacity driver: exact extracted scenario, two-phase runner and signed probe completed for both final-place outcomes; loopback, public API profile, fixture ordering, schema reload and exact receipts enforced.');
 } finally {rmSync(temp,{recursive:true,force:true});}

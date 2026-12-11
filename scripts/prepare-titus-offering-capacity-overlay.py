@@ -11,14 +11,14 @@ CAPACITY_PINS={
  'prepare_signed_capacity_learners.mjs':'5e38d6dec68bf4bf8546eadcd6c338045db52707',
  'run_signed_capacity_clone.mjs':'938018a0b64a1278e5509e101425c31fc1112a4b',
  'signed_capacity_probe.mjs':'5d4b8f2a2fe253151f20f10cb74190b3bea92d4d',
- 'signed_capacity_probe.strict.test.mjs':'3ba3ae6791bb680bf1c31b4bd4ba0f489fcad407',
- 'signed_capacity_probe.strict.fixture.mjs':'995e0a0cb98d464cef19b7822624ae2eea0a6cab',
+ 'signed_capacity_probe.strict.test.mjs':'1354b6f109a2d73d4e12e64568ff61931850b5e6',
+ 'signed_capacity_probe.strict.fixture.mjs':'3acb76bba80d7c89939af60be779a5280fc5d69d',
  'two_phase_runner.strict.test.mjs':'38854b4f3531b5ea200da6be1013a857ce12ae90',
 }
 DERIVED_PINS={
  'signed_participation_probe.mjs':'7308cf4f97d963d0c4de25538ce80049ba72e539',
  'run_institution_scenario.mjs':'9d8cc228654440c47957a4aae013502ddd0bdcca',
- 'validate-titus-institution-signed-local.py':'16924e7aad4069c2a3c3e442134600c7c3adf1f2',
+ 'validate-titus-institution-signed-local.py':'502492263f45dea2561d2e427d85b1d568d3b9c9',
  'signed_schedule_probe.mjs':'66c919981be177f02495960ec569bd9a85aeb85c',
 }
 PHASE_ONE_TOKENS=(
@@ -222,6 +222,14 @@ const denyCross=async(actor,name,params)=>{'''
  # Return full class session list for exact second-Offering association in the derived source.
  # Extend signed local identity fixture with 21 isolated local auth sessions.
  validator=matrix_out/'validate-titus-institution-signed-local.py';v=validator.read_text()
+ v=once(v,'def main():','''def validate_capacity_receipts(output_lines, expected_phase_one, returncode):
+    exact=[expected_phase_one,
+      "PASS signed schedule fixture: authorized recurrence creation and materialization, exact 15-session associations, sealed-Class disclosure, cross-Offering denial, and inactive-binding denial",
+      "PASS signed Offering capacity: 21 consented learners, exact 20-place serialized admission, historical custody, explicit release, independent authority termination, and personal teaching compatibility",
+      "PASS signed recurrence concurrency, replay, calendar privacy, recurrence discovery, and unauthorized materialization denial"]
+    check(returncode==0 and output_lines==exact,"missing exact four ordered capacity acceptance receipts: missing, duplicated, reordered, failed, or unexpected output")
+    return exact
+def main():''','share exact receipt validation with the connected regression')
  v=once(v,"roles = ('author','learner','outsider','administrator','manager','teacher','unadmittedRoot')",
   "roles = ('author','learner','outsider','administrator','manager','teacher','unadmittedRoot') + tuple('capacityLearner'+str(i).zfill(2) for i in range(1,22))",
   'separate authenticated capacity learners')
@@ -231,8 +239,8 @@ const denyCross=async(actor,name,params)=>{'''
   'expected="PASS signed institutional rights, personal compatibility, two-Offering isolation, issuance, private writing, submission discovery, feedback, withdrawal and competing issue/withdrawal"\n    if os.getenv("RUN_SIGNED_CAPACITY_PROBE")=="1":\n        expected="PASS capacity phase-one: 21 independently authenticated and consented learners, pre-capacity invitations, sealed Classes, active calendar bindings, Offering/Class associations, and positive Class/schedule disclosure"\n    elif os.getenv("RUN_SIGNED_SCHEDULE_PROBE")=="1":\n        expected += "; signed scheduling acceptance passed"',
   'scope receipt to capacity operations actually executed')
  v=once(v,'    output_lines=run.stdout.strip().splitlines()\n    check(len(output_lines)==2 and output_lines[0]==expected and output_lines[1]=="PASS signed recurrence concurrency, replay, calendar privacy, recurrence discovery, and unauthorized materialization denial","missing separate signed recurrence/privacy receipt")\n    Path(a.output).write_text(expected+"\\n",encoding="utf-8")\n    Path(a.output).with_name("titus-signed-recurrence-receipt.txt").write_text(output_lines[1]+"\\n",encoding="utf-8")',
-  '    output_lines=run.stdout.strip().splitlines()\n    recurrence_receipt="PASS signed schedule fixture: authorized recurrence creation and materialization, exact 15-session associations, sealed-Class disclosure, cross-Offering denial, and inactive-binding denial"\n    if os.getenv("RUN_SIGNED_CAPACITY_PROBE")=="1":\n        check(len(output_lines)==3 and output_lines[0]==expected and output_lines[1]==recurrence_receipt and output_lines[2]=="PASS signed Offering capacity: 21 consented learners, exact 20-place serialized admission, historical custody, explicit release, independent authority termination, and personal teaching compatibility","missing exact capacity acceptance receipts")\n        Path(a.output).with_name("titus-offering-capacity-receipt.txt").write_text(output_lines[2]+"\\n",encoding="utf-8")\n    else:\n        check(len(output_lines)==2 and output_lines[0]==expected and output_lines[1]==recurrence_receipt,"missing separate signed recurrence/privacy receipt")\n    Path(a.output).write_text(expected+"\\n",encoding="utf-8")\n    Path(a.output).with_name("titus-signed-recurrence-receipt.txt").write_text(output_lines[1]+"\\n",encoding="utf-8")',
-  'separate exact capacity acceptance receipts')
+  '    output_lines=run.stdout.strip().splitlines()\n    schedule_receipt="PASS signed schedule fixture: authorized recurrence creation and materialization, exact 15-session associations, sealed-Class disclosure, cross-Offering denial, and inactive-binding denial"\n    recurrence_receipt="PASS signed recurrence concurrency, replay, calendar privacy, recurrence discovery, and unauthorized materialization denial"\n    if os.getenv("RUN_SIGNED_CAPACITY_PROBE")=="1":\n        capacity_receipt="PASS signed Offering capacity: 21 consented learners, exact 20-place serialized admission, historical custody, explicit release, independent authority termination, and personal teaching compatibility"\n        validate_capacity_receipts(output_lines,expected,run.returncode)\n        Path(a.output).with_name("titus-signed-schedule-fixture-receipt.txt").write_text(output_lines[1]+"\\n",encoding="utf-8")\n        Path(a.output).with_name("titus-offering-capacity-receipt.txt").write_text(output_lines[2]+"\\n",encoding="utf-8")\n        Path(a.output).with_name("titus-signed-recurrence-concurrency-receipt.txt").write_text(output_lines[3]+"\\n",encoding="utf-8")\n    else:\n        check(run.returncode==0 and len(output_lines)==2 and output_lines==[expected,recurrence_receipt],"missing separate signed recurrence/privacy receipt")\n        Path(a.output).with_name("titus-signed-recurrence-receipt.txt").write_text(output_lines[1]+"\\n",encoding="utf-8")\n    Path(a.output).write_text(expected+"\\n",encoding="utf-8")',
+  'separate exact capacity acceptance receipts and scoped proof artifacts')
  # Pass parent's capacity flag through the validator child process.
  v=once(v,'run=subprocess.run(["node",str(child)],input=json.dumps(payload),text=True,capture_output=True,timeout=180,env={**os.environ,"UNIVERSAL_RECURRENCE_PROOF":"1"})',
   'run=subprocess.run(["node",str(child)],input=json.dumps(payload),text=True,capture_output=True,timeout=300,env={**os.environ,"UNIVERSAL_RECURRENCE_PROOF":"1"})',
