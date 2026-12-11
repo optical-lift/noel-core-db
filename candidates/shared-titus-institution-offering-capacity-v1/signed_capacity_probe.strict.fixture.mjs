@@ -198,7 +198,7 @@ export function strictFixture(raceWinner){
       const learner=[...participationByOffer.values()].find(x=>x.actor.sub===actor.sub&&x.offering===offering&&
         current.get(x.learnerOfferId)&&matchingAdmission(x.learnerOfferId,offering));
       if(!learner||!current.get(learner.learnerOfferId)||!matchingAdmission(learner.learnerOfferId,offering))return forbidden("42501");
-      const answer=[...submissions.values()].find(x=>x.actor.sub===actor.sub);
+      const answer=[...submissions.values()].reverse().find(x=>x.actor.sub===actor.sub);
       return ok({text:answer?.text??null});
     }
     if(name==="shared_teaching_private_answer_submit_self_api_v1"){
