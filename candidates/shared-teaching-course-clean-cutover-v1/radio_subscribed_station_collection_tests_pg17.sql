@@ -147,6 +147,7 @@ CREATE TABLE transcript_core.delivery_package_artifacts(
  delivery_package_id uuid REFERENCES transcript_core.delivery_packages(id),
  asset_id uuid REFERENCES transcript_core.assets(id), artifact_sha256 text, byte_size bigint,
  source_master_sha256 text, export_receipt_sha256 text);
+CREATE TABLE IF NOT EXISTS reality.responsibility_relations(id uuid PRIMARY KEY);
 CREATE FUNCTION titus.require_radio_operator_self_v1(uuid,text)
 RETURNS jsonb LANGUAGE sql STABLE AS $test$ SELECT '{}'::jsonb $test$;
 
