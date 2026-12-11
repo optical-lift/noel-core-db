@@ -146,7 +146,7 @@ CREATE TABLE transcript_core.delivery_package_artifacts(
  asset_id uuid REFERENCES transcript_core.assets(id), artifact_sha256 text, byte_size bigint,
  source_master_sha256 text, export_receipt_sha256 text);
 CREATE FUNCTION titus.require_radio_operator_self_v1(uuid,text)
-RETURNS jsonb LANGUAGE sql STABLE AS $ SELECT '{}'::jsonb $;
+RETURNS jsonb LANGUAGE sql STABLE AS $test$ SELECT '{}'::jsonb $test$;
 
 \i /source/candidates/shared-teaching-course-clean-cutover-v1/radio_publication_circulation_candidate.sql
 
