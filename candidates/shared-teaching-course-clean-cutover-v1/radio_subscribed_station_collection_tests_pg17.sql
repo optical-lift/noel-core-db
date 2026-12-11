@@ -133,11 +133,11 @@ CREATE TABLE wnph.manifestations(
 CREATE TABLE wnph.expression_manifestations(
  id uuid PRIMARY KEY, expression_id uuid NOT NULL REFERENCES wnph.expressions(id),
  manifestation_id uuid NOT NULL REFERENCES wnph.manifestations(id));
-CREATE TABLE wnph.rights_determinations(id uuid PRIMARY KEY,overall_status text NOT NULL);
+CREATE TABLE wnph.rights_determinations(id uuid PRIMARY KEY,overall_status text NOT NULL,supersedes_determination_id uuid);
 CREATE TABLE wnph.rights_components(
  id uuid PRIMARY KEY, determination_id uuid NOT NULL REFERENCES wnph.rights_determinations(id),
  component_status text NOT NULL, work_id uuid, expression_id uuid, manifestation_id uuid,
- rationale text);
+ rationale text,supersedes_component_id uuid);
 CREATE SCHEMA transcript_core;
 CREATE TABLE transcript_core.delivery_packages(id uuid PRIMARY KEY);
 CREATE TABLE transcript_core.assets(id uuid PRIMARY KEY,storage_bucket text,storage_path text,content_hash text,byte_size bigint,mime_type text);
@@ -156,7 +156,7 @@ RETURNS jsonb LANGUAGE sql STABLE AS $test$ SELECT '{}'::jsonb $test$;
 DO $radio_publication_shape$
 BEGIN
  IF to_regprocedure('public.titus_radio_publish_edition_self_api_v1(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid)') IS NULL
- OR to_regprocedure('public.titus_radio_stage_edition_self_api_v1(uuid,uuid,uuid,uuid,uuid,uuid,uuid)') IS NULL
+ OR to_regprocedure('public.titus_radio_stage_edition_self_api_v1(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid)') IS NULL
  OR to_regprocedure('public.titus_radio_catalog_self_api_v1(uuid)') IS NULL
  OR to_regprocedure('public.titus_radio_authorize_playback_self_api_v1(uuid)') IS NULL
  OR to_regprocedure('public.titus_radio_authorize_written_read_self_api_v1(uuid)') IS NULL

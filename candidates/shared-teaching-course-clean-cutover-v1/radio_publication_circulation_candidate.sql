@@ -60,7 +60,7 @@ CREATE TABLE titus.radio_verified_artifact_admissions_v1 (
  manifestation_id uuid NOT NULL REFERENCES wnph.manifestations(id) ON DELETE RESTRICT,
  delivery_package_id uuid NOT NULL REFERENCES transcript_core.delivery_packages(id) ON DELETE RESTRICT,
  asset_id uuid NOT NULL REFERENCES transcript_core.assets(id) ON DELETE RESTRICT,
- artifact_role text NOT NULL CHECK (btrim(artifact_role)<>''),
+ artifact_role text NOT NULL CHECK (artifact_role IN ('listening_mp3','written_pdf')),
  artifact_sha256 text NOT NULL CHECK (artifact_sha256 ~ '^[0-9a-f]{64}$'),
  byte_size bigint NOT NULL CHECK (byte_size>0),
  source_master_sha256 text NOT NULL CHECK (source_master_sha256 ~ '^[0-9a-f]{64}$'),
@@ -90,10 +90,13 @@ CREATE TABLE titus.radio_publication_staging_v1 (
  work_id uuid NOT NULL REFERENCES wnph.historical_works(id) ON DELETE RESTRICT,
  expression_id uuid NOT NULL REFERENCES wnph.expressions(id) ON DELETE RESTRICT,
  manifestation_id uuid NOT NULL REFERENCES wnph.manifestations(id) ON DELETE RESTRICT,
+ right_id uuid NOT NULL,
  artifact_admission_id uuid NOT NULL REFERENCES titus.radio_verified_artifact_admissions_v1(admission_id) ON DELETE RESTRICT,
  staged_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  UNIQUE(actor_id,request_id),
- UNIQUE(staging_id,work_id,expression_id,manifestation_id,artifact_admission_id)
+ UNIQUE(staging_id,work_id,expression_id,manifestation_id,artifact_admission_id,right_id),
+ FOREIGN KEY(right_id,work_id,expression_id,manifestation_id)
+  REFERENCES titus.radio_distribution_rights_v1(right_id,work_id,expression_id,manifestation_id) ON DELETE RESTRICT
 );
 ALTER TABLE titus.radio_publication_staging_v1 ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON titus.radio_publication_staging_v1 FROM PUBLIC,anon,authenticated;
@@ -121,8 +124,8 @@ CREATE TABLE titus.radio_publication_receipts_v1 (
  program_id uuid NOT NULL REFERENCES titus.radio_programs_v1(program_id) ON DELETE RESTRICT,
  request_id uuid NOT NULL,
  published_at timestamptz NOT NULL DEFAULT clock_timestamp(),
- FOREIGN KEY(staging_id,work_id,expression_id,manifestation_id,artifact_admission_id)
-   REFERENCES titus.radio_publication_staging_v1(staging_id,work_id,expression_id,manifestation_id,artifact_admission_id) ON DELETE RESTRICT,
+ FOREIGN KEY(staging_id,work_id,expression_id,manifestation_id,artifact_admission_id,right_id)
+   REFERENCES titus.radio_publication_staging_v1(staging_id,work_id,expression_id,manifestation_id,artifact_admission_id,right_id) ON DELETE RESTRICT,
  FOREIGN KEY(right_id,work_id,expression_id,manifestation_id)
    REFERENCES titus.radio_distribution_rights_v1(right_id,work_id,expression_id,manifestation_id) ON DELETE RESTRICT,
  FOREIGN KEY(artifact_admission_id,work_id,expression_id,manifestation_id)
@@ -198,6 +201,7 @@ BEGIN
    SELECT 1 FROM wnph.rights_components c JOIN wnph.rights_determinations d ON d.id=c.determination_id
    WHERE c.id=right_row.rights_component_id AND d.overall_status='cleared'
    AND c.component_status IN ('public_domain','reuse_permitted','licensed')
+   AND c.supersedes_component_id IS NULL AND d.supersedes_determination_id IS NULL
    AND c.rationale IS NOT NULL AND btrim(c.rationale)<>''
    AND ((c.work_id=p_work_id AND c.expression_id IS NULL AND c.manifestation_id IS NULL)
      OR (c.expression_id=p_expression_id AND c.work_id IS NULL AND c.manifestation_id IS NULL)
@@ -245,12 +249,12 @@ GRANT EXECUTE ON FUNCTION public.titus_radio_publish_edition_self_api_v1(uuid,uu
 -- Incomplete staging is writable only through this current self/authority API.
 CREATE FUNCTION public.titus_radio_stage_edition_self_api_v1(
  p_ledger_id uuid,p_program_id uuid,p_work_id uuid,p_expression_id uuid,
- p_manifestation_id uuid,p_artifact_admission_id uuid,p_request_id uuid)
+ p_manifestation_id uuid,p_artifact_admission_id uuid,p_right_id uuid,p_request_id uuid)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path TO pg_catalog AS $stage$
-DECLARE a jsonb; actor uuid; s titus.radio_publication_staging_v1%ROWTYPE; admission titus.radio_verified_artifact_admissions_v1%ROWTYPE;
+DECLARE a jsonb; actor uuid; s titus.radio_publication_staging_v1%ROWTYPE; admission titus.radio_verified_artifact_admissions_v1%ROWTYPE; right_row titus.radio_distribution_rights_v1%ROWTYPE;
 BEGIN
  IF p_ledger_id IS NULL OR p_program_id IS NULL OR p_work_id IS NULL OR p_expression_id IS NULL
- OR p_manifestation_id IS NULL OR p_artifact_admission_id IS NULL OR p_request_id IS NULL
+ OR p_manifestation_id IS NULL OR p_artifact_admission_id IS NULL OR p_right_id IS NULL OR p_request_id IS NULL
  THEN RAISE EXCEPTION 'exact Edition staging required' USING ERRCODE='22023'; END IF;
  a:=titus.require_radio_operator_self_v1(p_ledger_id,'stage_edition');
  actor:=(a->>'personId')::uuid;
@@ -264,6 +268,14 @@ BEGIN
  WHERE admission_id=p_artifact_admission_id AND work_id=p_work_id
  AND expression_id=p_expression_id AND manifestation_id=p_manifestation_id FOR SHARE;
  IF admission.admission_id IS NULL THEN RAISE EXCEPTION 'verified artifact unavailable' USING ERRCODE='42501'; END IF;
+ SELECT * INTO right_row FROM titus.radio_distribution_rights_v1 r
+ WHERE r.right_id=p_right_id AND r.work_id=p_work_id AND r.expression_id=p_expression_id
+ AND r.manifestation_id=p_manifestation_id AND r.valid_from<=clock_timestamp()
+ AND (r.valid_until IS NULL OR r.valid_until>clock_timestamp())
+ AND 'private_catalog'=ANY(r.permitted_operations) AND 'private_stream'=ANY(r.permitted_operations)
+ AND NOT EXISTS(SELECT 1 FROM titus.radio_distribution_rights_v1 n WHERE n.supersedes_right_id=r.right_id)
+ FOR SHARE;
+ IF right_row.right_id IS NULL THEN RAISE EXCEPTION 'current exact distribution right unavailable' USING ERRCODE='42501'; END IF;
  IF NOT EXISTS(SELECT 1 FROM wnph.expressions e WHERE e.id=p_expression_id AND e.work_id=p_work_id)
  OR NOT EXISTS(SELECT 1 FROM wnph.expression_manifestations em
    WHERE em.expression_id=p_expression_id AND em.manifestation_id=p_manifestation_id)
@@ -273,12 +285,12 @@ BEGIN
  IF s.staging_id IS NOT NULL THEN
   IF s.ledger_id<>p_ledger_id OR s.program_id<>p_program_id OR s.work_id<>p_work_id
    OR s.expression_id<>p_expression_id OR s.manifestation_id<>p_manifestation_id
-   OR s.artifact_admission_id<>p_artifact_admission_id
+   OR s.artifact_admission_id<>p_artifact_admission_id OR s.right_id<>p_right_id
   THEN RAISE EXCEPTION 'conflicting staging retry' USING ERRCODE='23505'; END IF;
  ELSE
   INSERT INTO titus.radio_publication_staging_v1(actor_id,request_id,ledger_id,program_id,work_id,
-   expression_id,manifestation_id,artifact_admission_id)
-  VALUES(actor,p_request_id,p_ledger_id,p_program_id,p_work_id,p_expression_id,p_manifestation_id,p_artifact_admission_id)
+   expression_id,manifestation_id,right_id,artifact_admission_id)
+  VALUES(actor,p_request_id,p_ledger_id,p_program_id,p_work_id,p_expression_id,p_manifestation_id,p_right_id,p_artifact_admission_id)
   RETURNING * INTO s;
  END IF;
  RETURN jsonb_build_object('contractVersion','titus_radio_stage_edition_v1',
@@ -330,7 +342,7 @@ BEGIN
  RETURN jsonb_build_object('contractVersion','titus_radio_catalog_v1','personId',actor,'publications',rows);
 END $catalog$;
 
-REVOKE ALL ON FUNCTION public.titus_radio_stage_edition_self_api_v1(uuid,uuid,uuid,uuid,uuid,uuid,uuid),
+REVOKE ALL ON FUNCTION public.titus_radio_stage_edition_self_api_v1(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid),
  public.titus_radio_catalog_self_api_v1(uuid) FROM PUBLIC,anon,authenticated;
 DO $api_acl$
 BEGIN
@@ -384,11 +396,13 @@ BEGIN
   AND p_operation=ANY(r.permitted_operations)
   AND ((p_operation='private_stream' AND a.artifact_role='listening_mp3'
         AND asset.mime_type='audio/mpeg' AND a.artifact_sha256=a.readback_sha256)
-    OR (p_operation='private_read' AND a.artifact_role<>'listening_mp3'))
+    OR (p_operation='private_read' AND a.artifact_role='written_pdf'
+        AND asset.mime_type='application/pdf' AND a.artifact_sha256=a.readback_sha256))
   AND ((c.work_id=pr.work_id AND c.expression_id IS NULL AND c.manifestation_id IS NULL)
     OR (c.expression_id=pr.expression_id AND c.work_id IS NULL AND c.manifestation_id IS NULL)
     OR (c.manifestation_id=pr.manifestation_id AND c.work_id IS NULL AND c.expression_id IS NULL))
   AND c.component_status IN ('public_domain','reuse_permitted','licensed')
+  AND c.supersedes_component_id IS NULL AND d.supersedes_determination_id IS NULL
   AND c.rationale IS NOT NULL AND btrim(c.rationale)<>''
   AND NOT EXISTS(SELECT 1 FROM titus.radio_distribution_rights_v1 rn WHERE rn.supersedes_right_id=r.right_id)
   AND EXISTS(SELECT 1 FROM titus.radio_subscriptions_v1 s
