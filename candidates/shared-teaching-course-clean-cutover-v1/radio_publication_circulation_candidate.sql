@@ -425,6 +425,8 @@ BEGIN
  );
 END $storage_access$;
 REVOKE ALL ON FUNCTION titus.radio_private_artifact_storage_access_self_v1(text,text) FROM PUBLIC,anon,authenticated,service_role;
+-- Storage RLS must invoke this narrow boolean predicate for each object read.
+GRANT EXECUTE ON FUNCTION titus.radio_private_artifact_storage_access_self_v1(text,text) TO authenticated;
 DO $storage_policy$
 BEGIN
  IF to_regclass('storage.objects') IS NULL THEN
