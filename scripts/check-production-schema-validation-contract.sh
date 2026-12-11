@@ -258,6 +258,9 @@ for fragment in (
     'Exact owner-held Person private capacity baseline clone authorization required',
     'Exact owner-held Person private capacity extracted clone authorization required',
     'Exact owner-held existing Person capacity lifecycle clone authorization required',
+    '20261210214500',
+    'atlas_existing_person_capacity_lifecycle_guard_correction_clone_only_v1.sql',
+    '823887cd2002aeca839dced7070d94a49f13e708',
     'held-private-person-capacity-baseline',
     'held-private-person-capacity-extracted',
     'held-existing-person-capacity-lifecycle',
@@ -1607,3 +1610,6 @@ python3 scripts/test-exact-git-provenance.py
 # Keep the held Atlas recurrence identity correction and its PostgreSQL-only
 # reproduction/acceptance packet visible in ordinary source and custody CI.
 python3 scripts/test-atlas-recurrence-subject-correspondence-contract.py
+
+# Capacity lifecycle correction contracts, including extraction-aware delegation.
+python3 scripts/test-atlas-person-capacity-lifecycle-guard-correction-contract.py
