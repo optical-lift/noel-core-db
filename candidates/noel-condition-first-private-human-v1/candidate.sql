@@ -103,6 +103,7 @@ CREATE FUNCTION draft.require_condition_first_human_subject_v1(p_study bigint,p_
 RETURNS void LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,draft AS $body$
 DECLARE k text;
 BEGIN
+  PERFORM draft.require_condition_first_human_study_v1(p_study);
   SELECT subject_key INTO k FROM draft.condition_first_observatory_subjects
     WHERE study_id=p_study AND subject_id=p_subject AND NOT is_fixture
       AND subject_kind='individual' AND living_identity_id IS NULL AND function_key IS NULL
@@ -189,10 +190,14 @@ BEGIN
     END IF;
   END IF;
   IF COALESCE(NEW.is_fixture, true) THEN
+    IF EXISTS (SELECT 1 FROM draft.condition_first_observatory_studies st
+        WHERE st.study_id=NEW.study_id AND st.real_human_data_authorized) THEN
+      RAISE EXCEPTION 'Private human studies cannot disguise real rows as fixtures';
+    END IF;
     IF EXISTS (
       SELECT 1 FROM draft.condition_first_observatory_studies st
       WHERE st.study_id=NEW.study_id
-        AND (st.status='active_nonhuman_observation' OR st.real_human_data_authorized)
+        AND st.status='active_nonhuman_observation'
     ) THEN
       RAISE EXCEPTION 'Live nonhuman studies cannot disguise real rows as fixtures';
     END IF;
