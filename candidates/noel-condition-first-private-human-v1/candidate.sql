@@ -384,7 +384,7 @@ BEGIN
          AND record_kind IN ('response','observation','adjudication'))
      OR EXISTS (SELECT 1 FROM draft.condition_first_observatory_condition_observations
        WHERE study_id=NEW.study_id AND subject_id=NEW.subject_id
-         AND (observed_at IS NULL OR (observed_at AT TIME ZONE NEW.timezone_name)::date=NEW.target_date)))) THEN
+         AND (observed_at IS NULL OR (observed_at AT TIME ZONE NEW.timezone_name)::date=NEW.target_date))) THEN
     RAISE EXCEPTION 'Prospective registration cannot be backdated or follow recorded outcomes';
   END IF;
   IF NEW.parent_packet_id IS NOT NULL THEN
