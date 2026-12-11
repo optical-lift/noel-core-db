@@ -46,8 +46,9 @@ BEGIN;
 DO $proof$
 DECLARE st bigint; other_st bigint; subj bigint; other_subj bigint; obs bigint;
   reading bigint; questionnaire bigint; answer bigint; followup bigint; next_answer bigint;
-  fixture_st bigint; live_st bigint; live_identity uuid; live_subj bigint; day date:=(clock_timestamp() AT TIME ZONE 'UTC')::date;
-  prospective_at timestamptz:=clock_timestamp()+interval '10 seconds';
+  fixture_st bigint; live_st bigint; live_identity uuid; live_subj bigint;
+  prospective_at timestamptz:=(date_trunc('day',clock_timestamp() AT TIME ZONE 'UTC')+interval '1 day 12 hours') AT TIME ZONE 'UTC';
+  day date:=(prospective_at AT TIME ZONE 'UTC')::date;
   prior_count bigint; q text; expected text; msg text; rejected boolean;
 BEGIN
   INSERT INTO draft.condition_first_observatory_studies(study_key,study_title,study_purpose,subject_scope)
@@ -84,8 +85,8 @@ BEGIN
     VALUES(other_st,'synthetic-other','individual',false) RETURNING subject_id INTO other_subj;
 
   INSERT INTO draft.condition_first_human_packets_v1(study_id,subject_id,target_date,timezone_name,record_key,
-    record_kind,source_reference,source_fidelity,prospective_from,body_text)
-    VALUES(st,subj,day,'UTC','reading-1','reading','synthetic://reading','verbatim',prospective_at,'Synthetic reading')
+    record_kind,source_reference,source_fidelity,source_temporality,prospective_from,body_text)
+    VALUES(st,subj,day,'UTC','reading-1','reading','synthetic://reading','verbatim','contemporaneous',prospective_at,'Synthetic reading')
     RETURNING packet_id INTO reading;
   INSERT INTO draft.condition_first_human_packets_v1(study_id,subject_id,target_date,timezone_name,record_key,
     record_kind,source_reference,source_fidelity,parent_packet_id,structured_payload)
@@ -105,8 +106,8 @@ BEGIN
     record_kind,source_reference,source_fidelity,parent_packet_id,body_text)
     VALUES(st,subj,day,'UTC','correction-1','correction','synthetic://correction','verbatim',reading,'Synthetic correction');
   INSERT INTO draft.condition_first_human_packets_v1(study_id,subject_id,target_date,timezone_name,record_key,
-    record_kind,source_reference,source_fidelity,body_text)
-    VALUES(st,subj,day-1,'UTC','recovered-reading','reading','synthetic://recovery','summary','Historical summary');
+    record_kind,source_reference,source_fidelity,source_temporality,body_text)
+    VALUES(st,subj,day-1,'UTC','recovered-reading','reading','synthetic://recovery','summary','retrospective','Historical summary');
   INSERT INTO draft.condition_first_observatory_condition_observations(study_id,subject_id,observed_at,evidence_source_type,
     condition_domain,observation_text,is_fixture,evidence_locked,status,evidence_temporality)
     VALUES(st,subj,clock_timestamp(),'self_report','synthetic_test','Synthetic testimony',false,true,'locked','retrospective')
@@ -127,8 +128,9 @@ BEGIN
     (format('INSERT INTO draft.condition_first_human_packets_v1(study_id,subject_id,target_date,timezone_name,record_key,record_kind,source_reference,source_fidelity,parent_packet_id,body_text) VALUES(%s,%s,%L,%L,%L,%L,%L,%L,%s,%L)',other_st,other_subj,day,'UTC','wrong-parent','response','synthetic://wrong','verbatim',questionnaire,'wrong'),'Packet parent must match%'),
     (format('INSERT INTO draft.condition_first_human_packets_v1(study_id,subject_id,target_date,timezone_name,record_key,record_kind,source_reference,source_fidelity,parent_packet_id,body_text) VALUES(%s,%s,%L,%L,%L,%L,%L,%L,%s,%L)',st,subj,day-1,'UTC','wrong-day','response','synthetic://wrong','verbatim',questionnaire,'wrong'),'Packet parent must match%'),
     (format('INSERT INTO draft.condition_first_human_packets_v1(study_id,subject_id,target_date,timezone_name,record_key,record_kind,source_reference,source_fidelity,parent_packet_id,body_text) VALUES(%s,%s,%L,%L,%L,%L,%L,%L,%s,%L)',st,subj,day,'UTC','wrong-kind','response','synthetic://wrong','verbatim',reading,'wrong'),'Packet parent kind is inappropriate%'),
-    (format('INSERT INTO draft.condition_first_human_packets_v1(study_id,subject_id,target_date,timezone_name,record_key,record_kind,source_reference,source_fidelity,prospective_from,body_text) VALUES(%s,%s,%L,%L,%L,%L,%L,%L,%L,%L)',st,subj,day,'UTC','after-answer','reading','synthetic://late','verbatim',clock_timestamp()+interval '10 seconds','late'),'Prospective registration cannot be backdated%'),
-    (format('INSERT INTO draft.condition_first_human_packets_v1(study_id,subject_id,target_date,timezone_name,record_key,record_kind,source_reference,source_fidelity,prospective_from,recorded_at,body_text) VALUES(%s,%s,%L,%L,%L,%L,%L,%L,%L,%L,%L)',st,subj,day-1,'UTC','backdated','reading','synthetic://late','verbatim',clock_timestamp()-interval '1 day',clock_timestamp()-interval '2 days','late'),'Prospective registration cannot be backdated%'),
+    (format('INSERT INTO draft.condition_first_human_packets_v1(study_id,subject_id,target_date,timezone_name,record_key,record_kind,source_reference,source_fidelity,source_temporality,prospective_from,body_text) VALUES(%s,%s,%L,%L,%L,%L,%L,%L,%L,%L,%L)',st,subj,day,'UTC','after-answer','reading','synthetic://late','verbatim','contemporaneous',prospective_at,'late'),'Prospective registration cannot be backdated%'),
+    (format('INSERT INTO draft.condition_first_human_packets_v1(study_id,subject_id,target_date,timezone_name,record_key,record_kind,source_reference,source_fidelity,source_temporality,prospective_from,recorded_at,body_text) VALUES(%s,%s,%L,%L,%L,%L,%L,%L,%L,%L,%L,%L)',st,subj,day-2,'UTC','backdated','reading','synthetic://late','verbatim','contemporaneous',clock_timestamp()-interval '1 day',clock_timestamp()-interval '2 days','late'),'Prospective registration cannot be backdated%'),
+    (format('INSERT INTO draft.condition_first_living_study_admissions_v1(study_id,authorized_by,authorization_reference) VALUES(%s,%L,%L)',st,'synthetic','synthetic://wrong-class'),'Nonhuman admission cannot overlap%'),
     (format('UPDATE draft.condition_first_observatory_studies SET real_human_data_authorized=false,status=%L WHERE study_id=%s','active_nonhuman_observation',st),'Private human study classification cannot be rewritten%')
   ) AS v(sql,pattern) LOOP
     rejected:=false;
