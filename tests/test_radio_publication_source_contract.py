@@ -47,7 +47,7 @@ class RadioPublicationSourceContract(unittest.TestCase):
         self.assertIn("titus.radio_publication_receipts_v1", self.sql)
         self.assertIn("public.titus_radio_stage_edition_self_api_v1", self.sql)
         self.assertIn("public.titus_radio_publish_edition_self_api_v1", self.sql)
-        self.assertIn("UNIQUE(staging_id)", self.sql)
+        self.assertRegex(self.sql, r"staging_id uuid NOT NULL UNIQUE")
         self.assertIn("'published',true", self.sql)
         self.assertIn("titus.radio_publication_receipts_v1", self.sql[self.sql.index("FUNCTION public.titus_radio_catalog_self_api_v1"):])
 
