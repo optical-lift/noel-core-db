@@ -474,8 +474,20 @@ BEGIN
   EXECUTE $revoke$REVOKE ALL ON FUNCTION titus.radio_private_artifact_storage_access_self_v1(text,text) FROM service_role$revoke$;
  END IF;
 END $service_role_acl$;
--- Storage RLS must invoke this narrow boolean predicate for each object read.
-GRANT EXECUTE ON FUNCTION titus.radio_private_artifact_storage_access_self_v1(text,text) TO authenticated;
+CREATE FUNCTION public.titus_radio_private_artifact_storage_access_self_v1(p_bucket text,p_path text)
+RETURNS boolean LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path TO pg_catalog AS $storage_policy_access$
+ SELECT titus.radio_private_artifact_storage_access_self_v1($1,$2)
+$storage_policy_access$;
+REVOKE ALL ON FUNCTION public.titus_radio_private_artifact_storage_access_self_v1(text,text) FROM PUBLIC,anon,authenticated;
+DO $service_role_acl$
+BEGIN
+ IF to_regrole('service_role') IS NOT NULL THEN
+  EXECUTE $revoke$REVOKE ALL ON FUNCTION public.titus_radio_private_artifact_storage_access_self_v1(text,text) FROM service_role$revoke$;
+ END IF;
+END $service_role_acl$;
+-- Storage RLS invokes the narrow public wrapper, while the internal predicate
+-- remains inaccessible outside its security-definer call path.
+GRANT EXECUTE ON FUNCTION public.titus_radio_private_artifact_storage_access_self_v1(text,text) TO authenticated;
 DO $storage_policy$
 BEGIN
  IF to_regclass('storage.objects') IS NULL THEN
@@ -485,7 +497,7 @@ BEGIN
    AND policyname='radio_published_private_artifact_read_v1') THEN
   CREATE POLICY radio_published_private_artifact_read_v1 ON storage.objects
    FOR SELECT TO authenticated
-   USING (titus.radio_private_artifact_storage_access_self_v1(bucket_id,name));
+   USING (public.titus_radio_private_artifact_storage_access_self_v1(bucket_id,name));
  END IF;
 END $storage_policy$;
 

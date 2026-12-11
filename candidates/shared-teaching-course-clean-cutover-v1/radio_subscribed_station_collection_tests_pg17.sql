@@ -192,7 +192,7 @@ BEGIN
  BEGIN PERFORM public.titus_radio_listening_cursor_self_api_v1('f3000000-0000-4000-8000-000000000099',12);
  EXCEPTION WHEN insufficient_privilege THEN denied:=true; END;
  IF NOT denied THEN RAISE EXCEPTION 'unauthorized listening cursor was accepted'; END IF;
- IF titus.radio_private_artifact_storage_access_self_v1('generated-renders','fictional/object.mp3')
+ IF public.titus_radio_private_artifact_storage_access_self_v1('generated-renders','fictional/object.mp3')
  THEN RAISE EXCEPTION 'unauthorized Storage object passed private Radio policy'; END IF;
 END $radio_private_denials$;
 RESET ROLE;
