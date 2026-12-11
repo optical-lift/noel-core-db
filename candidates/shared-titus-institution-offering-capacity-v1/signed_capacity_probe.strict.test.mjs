@@ -10,15 +10,28 @@ function strictFixture(raceWinner){
   const learners=Array.from({length:21},(_,i)=>({actor:actor(10+i),learnerOfferId:uuid(100+i),teacherOfferId:uuid(300),institutionAdmissionId:uuid(1100+i),accepted:true}));
   const otherParticipant={actor:actor(40),learnerOfferId:uuid(401),teacherOfferId:uuid(402),accepted:true,invitationId:uuid(403)};
   const offering=uuid(500),otherOffering=uuid(501),teacherOffer=uuid(300),otherTeacherOffer=uuid(402);
-  const unit=uuid(600),revision=uuid(601),activity=uuid(602),snapshot=uuid(603);
+  const snapshot=uuid(603);
+  const sealedBody="## Question {#titus-activity:00000000-0000-4000-8000-000000000602}\n\nWhat did you observe?";
+  const sealedClasses=Array.from({length:12},(_,i)=>({unitId:uuid(600+i),revisionId:uuid(620+i),
+    activityId:uuid(640+i),snapshotId:snapshot,body:i===0?sealedBody:sealedBody.replace("What did you observe?",`What did you observe in Class ${i+1}?`)}));
+  const {unitId:unit,revisionId:revision,activityId:activity}=sealedClasses[0];
   const expectedSessions=Array.from({length:15},(_,i)=>({occurrenceId:uuid(700+i),sessionNumber:i+1}));
   const invitationByPerson=new Map();
+  const invitationById=new Map();
+  const issuedByOffer=new Map();
   for(const p of learners){
     const i=learners.indexOf(p);
-    invitationByPerson.set(p.actor.personId,{invitationId:uuid(800+i),snapshotId:snapshot,
+    const historical={invitationId:uuid(800+i),snapshotId:snapshot,
       answerRevisionId:uuid(900+i),submissionId:uuid(1000+i),p_invitation:uuid(800+i),
-      p_unit:unit,p_snapshot:snapshot,p_unit_revision:revision,p_activity:activity,learnerOfferId:p.learnerOfferId});
+      p_unit:unit,p_snapshot:snapshot,p_unit_revision:revision,p_activity:activity,learnerOfferId:p.learnerOfferId};
+    invitationByPerson.set(p.actor.personId,historical);
+  invitationById.set(historical.invitationId,{...historical,personId:p.actor.personId,unitId:unit,body:sealedBody});
+    issuedByOffer.set(p.learnerOfferId,new Set(sealedClasses.map(x=>x.unitId)));
   }
+  otherParticipant.invitationId=uuid(403);
+  invitationById.set(otherParticipant.invitationId,{personId:otherParticipant.actor.personId,
+    learnerOfferId:otherParticipant.learnerOfferId,unitId:unit,body:sealedBody});
+  issuedByOffer.set(otherParticipant.learnerOfferId,new Set(sealedClasses.map(x=>x.unitId)));
   const submissionOwners=new Map(learners.map(p=>[invitationByPerson.get(p.actor.personId).submissionId,p]));
   const admissions=[],releases=[],capacityEvents=[],requestEvents=new Map(),releaseRequests=new Map();
   const capacityByOffering=new Map([[offering,null],[otherOffering,null]]);
@@ -28,6 +41,7 @@ function strictFixture(raceWinner){
   const submissions=new Map();
   const reviewed=new Set();
   const rpcTrace=[];
+  let freshParticipationOfferId=null;
   const accountCurrent=new Map([...learners.map(p=>[p.actor.sub,true]),[otherParticipant.actor.sub,true]]);
   const appointmentCurrent=new Map([[offering,true],[otherOffering,true]]);
   let deliveryRightCurrent=true;
@@ -41,6 +55,7 @@ function strictFixture(raceWinner){
     const main=participationByOffer.get(args.p_learner_offer);
     const other=args.p_learner_offer===otherParticipant.learnerOfferId;
     if(name==="shared_teaching_institution_offering_capacity_read_self_api_v1"){
+      if(args.p_offering===otherOffering&&!deliveryRightCurrent)return forbidden("42501");
       const cap=capacityByOffering.get(args.p_offering);
       const count=args.p_offering===offering?admissions.filter(a=>a.offering===offering&&!a.released).length:occupiedOther;
       return ok({learnerCapacity:cap,occupiedLearners:count,remainingPlaces:cap===null?null:cap-count,occupancyStatus:"known"});
@@ -89,21 +104,28 @@ function strictFixture(raceWinner){
     if(name==="shared_teaching_institution_unit_issue_self_api_v1"){
       if(actor.sub!==teacher.sub||!main||args.p_offering!==offering||args.p_teacher_offer!==teacherOffer||
          !current.get(args.p_learner_offer)||!matchingAdmission(args.p_learner_offer,offering))return forbidden("42501");
+      const sealed=sealedClasses.find(x=>x.unitId===args.p_unit);
+      if(!sealed)return forbidden("42501");
       issueSequence++;
-      const item={...invitationByPerson.get(main.actor.personId),invitationId:uuid(1700+issueSequence),learnerOfferId:args.p_learner_offer};
-      invitationByPerson.set(main.actor.personId,item);
-      return ok({...item,eventSequence:issueSequence,unitId:unit});
+      const item={invitationId:uuid(1700+issueSequence),snapshotId:sealed.snapshotId,
+        learnerOfferId:args.p_learner_offer,unitId:sealed.unitId};
+      invitationById.set(item.invitationId,{...item,personId:main.actor.personId,body:sealed.body});
+      if(!issuedByOffer.has(args.p_learner_offer))issuedByOffer.set(args.p_learner_offer,new Set());
+      issuedByOffer.get(args.p_learner_offer).add(sealed.unitId);
+      return ok({...item,eventSequence:issueSequence});
     }
     if(name==="shared_teaching_scheduled_class_discovery_self_api_v1"){
       if(!deliveryRightCurrent||!accountCurrent.get(actor.sub))return forbidden("42501");
       if(actor.sub===otherParticipant.actor.sub&&args.p_offering_id===otherOffering){
         if(!appointmentCurrent.get(otherOffering)||!current.get(otherParticipant.learnerOfferId)||
-           !matchingAdmission(otherParticipant.learnerOfferId,otherOffering))return forbidden("42501");
+           !matchingAdmission(otherParticipant.learnerOfferId,otherOffering)||
+           (issuedByOffer.get(otherParticipant.learnerOfferId)?.size??0)!==12)return forbidden("42501");
         return ok({sessions:expectedSessions});
       }
       const learner=participationByOffer.get(args.p_learner_offer_id);
       if(!learner||args.p_offering_id!==offering||args.p_teacher_offer_id!==teacherOffer||
          actor.sub!==learner.actor.sub||!current.get(learner.learnerOfferId)||
+         (issuedByOffer.get(learner.learnerOfferId)?.size??0)!==12||
          !matchingAdmission(learner.learnerOfferId,offering)||!appointmentCurrent.get(offering))return forbidden("42501");
       return ok({sessions:expectedSessions});
     }
@@ -115,12 +137,12 @@ function strictFixture(raceWinner){
           matchingAdmission(otherParticipant.learnerOfferId,otherOffering)?
           ok({unit:{text:"## Question {#titus-activity:00000000-0000-4000-8000-000000000602}\n\nWhat did you observe?"}}):forbidden("42501");
       }
-      const found=[...invitationByPerson.entries()].find(([,v])=>v.invitationId===args.p_invitation_id);
-      const person=found&&learners.find(x=>x.actor.personId===found[0]);
-      if(!person||actor.sub!==person.actor.sub||args.p_unit_id!==unit||
-         !current.get(found[1].learnerOfferId)||!matchingAdmission(found[1].learnerOfferId,offering)||
+      const found=invitationById.get(args.p_invitation_id);
+      const person=found&&learners.find(x=>x.actor.personId===found.personId);
+      if(!person||actor.sub!==person.actor.sub||args.p_unit_id!==found.unitId||
+         !current.get(found.learnerOfferId)||!matchingAdmission(found.learnerOfferId,offering)||
          !appointmentCurrent.get(offering))return forbidden("42501");
-      return ok({unit:{text:"## Question {#titus-activity:00000000-0000-4000-8000-000000000602}\n\nWhat did you observe?"}});
+      return ok({unit:{text:found.body}});
     }
     if(name==="shared_teaching_private_study_answer_save_self_api_v1"){
       const learner=learners.find(x=>x.actor.sub===actor.sub);
@@ -177,7 +199,8 @@ function strictFixture(raceWinner){
         const participant=learners.find(p=>p.actor.personId===args.p_person);
         if(!participant)return forbidden("42501");
         participationByOffer.set(args.p_request,{...participant,learnerOfferId:args.p_request});
-        current.set(args.p_request,false);return ok({});
+        if(participant.actor.personId===learners[19+raceWinner].actor.personId)freshParticipationOfferId=args.p_request;
+        current.set(args.p_request,false);issuedByOffer.set(args.p_request,new Set());return ok({});
       }
       if(args.p_action==="withdraw"&&args.p_role==="teacher"&&actor.sub===teacher.sub&&args.p_offer===teacherOffer){
         appointmentCurrent.set(offering,false);return ok({});
@@ -219,14 +242,26 @@ function strictFixture(raceWinner){
     capacity:capacityEvents.map(e=>({capacity_event_id:e.capacityEventId,offering_id:e.offering_id})),
     releases:releases.map(e=>({seat_release_event_id:e.seatReleaseEventId,admission_event_id:e.admission_event_id,offering_id:e.offering_id}))
   });
-  const verify=()=>verifyOfferingCapacity({rpc:unknown,fixture,offering,teacherOffer,participants:learners,
-    otherOffering,otherTeacherOffer,otherParticipant,sealedUnit:unit,
-    sealedClass:{revisionId:revision,activityId:activity,body:"## Question {#titus-activity:00000000-0000-4000-8000-000000000602}\n\nWhat did you observe?"},
+  const verify=(rpc=unknown)=>verifyOfferingCapacity({rpc,fixture,offering,teacherOffer,participants:learners,
+    otherOffering,otherTeacherOffer,otherParticipant,sealedUnit:unit,sealedClasses,
+    sealedClass:{revisionId:revision,activityId:activity,body:sealedBody},
     expectedSessions,existingInvitationForLearner:async person=>invitationByPerson.get(person),
     readHistory:async()=>history(),assertHistoryMutationDenied:async()=>{},
     verifyPersonalTeachingCompatibility:async()=>{}});
-  return {verify,unknown,raceWinner,admissions,learners,rpcTrace};
+  return {verify,unknown,raceWinner,admissions,learners,rpcTrace,get freshParticipationOfferId(){return freshParticipationOfferId;}};
 }
+
+test("an incorrect post-revocation capacity denial prevents receipt emission",async()=>{
+  const scenario=strictFixture(0);
+  const badRead=async(actor,name,args)=>{
+    if(name==="shared_teaching_institution_offering_capacity_read_self_api_v1"&&
+       args.p_offering===uuid(501)&&scenario.rpcTrace.some(x=>
+         x.name==="shared_teaching_institution_delivery_right_decide_self_api_v1"))
+      return {status:200,data:{learnerCapacity:1,occupiedLearners:1,remainingPlaces:0,occupancyStatus:"known"}};
+    return scenario.unknown(actor,name,args);
+  };
+  await assert.rejects(scenario.verify(badRead),/must return the operation-specific PostgREST status/);
+});
 
 for(const raceWinner of [0,1]){
   test(`strict signed RPC doubles exercise final-place winner ${raceWinner+1}`,async()=>{
@@ -241,5 +276,16 @@ for(const raceWinner of [0,1]){
     assert(nullContextIndex>=0&&nullContextIndex<acceptedIndex,"question context is checked before review acceptance");
     assert.equal(scenario.admissions[19].offer,scenario.learners[19+raceWinner].learnerOfferId,
       "strict double persisted the configured competing learner as the final-place winner");
+    const renewed= scenario.freshParticipationOfferId;
+    assert(renewed,"freshly consented participation identity is captured");
+    const renewedIssues=scenario.rpcTrace.filter(x=>x.name==="shared_teaching_institution_unit_issue_self_api_v1"&&
+      x.args.p_learner_offer===renewed);
+    assert.equal(renewedIssues.length,12,"freshly admitted learner receives every sealed Class again");
+    assert.equal(new Set(renewedIssues.map(x=>x.args.p_unit)).size,12,"fresh readmission issues twelve distinct Classes");
+    const lastIssueIndex=Math.max(...scenario.rpcTrace.map((x,i)=>x.name==="shared_teaching_institution_unit_issue_self_api_v1"&&
+      x.args.p_learner_offer===renewed?i:-1));
+    const renewedScheduleIndex=scenario.rpcTrace.findIndex((x,i)=>i>lastIssueIndex&&
+      x.name==="shared_teaching_scheduled_class_discovery_self_api_v1"&&x.args.p_learner_offer_id===renewed);
+    assert(renewedScheduleIndex>lastIssueIndex,"fresh schedule disclosure follows all twelve exact renewed issue events");
   });
 }

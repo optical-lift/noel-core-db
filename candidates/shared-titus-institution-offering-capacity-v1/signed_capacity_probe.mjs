@@ -22,7 +22,7 @@ function denied(result,label,{status,code}){
 
 export async function verifyOfferingCapacity({
   rpc,fixture,offering,teacherOffer,participants,otherOffering,otherTeacherOffer,
-  otherParticipant,sealedUnit,sealedClass,expectedSessions,existingInvitationForLearner,
+  otherParticipant,sealedUnit,sealedClass,sealedClasses,expectedSessions,existingInvitationForLearner,
   readHistory,assertHistoryMutationDenied,verifyPersonalTeachingCompatibility
 }){
   const {manager,administrator,teacher,outsider}=fixture;
@@ -36,6 +36,9 @@ export async function verifyOfferingCapacity({
     "each Offering learner offer must be currently accepted by that named learner");
   assert(sealedUnit&&sealedClass?.revisionId&&sealedClass?.activityId&&sealedClass?.body,
     "exact fictional sealed Class and answer activity required for entitlement checks");
+  assert(Array.isArray(sealedClasses)&&sealedClasses.length===12&&sealedClasses.every(x=>
+    x?.unitId&&x?.revisionId&&x?.activityId&&x?.body),
+    "all twelve exact sealed Classes are required for fresh readmission issuance");
   assert(Array.isArray(expectedSessions)&&expectedSessions.length===15,
     "exact fifteen-occurrence scheduled Offering fixture required");
   assert.equal(new Set(expectedSessions.map(x=>x.occurrenceId)).size,15,
@@ -371,11 +374,26 @@ export async function verifyOfferingCapacity({
     p_offering:offering,p_teacher_offer:teacherOffer,p_learner_offer:renewedLearnerOfferId,p_request:randomUUID()
   });
   assert.equal(readmission.status,200,"explicit release permits later deliberate readmission through fresh consent");
-  const readmittedIssue=await call(teacher,"shared_teaching_institution_unit_issue_self_api_v1",{
-    p_offering:offering,p_teacher_offer:teacherOffer,p_learner_offer:renewedLearnerOfferId,
-    p_unit:sealedUnit,p_request:randomUUID()
-  });
-  assert.equal(readmittedIssue.status,200,"fresh readmission can receive a new exact Class invitation before authority termination checks");
+  const historicalInvitation=await existingInvitationForLearner(winner.actor.personId);
+  const readmittedIssues=[];
+  for(const item of sealedClasses){
+    const issued=await call(teacher,"shared_teaching_institution_unit_issue_self_api_v1",{
+      p_offering:offering,p_teacher_offer:teacherOffer,p_learner_offer:renewedLearnerOfferId,
+      p_unit:item.unitId,p_request:randomUUID()
+    });
+    assert.equal(issued.status,200,"fresh readmission can receive each exact sealed Class invitation");
+    assert(issued.data?.invitationId&&issued.data?.snapshotId,
+      "fresh readmission issue returns an exact invitation and sealed snapshot");
+    assert.notEqual(issued.data.invitationId,historicalInvitation.invitationId,
+      "fresh readmission must not inherit the historical invitation identity");
+    assert.equal(issued.data.unitId??item.unitId,item.unitId,
+      "fresh issue receipt identifies the exact sealed Class");
+    if(item.snapshotId)assert.equal(issued.data.snapshotId,item.snapshotId,
+      "fresh issue receipt retains the exact current sealed edition");
+    readmittedIssues.push({...item,...issued.data});
+  }
+  assert.equal(new Set(readmittedIssues.map(x=>x.invitationId)).size,12,
+    "each newly issued Class has its own exact invitation identity");
   const finalCapacity=await call(administrator,readCapacity,{p_offering:offering});
   assert.equal(finalCapacity.status,200);
   assert.equal(finalCapacity.data.occupancyStatus,"known");
@@ -397,9 +415,9 @@ export async function verifyOfferingCapacity({
   await assertHistoryMutationDenied(events.admissions[0].admission_event_id);
   await assertHistoryMutationDenied(events.capacity[0].capacity_event_id);
   await assertHistoryMutationDenied(events.releases[0].seat_release_event_id);
-  const positiveAuthority=async(actor,invitationId,targetOffering,targetTeacherOffer,targetLearnerOffer,label)=>{
+  const positiveAuthority=async(actor,invitationId,targetOffering,targetTeacherOffer,targetLearnerOffer,label,targetClasses)=>{
     const sealed=await call(actor,"shared_teaching_private_study_sealed_unit_read_self_api_v1",{
-      p_invitation_id:invitationId,p_unit_id:sealedUnit
+      p_invitation_id:invitationId,p_unit_id:targetClasses?.[0]?.unitId??sealedUnit
     });
     assert.equal(sealed.status,200,label+" positive sealed-Class access");
     assert.equal(sealed.data.unit.text,sealedClass.body);
@@ -411,18 +429,31 @@ export async function verifyOfferingCapacity({
     assert.deepEqual(scheduled.data.sessions.map(x=>x.occurrenceId).sort(),
       expectedSessions.map(x=>x.occurrenceId).sort());
   };
-  const exactDenied=async(result,label)=>denied(result,label,{status:403,code:"42501"});
+  const exactDenied=(result,label)=>denied(result,label,{status:403,code:"42501"});
   // Terminate institutional account admission while the renewed participation,
   // teacher appointment, delivery right and Offering admission are otherwise current.
   assert(winner.institutionAdmissionId,"exact persisted U1 admission identity required");
-  await positiveAuthority(winner.actor,readmittedIssue.data.invitationId,offering,teacherOffer,
-    renewedLearnerOfferId,"account-admission termination");
+  for(let i=0;i<readmittedIssues.length;i++){
+    const current=readmittedIssues[i];
+    const sealed=await call(winner.actor,"shared_teaching_private_study_sealed_unit_read_self_api_v1",{
+      p_invitation_id:current.invitationId,p_unit_id:current.unitId
+    });
+    assert.equal(sealed.status,200,"freshly reissued sealed Class is readable through the new invitation");
+    assert.equal(sealed.data.unit.text,current.body,"freshly reissued Class returns its exact sealed text");
+  }
+  const renewedSchedule=await call(winner.actor,"shared_teaching_scheduled_class_discovery_self_api_v1",{
+    p_offering_id:offering,p_teacher_offer_id:teacherOffer,p_learner_offer_id:renewedLearnerOfferId
+  });
+  assert.equal(renewedSchedule.status,200,"fresh readmission exposes the schedule after all Classes are newly issued");
+  assert.equal(renewedSchedule.data.sessions.length,15,"fresh readmission discloses all fifteen occurrences");
+  assert.deepEqual(renewedSchedule.data.sessions.map(x=>x.occurrenceId).sort(),
+    expectedSessions.map(x=>x.occurrenceId).sort());
   const accountEnd=await call(winner.actor,"titus_institution_account_withdraw_self_api_v1",{
     p_admission_id:winner.institutionAdmissionId,p_request_id:randomUUID()
   });
   assert.equal(accountEnd.status,200,"learner terminates their exact institutional account admission");
   exactDenied(await call(winner.actor,"shared_teaching_private_study_sealed_unit_read_self_api_v1",{
-    p_invitation_id:readmittedIssue.data.invitationId,p_unit_id:sealedUnit
+    p_invitation_id:readmittedIssues[0].invitationId,p_unit_id:readmittedIssues[0].unitId
   }),"institution account termination ends sealed-Class access");
   exactDenied(await call(winner.actor,"shared_teaching_scheduled_class_discovery_self_api_v1",{
     p_offering_id:offering,p_teacher_offer_id:teacherOffer,p_learner_offer_id:renewedLearnerOfferId
@@ -456,6 +487,11 @@ export async function verifyOfferingCapacity({
   assert(otherParticipant.invitationId,"exact second-Offering Class invitation required");
   await positiveAuthority(otherParticipant.actor,otherParticipant.invitationId,otherOffering,
     otherTeacherOffer,otherParticipant.learnerOfferId,"delivery-right revocation");
+  const otherCapacityBeforeRevocation=await call(administrator,readCapacity,{p_offering:otherOffering});
+  assert.equal(otherCapacityBeforeRevocation.status,200,"second Offering occupancy is readable before right revocation");
+  assert.equal(otherCapacityBeforeRevocation.data.occupiedLearners,1,
+    "second Offering has exactly one independently admitted learner before revocation");
+  const eventsBeforeRightRevocation=await readHistory([offering,otherOffering]);
   const rightEnd=await call(fixture.author,"shared_teaching_institution_delivery_right_decide_self_api_v1",{
     p_agreement_id:fixture.deliveryRightId,p_decision:"revoke"
   });
@@ -466,20 +502,27 @@ export async function verifyOfferingCapacity({
   exactDenied(await call(otherParticipant.actor,"shared_teaching_scheduled_class_discovery_self_api_v1",{
     p_offering_id:otherOffering,p_teacher_offer_id:otherTeacherOffer,p_learner_offer_id:otherParticipant.learnerOfferId
   }),"delivery-right revocation ends schedule access with other authority current");
+  exactDenied(await call(administrator,readCapacity,{p_offering:otherOffering}),
+    "revoked delivery right ends public capacity-read entitlement");
   const finalEvents=await readHistory([offering,otherOffering]);
   const orderedHistory=value=>({
     admissions:[...value.admissions].sort((a,b)=>a.admission_event_id.localeCompare(b.admission_event_id)),
     capacity:[...value.capacity].sort((a,b)=>a.capacity_event_id.localeCompare(b.capacity_event_id)),
     releases:[...value.releases].sort((a,b)=>a.seat_release_event_id.localeCompare(b.seat_release_event_id))
   });
+  assert.deepEqual(orderedHistory(eventsBeforeRightRevocation),orderedHistory(events),
+    "delivery-right termination begins with the exact preserved capacity history");
   assert.deepEqual(orderedHistory(finalEvents),orderedHistory(events),
     "authority termination changes neither admission, capacity nor release history");
+  const unreleasedCount=(history,offeringId)=>history.admissions.filter(e=>e.offering_id===offeringId&&
+    !history.releases.some(r=>r.admission_event_id===e.admission_event_id)).length;
+  assert.equal(unreleasedCount(finalEvents,otherOffering),1,
+    "private history witness confirms the second Offering still has one unreleased occupied place");
+  assert.equal(unreleasedCount(finalEvents,offering),21,
+    "private history witness confirms the main Offering still has twenty-one unreleased admissions");
   const finalMainCapacity=await call(administrator,readCapacity,{p_offering:offering});
-  const finalOtherCapacity=await call(administrator,readCapacity,{p_offering:otherOffering});
   assert.equal(finalMainCapacity.status,200);assert.equal(finalMainCapacity.data.occupancyStatus,"known");
   assert.equal(finalMainCapacity.data.occupiedLearners,21,"final fictional Offering witness retains its exact occupied count");
-  assert.equal(finalOtherCapacity.status,200);assert.equal(finalOtherCapacity.data.occupiedLearners,1,
-    "second Offering occupancy remains isolated after delivery-right revocation");
   return {offeringCapacity:20,admittedBeforeWithdrawal:20,competingFinalPlace:true,
     explicitSeatRelease:true,laterAdmissionIsSeparate:true,samePersonOccupancy:true,oldReplayDenied:true,
     unauthorizedDenied:true,offeringIsolation:true,historicalCustody:true,

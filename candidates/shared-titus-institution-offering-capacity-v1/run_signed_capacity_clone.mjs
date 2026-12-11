@@ -162,7 +162,7 @@ export async function runTwoPhaseSignedCapacityClone({
   const result=await capacityProbe({
     rpc,fixture:{manager,administrator,teacher,author,outsider,deliveryRightId},offering,teacherOffer:teacherOfferId,participants,
     otherOffering,otherTeacherOffer,otherParticipant,sealedUnit,
-    sealedClass,expectedSessions,existingInvitationForLearner,readHistory,assertHistoryMutationDenied,
+    sealedClass,sealedClasses,expectedSessions,existingInvitationForLearner,readHistory,assertHistoryMutationDenied,
     verifyPersonalTeachingCompatibility
   });
   assert.deepEqual(await readOriginalEditions(),originalEditions,

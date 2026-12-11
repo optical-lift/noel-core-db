@@ -185,3 +185,19 @@ test("institutional Class issuance and learner disclosure require current capaci
   assert.match(admission,/require_titus_offering_participation_v1/);
   assert.doesNotMatch(admission,/require_titus_offering_admitted_participation_v1/);
 });
+
+test("fresh readmission reissues every sealed Class and delivery-right revocation preserves private occupancy evidence",()=>{
+  const probe=readFileSync(new URL("./signed_capacity_probe.mjs",import.meta.url),"utf8");
+  const strict=readFileSync(new URL("./signed_capacity_probe.strict.test.mjs",import.meta.url),"utf8");
+  assert.match(probe,/sealedClasses\.length===12/);
+  assert.match(probe,/for\(const item of sealedClasses\)/);
+  assert.match(probe,/fresh readmission must not inherit the historical invitation identity/);
+  assert.match(probe,/fresh readmission discloses all fifteen occurrences/);
+  assert.match(probe,/const exactDenied=\(result,label\)=>denied/,
+    "authority assertion throws synchronously and cannot be lost as an unobserved promise");
+  assert.match(probe,/revoked delivery right ends public capacity-read entitlement/);
+  assert.match(probe,/private history witness confirms the second Offering still has one unreleased occupied place/);
+  assert.match(probe,/authority termination changes neither admission/);
+  assert.match(strict,/incorrect post-revocation capacity denial prevents receipt emission/);
+  assert.match(strict,/freshly admitted learner receives every sealed Class again/);
+});
