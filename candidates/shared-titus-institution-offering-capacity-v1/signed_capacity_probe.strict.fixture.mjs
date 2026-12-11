@@ -187,7 +187,7 @@ export function strictFixture(raceWinner){
     }
     if(name==="shared_teaching_private_study_answer_save_self_api_v1"){
       const learner=[...participationByOffer.values()].find(x=>x.actor.sub===actor.sub&&x.offering===offering&&
-        current.get(x.learnerOfferId)&&matchingAdmission(x.learnerOfferId,offering));
+        current.get(x.learnerOfferId)&&(capacityByOffering.get(offering)===null||matchingAdmission(x.learnerOfferId,offering)));
       if(!learner||args.p_unit!==unit||args.p_activity!==activity||
          !current.get(learner.learnerOfferId)||
          (capacityByOffering.get(offering)!==null&&!matchingAdmission(learner.learnerOfferId,offering)))return forbidden("42501");
@@ -203,7 +203,7 @@ export function strictFixture(raceWinner){
     }
     if(name==="shared_teaching_private_answer_submit_self_api_v1"){
       const learner=[...participationByOffer.values()].find(x=>x.actor.sub===actor.sub&&x.offering===offering&&
-        current.get(x.learnerOfferId)&&matchingAdmission(x.learnerOfferId,offering));
+        current.get(x.learnerOfferId)&&(capacityByOffering.get(offering)===null||matchingAdmission(x.learnerOfferId,offering)));
       if(!learner||!current.get(learner.learnerOfferId)||
          (capacityByOffering.get(offering)!==null&&!matchingAdmission(learner.learnerOfferId,offering)))return forbidden("42501");
       const submission=[...submissions.values()].find(x=>x.revision===args.p_answer_revision_id);
