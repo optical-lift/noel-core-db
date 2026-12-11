@@ -106,7 +106,7 @@ BEGIN
   SELECT subject_key INTO k FROM draft.condition_first_observatory_subjects
     WHERE study_id=p_study AND subject_id=p_subject AND NOT is_fixture
       AND subject_kind='individual' AND living_identity_id IS NULL AND function_key IS NULL
-      AND function_assignment_state='unassigned' AND status='active';
+      AND function_assignment_state='unassigned' AND status='active' FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'Private human subject/study mismatch or unadmitted subject'; END IF;
   PERFORM draft.require_condition_first_human_consent_v1(p_study,k);
 END;
@@ -167,6 +167,8 @@ DECLARE
   v_identity uuid;
   v_class text;
 BEGIN
+  -- Serialize legacy admissions/fixture insertion with study activation.
+  PERFORM 1 FROM draft.condition_first_observatory_studies WHERE study_id=NEW.study_id FOR SHARE;
   IF TG_OP = 'UPDATE' THEN
     IF NEW.study_id IS DISTINCT FROM OLD.study_id OR NEW.is_fixture IS DISTINCT FROM OLD.is_fixture THEN
       RAISE EXCEPTION 'Recorded Observatory study and fixture classification cannot be rewritten';
@@ -342,7 +344,7 @@ CREATE INDEX condition_first_human_packets_subject_date_v1_idx
   ON draft.condition_first_human_packets_v1(study_id,subject_id,target_date,recorded_at,packet_id);
 CREATE FUNCTION draft.guard_condition_first_human_packet_v1()
 RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,draft AS $body$
-DECLARE prior record;
+DECLARE prior_kind text; prior_timezone text;
 BEGIN
   IF TG_OP<>'INSERT' THEN RAISE EXCEPTION 'Private human packets are append-only'; END IF;
   PERFORM draft.require_condition_first_human_subject_v1(NEW.study_id,NEW.subject_id);
@@ -355,23 +357,26 @@ BEGIN
      OR NEW.source_fidelity NOT IN ('verbatim','structured_original')
      OR EXISTS (SELECT 1 FROM draft.condition_first_human_packets_v1
        WHERE study_id=NEW.study_id AND subject_id=NEW.subject_id AND target_date=NEW.target_date
-         AND record_kind IN ('response','observation','adjudication'))) THEN
+         AND record_kind IN ('response','observation','adjudication'))
+     OR EXISTS (SELECT 1 FROM draft.condition_first_observatory_condition_observations
+       WHERE study_id=NEW.study_id AND subject_id=NEW.subject_id
+         AND (observed_at IS NULL OR (observed_at AT TIME ZONE NEW.timezone_name)::date=NEW.target_date)))) THEN
     RAISE EXCEPTION 'Prospective registration cannot be backdated or follow recorded outcomes';
   END IF;
   IF NEW.parent_packet_id IS NOT NULL THEN
-    SELECT record_kind,timezone_name INTO prior FROM draft.condition_first_human_packets_v1
+    SELECT record_kind,timezone_name INTO prior_kind,prior_timezone FROM draft.condition_first_human_packets_v1
       WHERE packet_id=NEW.parent_packet_id AND study_id=NEW.study_id
         AND subject_id=NEW.subject_id AND target_date=NEW.target_date;
-    IF NOT FOUND OR prior.timezone_name<>NEW.timezone_name THEN
+    IF NOT FOUND OR prior_timezone<>NEW.timezone_name THEN
       RAISE EXCEPTION 'Packet parent must match study, subject, day and timezone';
     END IF;
   END IF;
-  IF NEW.record_kind='response' AND (NEW.parent_packet_id IS NULL OR prior.record_kind NOT IN ('questionnaire','followup'))
-    OR NEW.record_kind='followup' AND (NEW.parent_packet_id IS NULL OR prior.record_kind NOT IN ('response','adjudication'))
-    OR NEW.record_kind='coordinate_verification' AND (NEW.parent_packet_id IS NULL OR prior.record_kind<>'reading')
+  IF NEW.record_kind='response' AND (NEW.parent_packet_id IS NULL OR prior_kind NOT IN ('questionnaire','followup'))
+    OR NEW.record_kind='followup' AND (NEW.parent_packet_id IS NULL OR prior_kind NOT IN ('response','adjudication'))
+    OR NEW.record_kind='coordinate_verification' AND (NEW.parent_packet_id IS NULL OR prior_kind<>'reading')
     OR NEW.record_kind='correction' AND NEW.parent_packet_id IS NULL
-    OR NEW.record_kind='questionnaire' AND NEW.parent_packet_id IS NOT NULL AND prior.record_kind<>'reading'
-    OR NEW.record_kind='adjudication' AND (NEW.parent_packet_id IS NULL OR prior.record_kind NOT IN ('response','observation'))
+    OR NEW.record_kind='questionnaire' AND NEW.parent_packet_id IS NOT NULL AND prior_kind<>'reading'
+    OR NEW.record_kind='adjudication' AND (NEW.parent_packet_id IS NULL OR prior_kind NOT IN ('response','observation'))
     OR NEW.record_kind IN ('profile','reading','weekly_review') AND NEW.parent_packet_id IS NOT NULL THEN
     RAISE EXCEPTION 'Packet parent kind is inappropriate for record kind';
   END IF;
