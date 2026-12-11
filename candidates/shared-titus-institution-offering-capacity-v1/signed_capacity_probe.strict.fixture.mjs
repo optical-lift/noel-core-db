@@ -53,7 +53,7 @@ export function strictFixture(raceWinner){
   let freshParticipationOfferId=null;
   const accountCurrent=new Map([...learners.map(p=>[p.actor.sub,true]),[otherParticipant.actor.sub,true]]);
   const appointmentCurrent=new Map([[offering,true],[otherOffering,true]]);
-  let deliveryRightCurrent=true;
+  const deliveryRightCurrent=new Map([[uuid(508),true],[uuid(509),true]]);
   let calendarActive=true;
   const boundOccurrences=new Set();
   let accountSequence=0,submissionSequence=0;
@@ -68,7 +68,8 @@ export function strictFixture(raceWinner){
     const main=participationByOffer.get(args.p_learner_offer??args.p_learner_offer_id);
     const other=args.p_learner_offer===otherParticipant.learnerOfferId;
     if(name==="shared_teaching_institution_offering_capacity_read_self_api_v1"){
-      if(args.p_offering===otherOffering&&!deliveryRightCurrent)return forbidden("42501");
+      const rightId=args.p_offering===otherOffering?uuid(509):uuid(508);
+      if(!deliveryRightCurrent.get(rightId))return forbidden("42501");
       const cap=capacityByOffering.get(args.p_offering);
       const count=args.p_offering===offering?admissions.filter(a=>a.offering===offering&&!a.released).length:occupiedOther;
       return ok({learnerCapacity:cap,occupiedLearners:count,remainingPlaces:cap===null?null:cap-count,occupancyStatus:"known"});
@@ -188,7 +189,8 @@ export function strictFixture(raceWinner){
       return ok({...item,eventSequence:issueSequence});
     }
     if(name==="shared_teaching_scheduled_class_discovery_self_api_v1"){
-      if(!deliveryRightCurrent||!accountCurrent.get(actor.sub))return forbidden("42501");
+      const rightId=args.p_offering_id===otherOffering?uuid(509):uuid(508);
+      if(!deliveryRightCurrent.get(rightId)||!accountCurrent.get(actor.sub))return forbidden("42501");
       if(actor.sub===otherParticipant.actor.sub&&args.p_offering_id===otherOffering){
         if(!appointmentCurrent.get(otherOffering)||!current.get(otherParticipant.learnerOfferId)||
            (capacityByOffering.get(otherOffering)!==null&&!matchingAdmission(otherParticipant.learnerOfferId,otherOffering))||
@@ -203,7 +205,8 @@ export function strictFixture(raceWinner){
       return ok({sessions:calendarActive?expectedSessions:expectedSessions.slice(1)});
     }
     if(name==="shared_teaching_private_study_sealed_unit_read_self_api_v1"){
-      if(!deliveryRightCurrent||!accountCurrent.get(actor.sub))return forbidden("42501");
+      const rightId=participationByOffer.get(invitationById.get(args.p_invitation_id)?.learnerOfferId)?.offering===otherOffering?uuid(509):uuid(508);
+      if(!deliveryRightCurrent.get(rightId)||!accountCurrent.get(actor.sub))return forbidden("42501");
       const found=invitationById.get(args.p_invitation_id);
       const person=found&&[...learners,otherParticipant].find(x=>x.actor.personId===found.personId);
       if(found?.personal&&person&&actor.sub===person.actor.sub&&args.p_unit_id===found.unitId&&
@@ -341,8 +344,8 @@ export function strictFixture(raceWinner){
       accountCurrent.set(actor.sub,false);return ok({ended:true});
     }
     if(name==="shared_teaching_institution_delivery_right_decide_self_api_v1"){
-      if(actor.sub!==author.sub||args.p_agreement_id!==uuid(508)||args.p_decision!=="revoke")return forbidden("42501");
-      deliveryRightCurrent=false;return ok({});
+      if(actor.sub!==author.sub||args.p_agreement_id!==uuid(509)||args.p_decision!=="revoke")return forbidden("42501");
+      deliveryRightCurrent.set(args.p_agreement_id,false);return ok({});
     }
     if(name==="shared_teaching_institution_participant_release_seat_self_api_v1"){
       if(actor.sub!==administrator.sub)return forbidden("42501");
@@ -358,7 +361,7 @@ export function strictFixture(raceWinner){
   };
 
   // Complete the exact signed probe flow with strict endpoint and actor checks.
-  const fixture={manager,administrator,teacher,author,outsider,deliveryRightId:uuid(508)};
+  const fixture={manager,administrator,teacher,author,outsider,deliveryRightId:uuid(509)};
   const history=()=>({
     admissions:admissions.map(a=>({admission_event_id:a.admission_event_id,offering_id:a.offering,learner_person_id:a.learner_person_id})),
     capacity:capacityEvents.map(e=>({capacity_event_id:e.capacityEventId,offering_id:e.offering_id})),
@@ -374,6 +377,7 @@ export function strictFixture(raceWinner){
     otherParticipant,offering,otherOffering,teacherOffer,otherTeacherOffer,baseLearnerOffer,sealedClasses,
     expectedSessions,history,accountCurrent,appointmentCurrent,issuedByOffer,invitationById,boundOccurrences,
     get calendarActive(){return calendarActive;},set calendarActive(value){calendarActive=value;},
+    deliveryRightCurrent,
     get freshParticipationOfferId(){return freshParticipationOfferId;}};
 }
 

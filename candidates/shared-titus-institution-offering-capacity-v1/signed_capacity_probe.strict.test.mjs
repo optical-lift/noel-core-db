@@ -10,6 +10,12 @@ for(const raceWinner of [0,1]){
   test(`strict signed RPC doubles exercise final-place winner ${raceWinner+1}`,async()=>{
     const scenario=strictFixture(raceWinner);
     await scenario.verify();
+    assert.equal(scenario.deliveryRightCurrent.get(uuid(508)),true,
+      "revoking the exact second Offering right leaves the first Offering right current");
+    assert.equal(scenario.deliveryRightCurrent.get(uuid(509)),false,
+      "the second Offering right alone is revoked");
+    const revocation=scenario.rpcTrace.find(x=>x.name==="shared_teaching_institution_delivery_right_decide_self_api_v1");
+    assert.equal(revocation.args.p_agreement_id,uuid(509),"second Offering revocation uses its exact distinct right identity");
     const acceptedIndex=scenario.rpcTrace.findIndex(x=>x.name==="shared_teaching_private_answer_review_event_self_api_v1"&&x.args.p_action==="accept_review");
     const answerReadAfter=scenario.rpcTrace.findIndex((x,i)=>i>acceptedIndex&&x.name==="shared_teaching_private_answer_submission_read_self_api_v1"&&x.args.p_mode==="reviewer");
     const feedbackIndex=scenario.rpcTrace.findIndex((x,i)=>i>acceptedIndex&&x.name==="shared_teaching_private_answer_review_event_self_api_v1"&&x.args.p_action==="feedback");
