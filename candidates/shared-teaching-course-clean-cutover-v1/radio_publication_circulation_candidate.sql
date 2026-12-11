@@ -349,11 +349,11 @@ BEGIN
  RETURN jsonb_build_object('contractVersion','titus_radio_catalog_v1','personId',actor,'publications',rows);
 END $catalog$;
 
-CREATE FUNCTION public.titus_radio_publication_workspace_self_api_v1(p_ledger_id uuid,p_program_id uuid)
+CREATE FUNCTION public.titus_radio_publication_workspace_self_api_v1(p_ledger_id uuid)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path TO pg_catalog AS $workspace$
-DECLARE authority jsonb; actor uuid; rows jsonb; at_time timestamptz:=clock_timestamp();
+DECLARE authority jsonb; actor uuid; rows jsonb; programs jsonb; at_time timestamptz:=clock_timestamp();
 BEGIN
- IF p_ledger_id IS NULL OR p_program_id IS NULL THEN
+ IF p_ledger_id IS NULL THEN
   RAISE EXCEPTION 'publisher context required' USING ERRCODE='22023';
  END IF;
  authority:=titus.require_radio_operator_self_v1(p_ledger_id,'stage_edition');
@@ -361,10 +361,16 @@ BEGIN
  PERFORM titus.require_radio_operator_self_v1(p_ledger_id,'publish_edition');
  IF actor IS NULL THEN RAISE EXCEPTION 'current publisher required' USING ERRCODE='42501'; END IF;
  IF NOT EXISTS(SELECT 1 FROM ledger.ledgers WHERE id=p_ledger_id AND ledger_state='active' AND retired_at IS NULL)
- OR NOT EXISTS(SELECT 1 FROM titus.radio_programs_v1 p JOIN titus.radio_stations_v1 st
-   ON st.station_id=p.station_id AND st.ledger_id=p_ledger_id
-   WHERE p.program_id=p_program_id AND p.retired_at IS NULL AND st.retired_at IS NULL)
- THEN RAISE EXCEPTION 'current publisher program unavailable' USING ERRCODE='42501'; END IF;
+ THEN RAISE EXCEPTION 'current publisher Ledger unavailable' USING ERRCODE='42501'; END IF;
+ SELECT coalesce(jsonb_agg(jsonb_build_object('programId',p.program_id,'stationId',st.station_id,
+  'title',p.title) ORDER BY p.title,p.program_id),'[]'::jsonb) INTO programs
+ FROM titus.radio_programs_v1 p JOIN titus.radio_stations_v1 st
+  ON st.station_id=p.station_id AND st.ledger_id=p_ledger_id
+ WHERE p.retired_at IS NULL AND st.retired_at IS NULL
+  AND p.established_at<=at_time AND st.established_at<=at_time;
+ IF jsonb_array_length(programs)=0 THEN
+  RAISE EXCEPTION 'current publisher programs unavailable' USING ERRCODE='42501';
+ END IF;
  SELECT coalesce(jsonb_agg(jsonb_build_object('workId',x.work_id,'expressionId',x.expression_id,
   'editionId',x.manifestation_id,'artifactAdmissionId',x.admission_id,'artifactRole',x.artifact_role,
   'rightId',x.right_id,'title',x.title) ORDER BY x.title,x.manifestation_id),'[]'::jsonb)
@@ -402,7 +408,7 @@ BEGIN
  ) x;
  IF jsonb_array_length(rows)>100 THEN RAISE EXCEPTION 'publisher workspace exceeds response bound' USING ERRCODE='54000'; END IF;
  RETURN jsonb_build_object('contractVersion','titus_radio_publication_workspace_v1',
-  'personId',actor,'ledgerId',p_ledger_id,'programId',p_program_id,'eligibleEditions',rows);
+  'personId',actor,'ledgerId',p_ledger_id,'programs',programs,'eligibleEditions',rows);
 END $workspace$;
 REVOKE ALL ON FUNCTION public.titus_radio_publication_workspace_self_api_v1(uuid,uuid) FROM PUBLIC,anon,authenticated;
 DO $workspace_acl$
