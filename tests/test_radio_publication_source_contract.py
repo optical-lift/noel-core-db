@@ -61,6 +61,20 @@ class RadioPublicationSourceContract(unittest.TestCase):
         self.assertGreaterEqual(self.sql.count("BEFORE UPDATE OR DELETE"), 4)
         self.assertIn("TO authenticated", self.sql)
 
+    def test_private_delivery_and_progress_are_per_request_and_entitlement_bound(self):
+        for required in (
+            "titus.radio_publication_entitled_self_v1",
+            "public.titus_radio_authorize_playback_self_api_v1",
+            "public.titus_radio_authorize_written_read_self_api_v1",
+            "titus.radio_private_artifact_storage_access_self_v1",
+            "radio_published_private_artifact_read_v1",
+            "public.titus_radio_listening_cursor_self_api_v1",
+            "'isPlaybackEvidence',false",
+            "asset.storage_bucket='generated-renders'",
+            "asset.content_hash=a.artifact_sha256",
+        ):
+            self.assertIn(required, self.sql)
+
     def test_no_release_migration_or_live_execution_added(self):
         self.assertFalse((ROOT / "supabase/migrations/20261210_radio_publication_circulation_v1.sql").exists())
         self.assertIn("HELD Radio realization/circulation adapter", self.sql)

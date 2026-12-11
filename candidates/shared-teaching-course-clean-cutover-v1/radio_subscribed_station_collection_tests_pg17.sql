@@ -140,7 +140,9 @@ CREATE TABLE wnph.rights_components(
  rationale text);
 CREATE SCHEMA transcript_core;
 CREATE TABLE transcript_core.delivery_packages(id uuid PRIMARY KEY);
-CREATE TABLE transcript_core.assets(id uuid PRIMARY KEY);
+CREATE TABLE transcript_core.assets(id uuid PRIMARY KEY,storage_bucket text,storage_path text,content_hash text,byte_size bigint,mime_type text);
+CREATE SCHEMA IF NOT EXISTS storage;
+CREATE TABLE IF NOT EXISTS storage.objects(bucket_id text NOT NULL,name text NOT NULL,PRIMARY KEY(bucket_id,name));
 CREATE TABLE transcript_core.delivery_package_artifacts(
  delivery_package_id uuid REFERENCES transcript_core.delivery_packages(id),
  asset_id uuid REFERENCES transcript_core.assets(id), artifact_sha256 text, byte_size bigint,
@@ -155,6 +157,10 @@ BEGIN
  IF to_regprocedure('public.titus_radio_publish_edition_self_api_v1(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid)') IS NULL
  OR to_regprocedure('public.titus_radio_stage_edition_self_api_v1(uuid,uuid,uuid,uuid,uuid,uuid,uuid)') IS NULL
  OR to_regprocedure('public.titus_radio_catalog_self_api_v1(uuid)') IS NULL
+ OR to_regprocedure('public.titus_radio_authorize_playback_self_api_v1(uuid)') IS NULL
+ OR to_regprocedure('public.titus_radio_authorize_written_read_self_api_v1(uuid)') IS NULL
+ OR to_regprocedure('public.titus_radio_listening_cursor_self_api_v1(uuid,numeric)') IS NULL
+ OR to_regprocedure('titus.radio_publication_entitled_self_v1(uuid,text)') IS NULL
  OR NOT (SELECT relrowsecurity FROM pg_class WHERE oid='titus.radio_publication_receipts_v1'::regclass)
  OR has_table_privilege('authenticated','titus.radio_publication_receipts_v1','SELECT')
  OR has_table_privilege('service_role','titus.radio_verified_artifact_admissions_v1','INSERT')
@@ -175,6 +181,19 @@ BEGIN
  OR result->'publications' IS DISTINCT FROM '[]'::jsonb
  THEN RAISE EXCEPTION 'empty private Radio catalog contract mismatch'; END IF;
 END $radio_catalog_empty$;
+DO $radio_private_denials$
+DECLARE denied boolean:=false;
+BEGIN
+ BEGIN PERFORM public.titus_radio_authorize_playback_self_api_v1('f3000000-0000-4000-8000-000000000099');
+ EXCEPTION WHEN insufficient_privilege THEN denied:=true; END;
+ IF NOT denied THEN RAISE EXCEPTION 'unauthorized audio publication was exposed'; END IF;
+ denied:=false;
+ BEGIN PERFORM public.titus_radio_listening_cursor_self_api_v1('f3000000-0000-4000-8000-000000000099',12);
+ EXCEPTION WHEN insufficient_privilege THEN denied:=true; END;
+ IF NOT denied THEN RAISE EXCEPTION 'unauthorized listening cursor was accepted'; END IF;
+ IF titus.radio_private_artifact_storage_access_self_v1('generated-renders','fictional/object.mp3')
+ THEN RAISE EXCEPTION 'unauthorized Storage object passed private Radio policy'; END IF;
+END $radio_private_denials$;
 RESET ROLE;
 
 ROLLBACK TO SAVEPOINT radio_collection_probe;
