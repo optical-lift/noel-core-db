@@ -7,6 +7,7 @@ const probe=readFileSync(new URL("./signed_capacity_probe.mjs",import.meta.url),
 const setup=readFileSync(new URL("./prepare_signed_capacity_learners.mjs",import.meta.url),"utf8");
 const runner=readFileSync(new URL("./run_signed_capacity_clone.mjs",import.meta.url),"utf8");
 const strictProbeTest=readFileSync(new URL("./signed_capacity_probe.strict.test.mjs",import.meta.url),"utf8");
+const strictProbeFixture=readFileSync(new URL("./signed_capacity_probe.strict.fixture.mjs",import.meta.url),"utf8");
 const strictRunnerTest=readFileSync(new URL("./two_phase_runner.strict.test.mjs",import.meta.url),"utf8");
 
 test("capacity belongs to each Teaching Offering and is not a universal default",()=>{
@@ -89,10 +90,10 @@ test("signed probe treats exact operation-specific status and SQLSTATE as the on
 });
 
 test("strict fictional doubles exercise the actual signed probe and two final-place outcomes",()=>{
-  assert.match(strictProbeTest,/verifyOfferingCapacity\(/);
-  assert.match(strictProbeTest,/unexpected RPC endpoint/);
+  assert.match(strictProbeTest,/strictFixture\(/);
+  assert.match(strictProbeFixture,/unexpected RPC endpoint/);
   assert.match(strictProbeTest,/for\(const raceWinner of \[0,1\]\)/);
-  assert.match(strictProbeTest,/actual signed actor object required/);
+  assert.match(strictProbeFixture,/actual signed actor object required/);
   assert.match(strictRunnerTest,/runTwoPhaseSignedCapacityClone\(/);
   assert.match(strictRunnerTest,/overlay failure/);
   assert.match(strictRunnerTest,/missing exact acceptance receipt/);
@@ -189,6 +190,7 @@ test("institutional Class issuance and learner disclosure require current capaci
 test("fresh readmission reissues every sealed Class and delivery-right revocation preserves private occupancy evidence",()=>{
   const probe=readFileSync(new URL("./signed_capacity_probe.mjs",import.meta.url),"utf8");
   const strict=readFileSync(new URL("./signed_capacity_probe.strict.test.mjs",import.meta.url),"utf8");
+  const strictFixture=readFileSync(new URL("./signed_capacity_probe.strict.fixture.mjs",import.meta.url),"utf8");
   assert.match(probe,/sealedClasses\.length===12/);
   assert.match(probe,/for\(const item of sealedClasses\)/);
   assert.match(probe,/fresh readmission must not inherit the historical invitation identity/);
