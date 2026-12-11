@@ -36,6 +36,7 @@ export function strictFixture(raceWinner){
   invitationById.set(otherParticipant.invitationId,{personId:otherParticipant.actor.personId,
     learnerOfferId:otherParticipant.learnerOfferId,unitId:unit,body:sealedBody});
   issuedByOffer.set(otherParticipant.learnerOfferId,new Set(sealedClasses.map(x=>x.unitId)));
+  issuedByOffer.set(baseLearnerOffer,new Set(sealedClasses.map(x=>x.unitId)));
   const submissionOwners=new Map(learners.map(p=>[invitationByPerson.get(p.actor.personId).submissionId,p]));
   const admissions=[],releases=[],capacityEvents=[],requestEvents=new Map(),releaseRequests=new Map();
   const capacityByOffering=new Map([[offering,null],[otherOffering,null]]);
