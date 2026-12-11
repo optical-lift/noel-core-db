@@ -1475,6 +1475,47 @@ if not (harness.index('universal recurrence expected baseline failure reproducti
         harness.index('universal recurrence correspondence PostgreSQL postconditions') <
         harness.index('phase="signed Titus scheduled Offering delivery on disposable clone"')):
     errors.append('Corrected schedule proof stages are not sequential and fail-closed')
+
+# Track D is a separate request scope which composes only accepted Track C in
+# phase one and loads the held capacity package only after positive pre-cap checks.
+capacity_pins = (
+    'shared_titus_offering_capacity_clone_only_v1',
+    'Production schema validation request: Shared Titus held Offering capacity',
+    'e88be2239590ec3096f8c1f27d638e7526e03dc4',
+    'aa81cda8c550892041f566b8caecf58bcaf75d7a',
+    '76520bb8643985c76d0ba32ddd5c552b467dea3a975d1d8b818baba03d60b867',
+    'e7cb76810d1f84fecaa1163bc785429196f0f5ee',
+    '31cde623796e4350deffd078b3892760316cd6ce9587373cdab8da145be9339f',
+    '938018a0b64a1278e5509e101425c31fc1112a4b',
+    '1354b6f109a2d73d4e12e64568ff61931850b5e6',
+    '3acb76bba80d7c89939af60be779a5280fc5d69d',
+    '9d8e70bfa3588b2bf632bcacfbd324691bc4c9f3',
+    '38854b4f3531b5ea200da6be1013a857ce12ae90',
+    '7308cf4f97d963d0c4de25538ce80049ba72e539',
+    'run_signed_capacity_probe=1',
+    '--titus-offering-capacity-probe',
+    'RUN_SIGNED_CAPACITY_PROBE',
+    'titus-offering-capacity-receipt.txt',
+    'titus-signed-schedule-fixture-receipt.txt',
+    'titus-signed-recurrence-concurrency-receipt.txt',
+    'validate_capacity_receipts',
+    'exact four ordered capacity acceptance receipts',
+)
+capacity_overlay = Path('scripts/prepare-titus-offering-capacity-overlay.py').read_text()
+for fragment in capacity_pins:
+    if fragment not in workflow and fragment not in harness and fragment not in capacity_overlay:
+        errors.append('Exact held capacity carrier pin or distinct protected scope missing: ' + fragment)
+for fragment in (
+    'CAPACITY_PINS', 'DERIVED_PINS', '--overlay-ready',
+    'prepareSignedCapacityLearners', 'runTwoPhaseSignedCapacityClone',
+    'RUN_SIGNED_CAPACITY_PROBE', 'restoreFixtureCalendarBindings',
+    'verifyPersonalTeachingCompatibility', 'assertHistoryMutationDenied',
+    'pre-capacity learner can retrieve each exact previously issued sealed Class',
+    'pre-capacity learner can discover the current scheduled Offering',
+    'phaseOne:{independentConsentedLearners:participants.length',
+):
+    if fragment not in capacity_overlay and fragment not in harness:
+        errors.append('Two-phase capacity overlay source/precondition wiring missing: ' + fragment)
 if errors:
     print('Production schema validation contract FAILED:')
     for error in errors:
@@ -1550,6 +1591,22 @@ node --test "$schedule_overlay/candidates/shared-teaching-offering-occurrence-v1
 # Execute the exact schedule migration assembly block using harmless SQL fixtures.
 python3 scripts/test-titus-schedule-migration-assembly.py
 python3 scripts/test-titus-recurrence-request-parser.py
+python3 scripts/test-titus-offering-capacity-request.py
+# Rehearse exact held Track D source resolution and run the actual generated
+# scenario + two-phase runner under strict local command/RPC doubles.
+capacity_candidate_sha="e88be2239590ec3096f8c1f27d638e7526e03dc4"
+git fetch --no-tags --depth=1 origin "$capacity_candidate_sha"
+capacity_source_root="$schedule_test_root/capacity-source"
+mkdir -p "$capacity_source_root"
+git archive "$capacity_candidate_sha" candidates/shared-titus-institution-offering-capacity-v1 | tar -x -C "$capacity_source_root"
+capacity_source_dir="$capacity_source_root/candidates/shared-titus-institution-offering-capacity-v1"
+capacity_overlay="$schedule_test_root/capacity-overlay"
+python3 scripts/prepare-titus-offering-capacity-overlay.py \
+  --matrix-root "$schedule_matrix_candidate_dir" --schedule-root "$schedule_candidate_dir" \
+  --capacity-root "$capacity_source_dir" --candidate-root "$repo_root" \
+  --output-root "$capacity_overlay"
+node scripts/test-titus-offering-capacity-connected.mjs \
+  --overlay-root "$capacity_overlay" --capacity-root "$capacity_source_dir"
 
 # Execute exact classroom and schedule assembly blocks from the protected workflow.
 python3 scripts/test-titus-classroom-dependency-order.py
