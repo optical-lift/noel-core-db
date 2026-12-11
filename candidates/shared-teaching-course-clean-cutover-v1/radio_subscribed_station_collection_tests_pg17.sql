@@ -1,6 +1,14 @@
 -- HELD synthetic source projection only; fixture owner creates invented
 -- originals. Never treat these as genuine consent, issuer or signed proof.
 SAVEPOINT radio_collection_probe;
+-- The isolated Supabase-shaped fixture includes the role explicitly named by
+-- production ACLs; it has no login or authority in this test database.
+DO $service_role_fixture$
+BEGIN
+ IF NOT EXISTS(SELECT FROM pg_roles WHERE rolname='service_role') THEN
+  CREATE ROLE service_role NOLOGIN;
+ END IF;
+END $service_role_fixture$;
 \i /source/candidates/shared-teaching-course-clean-cutover-v1/radio_subscribed_station_collection_candidate.sql
 DO $blank$
 DECLARE n text;
