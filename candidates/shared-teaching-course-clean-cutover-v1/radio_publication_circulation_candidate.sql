@@ -185,7 +185,7 @@ BEGIN
  SELECT * INTO stage FROM titus.radio_publication_staging_v1
  WHERE actor_id=actor AND ledger_id=p_ledger_id AND program_id=p_program_id AND work_id=p_work_id
  AND expression_id=p_expression_id AND manifestation_id=p_manifestation_id
- AND artifact_admission_id=p_artifact_admission_id FOR UPDATE;
+ AND artifact_admission_id=p_artifact_admission_id AND right_id=p_right_id FOR UPDATE;
  IF stage.staging_id IS NULL THEN RAISE EXCEPTION 'exact staged Edition unavailable' USING ERRCODE='42501'; END IF;
  SELECT * INTO right_row FROM titus.radio_distribution_rights_v1 r
  WHERE r.right_id=p_right_id AND r.work_id=p_work_id AND r.expression_id=p_expression_id
@@ -308,9 +308,9 @@ BEGIN
  IF actor IS NULL THEN RAISE EXCEPTION 'current Person required' USING ERRCODE='42501'; END IF;
  SELECT count(*),coalesce(jsonb_agg(jsonb_build_object(
   'publicationId',x.publication_id,'programId',x.program_id,'title',x.title,
-  'editionId',x.manifestation_id,'publishedAt',x.published_at) ORDER BY x.published_at DESC,x.publication_id),'[]'::jsonb)
+  'editionId',x.manifestation_id,'artifactRole',x.artifact_role,'publishedAt',x.published_at) ORDER BY x.published_at DESC,x.publication_id),'[]'::jsonb)
  INTO total,rows FROM (
-  SELECT pr.publication_id,pr.program_id,w.canonical_label AS title,pr.manifestation_id,pr.published_at
+  SELECT pr.publication_id,pr.program_id,w.canonical_label AS title,pr.manifestation_id,pr.published_at,a.artifact_role
   FROM titus.radio_publication_receipts_v1 pr
   JOIN wnph.historical_works w ON w.id=pr.work_id
   JOIN titus.radio_programs_v1 p ON p.program_id=pr.program_id AND p.retired_at IS NULL AND p.established_at<=at_time
@@ -318,10 +318,17 @@ BEGIN
     AND st.retired_at IS NULL AND st.established_at<=at_time
   JOIN ledger.ledgers l ON l.id=pr.ledger_id AND l.ledger_state='active' AND l.retired_at IS NULL
   JOIN wnph.manifestations m ON m.id=pr.manifestation_id AND m.status='established'
+  JOIN titus.radio_verified_artifact_admissions_v1 a ON a.admission_id=pr.artifact_admission_id
+   AND a.work_id=pr.work_id AND a.expression_id=pr.expression_id AND a.manifestation_id=pr.manifestation_id
+   AND a.artifact_sha256=a.readback_sha256
+  JOIN transcript_core.assets asset ON asset.id=a.asset_id AND asset.storage_bucket='generated-renders'
+   AND asset.content_hash=a.artifact_sha256 AND asset.byte_size=a.byte_size
   JOIN titus.radio_distribution_rights_v1 r ON r.right_id=pr.right_id
    AND r.valid_from<=at_time AND (r.valid_until IS NULL OR r.valid_until>at_time)
    AND 'private_catalog'=ANY(r.permitted_operations)
-  WHERE (p_program_id IS NULL OR pr.program_id=p_program_id)
+  WHERE ((a.artifact_role='listening_mp3' AND asset.mime_type='audio/mpeg' AND 'private_stream'=ANY(r.permitted_operations))
+   OR (a.artifact_role='written_pdf' AND asset.mime_type='application/pdf' AND 'private_read'=ANY(r.permitted_operations)))
+   AND (p_program_id IS NULL OR pr.program_id=p_program_id)
    AND NOT EXISTS(SELECT 1 FROM titus.radio_distribution_rights_v1 n WHERE n.supersedes_right_id=r.right_id)
    AND EXISTS(SELECT 1 FROM titus.radio_subscriptions_v1 s
     LEFT JOIN titus.library_memberships_v1 mb ON mb.membership_id=s.membership_id
