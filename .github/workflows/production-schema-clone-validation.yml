@@ -485,6 +485,20 @@ jobs:
                   handle.write('candidate_sha='+expected['candidate_sha']+'\n')
               raise SystemExit(0)
 
+          if title == 'Production schema validation request: Atlas composed Person capacity extraction and lifecycle guard correction':
+              expected = {'diagnostic_scope':'atlas_person_capacity_extraction_lifecycle_composed_clone_only_v1',
+                          'release_lane':'atlas','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'fa399c5b38b4f249ba4406e6168e96134fcec9d9',
+                          'migration_blob':'0452024669b2630ecf77bc2be8293fc7e15a2646',
+                          'fixture_blob':'78a163e06573a85fbdaf7c4e62dfbd0dfe4ccd5d',
+                          'proof_blob':'823887cd2002aeca839dced7070d94a49f13e708'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held composed Person capacity extraction and lifecycle clone authorization required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=20261210220000\nrelease_lane=atlas\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
           if title == 'Production schema validation request: Atlas held cumulative Person planning evidence':
               expected = {'diagnostic_scope':'atlas_personal_cumulative_planning_evidence_clone_only_v1',
                           'release_lane':'atlas','production_target':'zirqkouammpwxlqfbsvf',
@@ -2083,6 +2097,29 @@ jobs:
             fixture="candidate/validation/fixtures/20261030194205_atlas_native_work_edit_date_unified_release_20261030.sql"
             proof="candidate/candidates/atlas/atlas_personal_connected_task_creation_v1/validate_existing_person_capacity_lifecycle_guard_correction.py"
             test "$(git hash-object "$candidate_migration")" = 7852bf8ec02c8d9f444a918977a3e608904c1589
+            test "$(git hash-object "$fixture")" = 78a163e06573a85fbdaf7c4e62dfbd0dfe4ccd5d
+            test "$(git hash-object "$proof")" = 823887cd2002aeca839dced7070d94a49f13e708
+            test "$(git hash-object scripts/validate-atlas-c1-signed-http.py)" = 1b82e698705e473280f1fc55b0e762bce243effb
+            test "$(git hash-object scripts/validate-atlas-work-prerequisite-signed-http.py)" = eb3bbfb45848a7fca90cc503e153f1451d8d7471
+            bash scripts/check-migration-release-lane.sh "$MIGRATION_VERSION" "$RELEASE_LANE" "$candidate_migration"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$MIGRATION_VERSION"
+              echo "fixture_path=$fixture"
+              echo "validation_path="
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Exact extraction-aware Person capacity lifecycle composition. Both
+          # source definitions are pinned in one migration; the witness must assert
+          # the extracted helper is installed and used.
+          if [[ "$RELEASE_LANE" == "atlas" && "$MIGRATION_VERSION" == "20261210220000" ]]; then
+            test "$(git -C candidate rev-parse HEAD)" = fa399c5b38b4f249ba4406e6168e96134fcec9d9
+            candidate_migration="candidate/supabase/migrations/20261210220000_atlas_person_capacity_extraction_lifecycle_composed_clone_only_v1.sql"
+            fixture="candidate/validation/fixtures/20261030194205_atlas_native_work_edit_date_unified_release_20261030.sql"
+            proof="candidate/candidates/atlas/atlas_personal_connected_task_creation_v1/validate_existing_person_capacity_lifecycle_guard_correction.py"
+            test "$(git hash-object "$candidate_migration")" = 0452024669b2630ecf77bc2be8293fc7e15a2646
             test "$(git hash-object "$fixture")" = 78a163e06573a85fbdaf7c4e62dfbd0dfe4ccd5d
             test "$(git hash-object "$proof")" = 823887cd2002aeca839dced7070d94a49f13e708
             test "$(git hash-object scripts/validate-atlas-c1-signed-http.py)" = 1b82e698705e473280f1fc55b0e762bce243effb
