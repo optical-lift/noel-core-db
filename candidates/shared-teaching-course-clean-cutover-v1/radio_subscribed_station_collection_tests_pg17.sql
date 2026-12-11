@@ -120,4 +120,61 @@ BEGIN
  THEN RAISE EXCEPTION 'ended subscriber still received station'; END IF;
 END $subscription_end$;
 RESET ROLE;
+
+-- Compile and exercise the held publication/catalog adapter in the same
+-- network-isolated PG17 rollback. These schemas are fictional test fixtures.
+CREATE SCHEMA wnph;
+CREATE TABLE wnph.historical_works(
+ id uuid PRIMARY KEY, canonical_key text NOT NULL UNIQUE, canonical_label text NOT NULL);
+CREATE TABLE wnph.expressions(
+ id uuid PRIMARY KEY, canonical_key text NOT NULL UNIQUE, work_id uuid NOT NULL REFERENCES wnph.historical_works(id));
+CREATE TABLE wnph.manifestations(
+ id uuid PRIMARY KEY, canonical_key text NOT NULL UNIQUE, status text NOT NULL);
+CREATE TABLE wnph.expression_manifestations(
+ id uuid PRIMARY KEY, expression_id uuid NOT NULL REFERENCES wnph.expressions(id),
+ manifestation_id uuid NOT NULL REFERENCES wnph.manifestations(id));
+CREATE TABLE wnph.rights_determinations(id uuid PRIMARY KEY,overall_status text NOT NULL);
+CREATE TABLE wnph.rights_components(
+ id uuid PRIMARY KEY, determination_id uuid NOT NULL REFERENCES wnph.rights_determinations(id),
+ component_status text NOT NULL, work_id uuid, expression_id uuid, manifestation_id uuid,
+ rationale text);
+CREATE SCHEMA transcript_core;
+CREATE TABLE transcript_core.delivery_packages(id uuid PRIMARY KEY);
+CREATE TABLE transcript_core.assets(id uuid PRIMARY KEY);
+CREATE TABLE transcript_core.delivery_package_artifacts(
+ delivery_package_id uuid REFERENCES transcript_core.delivery_packages(id),
+ asset_id uuid REFERENCES transcript_core.assets(id), artifact_sha256 text, byte_size bigint,
+ source_master_sha256 text, export_receipt_sha256 text);
+CREATE FUNCTION titus.require_radio_operator_self_v1(uuid,text)
+RETURNS jsonb LANGUAGE sql STABLE AS $ SELECT '{}'::jsonb $;
+
+\i /source/candidates/shared-teaching-course-clean-cutover-v1/radio_publication_circulation_candidate.sql
+
+DO $radio_publication_shape$
+BEGIN
+ IF to_regprocedure('public.titus_radio_publish_edition_self_api_v1(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid)') IS NULL
+ OR to_regprocedure('public.titus_radio_stage_edition_self_api_v1(uuid,uuid,uuid,uuid,uuid,uuid,uuid)') IS NULL
+ OR to_regprocedure('public.titus_radio_catalog_self_api_v1(uuid)') IS NULL
+ OR NOT (SELECT relrowsecurity FROM pg_class WHERE oid='titus.radio_publication_receipts_v1'::regclass)
+ OR has_table_privilege('authenticated','titus.radio_publication_receipts_v1','SELECT')
+ OR has_table_privilege('service_role','titus.radio_verified_artifact_admissions_v1','INSERT')
+ THEN RAISE EXCEPTION 'Radio publication source shape or private ACL changed'; END IF;
+ IF EXISTS(SELECT 1 FROM titus.radio_publication_receipts_v1)
+ OR EXISTS(SELECT 1 FROM titus.radio_publication_staging_v1)
+ OR EXISTS(SELECT 1 FROM titus.radio_distribution_rights_v1)
+ OR EXISTS(SELECT 1 FROM titus.radio_verified_artifact_admissions_v1)
+ THEN RAISE EXCEPTION 'synthetic publication source unexpectedly seeded real-like rows'; END IF;
+END $radio_publication_shape$;
+
+SET LOCAL ROLE authenticated;
+DO $radio_catalog_empty$
+DECLARE result jsonb;
+BEGIN
+ result:=public.titus_radio_catalog_self_api_v1(NULL);
+ IF result->>'contractVersion' IS DISTINCT FROM 'titus_radio_catalog_v1'
+ OR result->'publications' IS DISTINCT FROM '[]'::jsonb
+ THEN RAISE EXCEPTION 'empty private Radio catalog contract mismatch'; END IF;
+END $radio_catalog_empty$;
+RESET ROLE;
+
 ROLLBACK TO SAVEPOINT radio_collection_probe;
