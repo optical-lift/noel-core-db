@@ -6,17 +6,18 @@ from pathlib import Path
 
 CAPACITY_PINS={
  'capacity.sql':'aa81cda8c550892041f566b8caecf58bcaf75d7a',
- 'capacity_contract.test.mjs':'9c89de83fe79c638c514d5ce66cf0fe00cf9370e',
+ 'capacity_contract.test.mjs':'ddc6ad7f1893eea41675f1fed25bd5e90c7cceb6',
  'postconditions.sql':'e7cb76810d1f84fecaa1163bc785429196f0f5ee',
  'prepare_signed_capacity_learners.mjs':'5e38d6dec68bf4bf8546eadcd6c338045db52707',
- 'run_signed_capacity_clone.mjs':'877ad48ddac04874b42bf0b925d8e1ae5d703d39',
- 'signed_capacity_probe.mjs':'16c08928f73ed40f09fd19d9b6ef91660c7a8e68',
- 'signed_capacity_probe.strict.test.mjs':'1891869701a891d3f0abe3f8add53d0426f7fc4c',
+ 'run_signed_capacity_clone.mjs':'938018a0b64a1278e5509e101425c31fc1112a4b',
+ 'signed_capacity_probe.mjs':'5d4b8f2a2fe253151f20f10cb74190b3bea92d4d',
+ 'signed_capacity_probe.strict.test.mjs':'3ba3ae6791bb680bf1c31b4bd4ba0f489fcad407',
+ 'signed_capacity_probe.strict.fixture.mjs':'6a8d024c010357a89f9d415daf397fca0094361c',
  'two_phase_runner.strict.test.mjs':'38854b4f3531b5ea200da6be1013a857ce12ae90',
 }
 DERIVED_PINS={
  'signed_participation_probe.mjs':'7308cf4f97d963d0c4de25538ce80049ba72e539',
- 'run_institution_scenario.mjs':'1735f4aee597c5901c81cd8138c16b8331a0d20c',
+ 'run_institution_scenario.mjs':'9d8cc228654440c47957a4aae013502ddd0bdcca',
  'validate-titus-institution-signed-local.py':'16924e7aad4069c2a3c3e442134600c7c3adf1f2',
  'signed_schedule_probe.mjs':'66c919981be177f02495960ec569bd9a85aeb85c',
 }
@@ -94,11 +95,47 @@ def main():
   'firstBindArgs,revokeBindArgs,sessionCount:scheduled.length,sessions:scheduled,mediaDelivery:"unavailable"};',
   'return exact schedule occurrences for phase-two fixture preparation'))
  scenario=matrix_out/'run_institution_scenario.mjs';s=scenario.read_text()
+ s=once(s,'let stage="startup", operation="none", status=0, code="none";',
+  'let stage="startup", operation="none", status=0, code="none";\nconst regressionDeps=globalThis.__TITUS_CAPACITY_REGRESSION_DEPS__??{};\nconst transport=regressionDeps.fetch??fetch;\nconst command=regressionDeps.execFileSync??execFileSync;\nconst setupScenario=regressionDeps.prepareInstitutionScenario??prepareInstitutionScenario;\nconst offeringProbe=regressionDeps.verifyInstitutionOffering??verifyInstitutionOffering;\nconst participationProbe=regressionDeps.verifyInstitutionParticipation??verifyInstitutionParticipation;\nconst editionRightsProbe=regressionDeps.verifySignedEditionRights??verifySignedEditionRights;\nconst scheduleProbe=regressionDeps.verifySignedSchedule??verifySignedSchedule;\nconst personalCompatibilityProbe=regressionDeps.verifyPersonalTeachingCompatibility??verifyPersonalTeachingCompatibility;\nconst capacityRunner=regressionDeps.runTwoPhaseSignedCapacityClone??runTwoPhaseSignedCapacityClone;',
+  'inject deterministic connected-regression dependencies while preserving production defaults')
+ s=once(s,'JSON.parse(readFileSync(0,"utf8"))','JSON.parse(regressionDeps.inputText??readFileSync(0,"utf8"))',
+  'allow connected regression to provide a fictional stdin payload')
+ s=once(s,'const r=await fetch(api+"/rest/v1/rpc/"+name,',
+  'const r=await transport(api+"/rest/v1/rpc/"+name,', 'route RPC transport through optional strict regression double')
+ s=once(s,'status=r.status;\n const data=await r.json();',
+  'const responseStatus=r.status;\n status=responseStatus;\n const data=await r.json();',
+  'capture request-local HTTP status for concurrent signed RPCs')
+ s=once(s,'return {status,data};\n}', 'return {status:responseStatus,data};\n}',
+  'return request-local status rather than shared diagnostic status')
+ s=once(s,'return JSON.parse(execFileSync("psql",[db,"-X","-At","-v","ON_ERROR_STOP=1","-c",sql],{',
+  'return JSON.parse(command("psql",[db,"-X","-At","-v","ON_ERROR_STOP=1","-c",sql],{',
+  'route private witness subprocess through optional strict command double')
+ s=s.replace('const fixture=await prepareInstitutionScenario({rpc,...actors,canonicalLedgerId,atlasLedgerId,foreignLedgerId,institutionId,',
+  'const fixture=await setupScenario({rpc,...actors,canonicalLedgerId,atlasLedgerId,foreignLedgerId,institutionId,')
+ s=s.replace('await verifySignedEditionRights({...fixture,rpc});','await editionRightsProbe({...fixture,rpc});')
+ s=s.replace('await verifyInstitutionOffering({rpc,fixture,readOffering})','await offeringProbe({rpc,fixture,readOffering})')
+ s=s.replace('await verifyInstitutionParticipation({rpc,fixture,offering,readEvents,readScope,deferEnding:true})',
+  'await participationProbe({rpc,fixture,offering,readEvents,readScope,deferEnding:true})')
+ s=s.replace('await verifySignedSchedule({request,publicRpc:rpc,fixture,offering,',
+  'await scheduleProbe({request,publicRpc:rpc,fixture,offering,')
+ s=s.replace('await runTwoPhaseSignedCapacityClone({projectDir:process.cwd(),dbUrl:db,',
+  'await capacityRunner({projectDir:process.cwd(),dbUrl:db,command,fetchImpl:transport,')
+ s=s.replace('verifyPersonalTeachingCompatibility:async()=>personalCompatibilityProbe({rpc,fixture,',
+  'verifyPersonalTeachingCompatibility:async()=>personalCompatibilityProbe({rpc,fixture,')
+ s=s.replace('try{command("psql",[db,"-X","-v","ON_ERROR_STOP=1","-c","SET ROLE authenticated; UPDATE "',
+  'try{command("psql",[db,"-X","-v","ON_ERROR_STOP=1","-c","SET ROLE authenticated; UPDATE "')
  s=once(s,'import {verifySignedSchedule,verifyWithdrawnSchedule,verifyRevokedDeliveryRightSchedule} from "../shared-teaching-offering-occurrence-v1/signed_schedule_probe.mjs";',
   'import {verifySignedSchedule,verifyWithdrawnSchedule,verifyRevokedDeliveryRightSchedule} from "../shared-teaching-offering-occurrence-v1/signed_schedule_probe.mjs";\nimport {runTwoPhaseSignedCapacityClone} from "../shared-titus-institution-offering-capacity-v1/run_signed_capacity_clone.mjs";', 'capacity runner import')
  s=once(s,'let scheduleProbeResult=null;', 'let setCalendarBindingState;\nlet scheduleProbeResult=null;', 'expose guarded calendar state fixture helper')
  s=once(s,' const setCalendarBindingState=(ledgerId,occurrenceId,state)=>{', ' setCalendarBindingState=(ledgerId,occurrenceId,state)=>{', 'share guarded calendar helper with capacity preparation')
- s=once(s,'scheduleProbeResult=await verifySignedSchedule({request,publicRpc:rpc,fixture,offering,', 'scheduleProbeResult=await verifySignedSchedule({request,publicRpc:rpc,fixture,offering,', 'schedule probe capture')
+ s=s.replace('await verifyInstitutionParticipation({rpc,fixture,offering:secondOffering.offering,readEvents,readScope,deferEnding:true})',
+  'await participationProbe({rpc,fixture,offering:secondOffering.offering,readEvents,readScope,deferEnding:true})')
+ s=s.replace('execFileSync("psql",','command("psql",')
+ s=s.replace('await runTwoPhaseSignedCapacityClone({projectDir:process.cwd(),dbUrl:db,',
+  'await capacityRunner({projectDir:process.cwd(),dbUrl:db,command,fetchImpl:transport,')
+ s=s.replace('verifyPersonalTeachingCompatibility:async()=>personalCompatibilityProbe({rpc,fixture,',
+  'verifyPersonalTeachingCompatibility:async()=>personalCompatibilityProbe({rpc,fixture,')
+ s=once(s,'scheduleProbeResult=await scheduleProbe({request,publicRpc:rpc,fixture,offering,', 'scheduleProbeResult=await scheduleProbe({request,publicRpc:rpc,fixture,offering,', 'schedule probe capture')
  # Insert capacity execution after Track C exercise and before inherited baseline ending sequence.
  anchor='''stage="isolation";
 const denyCross=async(actor,name,params)=>{'''
@@ -133,7 +170,7 @@ const denyCross=async(actor,name,params)=>{'''
    p_learner_offer_id:second.learnerOffer.p_request});
   assert.equal(secondSchedule.status,200,"second Offering independently discloses its active schedule");
   assert.equal(secondSchedule.data.sessions.length,15,"second Offering schedule contains all fifteen associations");
-  const mainScheduled=scheduleProbeResult.sessions.map(x=>({...x,offeringId}));
+  const mainScheduled=scheduleProbeResult.sessions.map(x=>({...x,offeringId:offering}));
   const restoreFixtureCalendarBindings=async()=>{
    setCalendarBindingState(fixture.canonicalLedgerId,inactiveOccurrence,"active");
    const probe=await rpc(actors.learner,"shared_teaching_scheduled_class_discovery_self_api_v1",{
@@ -141,7 +178,7 @@ const denyCross=async(actor,name,params)=>{'''
    assert.equal(probe.status,200);assert.equal(probe.data.sessions.length,15,"restored baseline calendar yields 15 exact sessions");
    return true;
   };
-  const capacityResult=await runTwoPhaseSignedCapacityClone({projectDir:process.cwd(),dbUrl:db,
+  const capacityResult=await capacityRunner({projectDir:process.cwd(),dbUrl:db,command,fetchImpl:transport,
    capacitySqlPath:capPath,expectedCapacitySqlSha256:"76520bb8643985c76d0ba32ddd5c552b467dea3a975d1d8b818baba03d60b867",
    postconditionsSqlPath:postPath,expectedPostconditionsSqlSha256:"31cde623796e4350deffd078b3892760316cd6ce9587373cdab8da145be9339f",
    rpc,fixture:{...actors,canonicalLedgerId,offering,teacherOfferId:first.teacherOffer.p_request,
@@ -154,7 +191,7 @@ const denyCross=async(actor,name,params)=>{'''
    createSignedLocalLearner:async i=>actors["capacityLearner"+String(i).padStart(2,"0")],
    assertLocalLoopback:async()=>db.includes("@127.0.0.1:")&&api.startsWith("http://127.0.0.1:")&&
     !["NOEL_CORE_DATABASE_URL","DATABASE_URL","SUPABASE_DB_URL","SUPABASE_ACCESS_TOKEN","SUPABASE_SERVICE_ROLE_KEY","SUPABASE_SECRET_KEY"].some(k=>process.env[k]),
-  verifyPersonalTeachingCompatibility:async()=>verifyPersonalTeachingCompatibility({rpc,fixture,
+  verifyPersonalTeachingCompatibility:async()=>personalCompatibilityProbe({rpc,fixture,
    institutionInvitations:[first.issued.invitationId,second.issued.invitationId]}),
    restoreFixtureCalendarBindings,
    readHistory:async ids=>witness("select jsonb_build_object('admissions',(select coalesce(jsonb_agg(to_jsonb(x) order by x.admission_event_id),'[]') from atlas.teaching_course_offering_admission_events_v1 x where offering_id=any(array['"+ids.map(uuid).join("','")+"']::uuid[])),'capacity',(select coalesce(jsonb_agg(to_jsonb(x) order by x.capacity_event_id),'[]') from atlas.teaching_course_offering_capacity_events_v1 x where offering_id=any(array['"+ids.map(uuid).join("','")+"']::uuid[])),'releases',(select coalesce(jsonb_agg(to_jsonb(x) order by x.seat_release_event_id),'[]') from atlas.teaching_course_offering_seat_release_events_v1 x where offering_id=any(array['"+ids.map(uuid).join("','")+"']::uuid[])))"),
@@ -164,7 +201,7 @@ const denyCross=async(actor,name,params)=>{'''
    ["atlas.teaching_course_offering_capacity_events_v1","capacity_event_id"],
    ["atlas.teaching_course_offering_seat_release_events_v1","seat_release_event_id"]];
    for(const [table,key] of targets){if(witness("select exists(select 1 from "+table+" where "+key+"='"+uuid(eventId)+"')")!==true)continue;
-    try{execFileSync("psql",[db,"-X","-v","ON_ERROR_STOP=1","-c","SET ROLE authenticated; UPDATE "+table+" SET request_id=request_id WHERE "+key+"='"+uuid(eventId)+"'"],{encoding:"utf8",stdio:["ignore","pipe","pipe"]});}
+    try{command("psql",[db,"-X","-v","ON_ERROR_STOP=1","-c","SET ROLE authenticated; UPDATE "+table+" SET request_id=request_id WHERE "+key+"='"+uuid(eventId)+"'"],{encoding:"utf8",stdio:["ignore","pipe","pipe"]});}
     catch(error){assert.match(String(error.stderr??""),/42501|permission denied/i,"exact application-role history mutation denial required");return;}
     throw new Error("authenticated role unexpectedly mutated append-only capacity history");
    }

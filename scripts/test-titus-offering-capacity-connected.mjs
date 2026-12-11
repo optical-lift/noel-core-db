@@ -1,0 +1,158 @@
+#!/usr/bin/env node
+import assert from 'node:assert/strict';
+import {mkdtempSync,writeFileSync,rmSync} from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {pathToFileURL} from 'node:url';
+
+const flags=process.argv.slice(2);
+assert(flags.length===4&&flags[0]==='--overlay-root'&&flags[2]==='--capacity-root',
+ 'overlay root and immutable capacity source root are required');
+const [,overlayArg,,capacityArg]=flags;
+const overlay=path.resolve(overlayArg),capacity=path.resolve(capacityArg);
+const quote=value=>"'"+String(value).replaceAll("'","'\\''")+"'";
+const temp=mkdtempSync(path.join(os.tmpdir(),'titus-capacity-connected-'));
+const preload=path.join(temp,'preload.mjs');
+writeFileSync(preload,`\
+import assert from 'node:assert/strict';
+import {strictFixture} from ${JSON.stringify(pathToFileURL(path.join(capacity,'signed_capacity_probe.strict.fixture.mjs')).href)};
+const fixture=strictFixture(Number(process.env.RACE_WINNER));
+globalThis.__CAPACITY_FIXTURE__=fixture;
+globalThis.__CAPACITY_RESULTS__=[];
+const uuid=n=>\`00000000-0000-4000-8000-\${String(n).padStart(12,'0')}\`;
+const actors={manager:fixture.manager,administrator:fixture.administrator,teacher:fixture.teacher,
+ author:fixture.author,outsider:fixture.outsider,learner:fixture.otherParticipant.actor,
+ unadmittedRoot:{sub:'auth-5',accessToken:'signed-session-5',personId:uuid(5)}};
+for(let i=1;i<=21;i++)actors['capacityLearner'+String(i).padStart(2,'0')]=fixture.learners[i-1].actor;
+const sessions=fixture.expectedSessions;
+let offeringCount=0,participationCount=0,sqlApplied=false,schemaReloaded=false,postconditions=false;
+let readHistoryCalls=0,calendarMutations=0;
+const readinessSeen=[];
+const original={course:{id:uuid(10000)},snapshot:{id:uuid(10001)}};
+const response=(status,data)=>({status,json:async()=>data});
+const fetch=async(url,options={})=>{
+ const name=url.split('/').at(-1),args=JSON.parse(options.body??'{}');
+ if(!options.headers?.['content-profile']){
+  assert(schemaReloaded,'capacity RPC readiness begins only after schema reload');
+  assert.equal(options.headers?.authorization,'Bearer local-anon');
+  const expected=new Set(['shared_teaching_institution_offering_capacity_set_self_api_v1',
+   'shared_teaching_institution_offering_capacity_read_self_api_v1',
+   'shared_teaching_institution_participant_admit_self_api_v1',
+   'shared_teaching_institution_participant_release_seat_self_api_v1']);
+  assert(expected.has(name),'unexpected endpoint in capacity readiness check');readinessSeen.push(name);
+  return response(403,{code:'42501'}); // exact current-authority denial proves route exists
+ }
+ if(options.headers['content-profile']!=='public')throw new Error('wrong API profile on signed RPC '+name);
+ const token=(options.headers?.Authorization??'').replace(/^Bearer /,'');
+ const actor=[...Object.values(actors)].find(x=>x.accessToken===token);
+ if(!actor)throw new Error('unrecognized independently signed actor token');
+ const result=await fixture.unknown(actor,name,args);
+ globalThis.__CAPACITY_RESULTS__.push({name,args,status:result.status,data:result.data});
+ return response(result.status,result.data);
+};
+const execFileSync=(bin,args,options={})=>{
+ assert.equal(process.cwd(),${JSON.stringify(overlay)},'driver must run in extracted overlay working directory');
+ if(bin==='supabase'){
+  assert.deepEqual(args,['status','-o','env']);
+  return 'API_URL=http://127.0.0.1:54322\\nDB_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres\\nANON_KEY=local-anon\\n';
+ }
+ assert.equal(bin,'psql');
+ const joined=args.join(' ');
+ assert.match(joined,/127\\.0\\.0\\.1:54322/,'all SQL must target loopback clone');
+ if(args.includes('-f')){
+  const file=args.at(-1);
+  if(file.endsWith('/capacity.sql')){
+   assert(!sqlApplied);
+   const trace=fixture.rpcTrace;
+   assert(trace.filter(x=>x.name==='shared_teaching_institution_unit_issue_self_api_v1'&&x.args.p_offering===fixture.offering).length>=252,
+    'all 21 learners have twelve pre-capacity Class invitations before SQL');
+   assert(trace.filter(x=>x.name==='shared_teaching_private_study_sealed_unit_read_self_api_v1').length>=252,
+    'positive pre-capacity sealed-Class reads precede SQL');
+   assert(trace.filter(x=>x.name==='shared_teaching_scheduled_class_discovery_self_api_v1'&&x.args.p_offering_id===fixture.offering).length>=22,
+    'pre-capacity schedule witnesses precede SQL');
+   assert(trace.filter(x=>x.name==='shared_teaching_private_answer_submit_self_api_v1').length>=21,
+    'historical submissions precede the admission boundary');
+   const pages=trace.filter(x=>x.name==='shared_teaching_institution_review_inbox_self_api_v1');
+   assert(pages.length>=2&&pages.some(x=>x.args.p_before)&&pages.some(x=>!x.args.p_before),
+    'all 21 historical submissions were found through bounded inbox pagination');
+   sqlApplied=true;
+  }
+  if(file.endsWith('/postconditions.sql')){assert(schemaReloaded,'postconditions follow schema reload');
+   assert.deepEqual([...new Set(readinessSeen)].sort(),[
+    'shared_teaching_institution_offering_capacity_read_self_api_v1',
+    'shared_teaching_institution_offering_capacity_set_self_api_v1',
+    'shared_teaching_institution_participant_admit_self_api_v1',
+    'shared_teaching_institution_participant_release_seat_self_api_v1'].sort());postconditions=true;}
+  return '';
+ }
+ if(joined.includes("NOTIFY pgrst, 'reload schema'")){assert(sqlApplied);schemaReloaded=true;return '';}
+ if(joined.includes('SELECT p.provolatile')){assert(schemaReloaded);return 'v\\n';}
+ if(/update ledger\.occurrence_calendar_bindings/i.test(joined)){
+  assert(!sqlApplied,'calendar fixtures precede phase-two SQL');
+  fixture.calendarActive=joined.includes("binding_state='active'");calendarMutations++;return '';
+ }
+ if(joined.includes("jsonb_build_object('admissions'")){readHistoryCalls++;return JSON.stringify(fixture.history());}
+ if(joined.includes('select jsonb_agg(row order by id)'))return JSON.stringify(original);
+ if(joined.includes('select exists(select 1 from atlas.teaching_course_offering_'))return 'true\\n';
+ if(joined.includes('SET ROLE authenticated; UPDATE')){const e=new Error('permission denied');e.stderr=Buffer.from('ERROR: 42501 permission denied');throw e;}
+ throw new Error('unexpected private SQL witness: '+joined);
+};
+const rpc=async(actor,name,args)=>{
+ const result=await fixture.unknown(actor,name,args);
+ return result;
+};
+const run=(bin,args,options={})=>{assert.equal(bin,'psql');return execFileSync(bin,args,options);};
+const scheduleProbe=async({publicRpc,fixture:scenario,offering,teacherOffer,learnerOffer,setCalendarBindingState})=>{
+ assert.equal(offering,fixture.offering);assert.equal(learnerOffer,fixture.baseLearnerOffer);
+ const inactive=sessions[0].occurrenceId;setCalendarBindingState(scenario.canonicalLedgerId,inactive,'inactive');
+ const hidden=await publicRpc(actors.learner,'shared_teaching_scheduled_class_discovery_self_api_v1',{
+  p_offering_id:offering,p_teacher_offer_id:teacherOffer,p_learner_offer_id:learnerOffer});
+ assert.equal(hidden.status,200,JSON.stringify({args:fixture.rpcTrace.at(-1),actor:actors.learner}));assert.equal(hidden.data.sessions.length,14,'inactive calendar association is excluded');
+ setCalendarBindingState(scenario.canonicalLedgerId,inactive,'active');
+ const visible=await publicRpc(actors.learner,'shared_teaching_scheduled_class_discovery_self_api_v1',{
+  p_offering_id:offering,p_teacher_offer_id:teacherOffer,p_learner_offer_id:learnerOffer});
+ assert.equal(visible.status,200);assert.equal(visible.data.sessions.length,15);
+ const unissued=await publicRpc(actors.learner,'shared_teaching_private_study_sealed_unit_read_self_api_v1',{
+  p_invitation_id:uuid(9999),p_unit_id:fixture.sealedClasses[0].unitId});
+ assert.equal(unissued.status,403);assert.equal(unissued.data.code,'42501');
+ return {sessions,occurrenceIds:sessions.map(x=>x.occurrenceId)};
+};
+globalThis.__TITUS_CAPACITY_REGRESSION_DEPS__={
+ inputText:JSON.stringify({api:'http://127.0.0.1:54322',key:'local-anon',db:'postgresql://postgres:postgres@127.0.0.1:54322/postgres',
+  actors,canonicalLedgerId:uuid(700),atlasLedgerId:uuid(701),foreignLedgerId:uuid(702),institutionId:uuid(703)}),
+ fetch,execFileSync,
+ prepareInstitutionScenario:async({canonicalLedgerId})=>({canonicalLedgerId,courseId:uuid(10000),courseVersionId:uuid(10001),
+  original:{...fixture.sealedClasses[0],body:fixture.sealedClasses[0].body,scheduleUnits:fixture.sealedClasses,
+   snapshotId:fixture.sealedClasses[0].snapshotId},assertOriginsUnchanged:async()=>true}),
+ verifySignedEditionRights:async()=>true,
+ verifyInstitutionOffering:async()=>{offeringCount++;return offeringCount===1?{offering:fixture.offering,right:uuid(508)}:{offering:fixture.otherOffering,right:uuid(508)};},
+ verifyInstitutionParticipation:async({offering})=>{participationCount++;const second=offering===fixture.otherOffering;
+  return {teacherOffer:{p_request:second?fixture.otherTeacherOffer:fixture.teacherOffer},
+   learnerOffer:{p_request:second?fixture.otherParticipant.learnerOfferId:fixture.baseLearnerOffer},
+   issued:{invitationId:second?fixture.otherParticipant.invitationId:uuid(404)}};},
+ verifySignedSchedule:scheduleProbe,
+ verifyPersonalTeachingCompatibility:async({institutionInvitations})=>{assert.equal(institutionInvitations.length,2);return true;},
+};
+`);
+try{
+ const driver=path.join(overlay,'candidates/shared-titus-institution-delivery-rights-v1/run_institution_scenario.mjs');
+ const originalCwd=process.cwd(),originalLog=console.log;
+ for(const raceWinner of [0,1]){
+  process.env.RACE_WINNER=String(raceWinner);
+  process.env.RUN_SIGNED_SCHEDULE_PROBE='1';process.env.RUN_SIGNED_CAPACITY_PROBE='1';process.env.UNIVERSAL_RECURRENCE_PROOF='0';
+  process.on('uncaughtException',error=>{process.stderr.write(String(error?.stack??error)+'\n');process.stderr.write(JSON.stringify({admissions:globalThis.__CAPACITY_FIXTURE__?.admissions?.length,tail:globalThis.__CAPACITY_RESULTS__?.slice(-6)})+'\n');});
+  await import(pathToFileURL(preload).href+'?race='+raceWinner);
+  process.chdir(overlay);
+  const receipts=[];console.log=(...values)=>receipts.push(values.join(' '));
+  try{await import(pathToFileURL(driver).href+'?run='+raceWinner);}
+  finally{console.log=originalLog;process.chdir(originalCwd);}
+  if(process.exitCode===1)originalLog('DEBUG connected fixture',JSON.stringify({admissions:globalThis.__CAPACITY_FIXTURE__.admissions,tail:globalThis.__CAPACITY_FIXTURE__.rpcTrace.slice(-12)}));
+  assert(receipts.some(x=>x.startsWith('PASS capacity phase-one: 21 independently authenticated and consented learners')),
+    'exact connected phase-one receipt required');
+  assert(receipts.some(x=>x.startsWith('PASS signed schedule fixture: authorized recurrence creation and materialization')),
+    'exact accepted scheduling receipt required');
+  assert(receipts.some(x=>x.startsWith('PASS signed Offering capacity: 21 consented learners, exact 20-place serialized admission')),
+    'exact capacity receipt required');
+ }
+ console.log('PASS connected capacity driver: exact extracted scenario, two-phase runner and signed probe completed for both final-place outcomes; loopback, public API profile, fixture ordering, schema reload and exact receipts enforced.');
+} finally {rmSync(temp,{recursive:true,force:true});}

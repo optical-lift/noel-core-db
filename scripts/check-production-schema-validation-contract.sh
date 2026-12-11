@@ -1469,13 +1469,15 @@ if not (harness.index('universal recurrence expected baseline failure reproducti
 capacity_pins = (
     'shared_titus_offering_capacity_clone_only_v1',
     'Production schema validation request: Shared Titus held Offering capacity',
-    '42b041e249634f96176e4907acbca17c53733b74',
+    'f7a9977f0a7bc7f085f55b469cd1c233272f3a0e',
     'aa81cda8c550892041f566b8caecf58bcaf75d7a',
     '76520bb8643985c76d0ba32ddd5c552b467dea3a975d1d8b818baba03d60b867',
     'e7cb76810d1f84fecaa1163bc785429196f0f5ee',
     '31cde623796e4350deffd078b3892760316cd6ce9587373cdab8da145be9339f',
-    '877ad48ddac04874b42bf0b925d8e1ae5d703d39',
-    '1891869701a891d3f0abe3f8add53d0426f7fc4c',
+    '938018a0b64a1278e5509e101425c31fc1112a4b',
+    '3ba3ae6791bb680bf1c31b4bd4ba0f489fcad407',
+    '6a8d024c010357a89f9d415daf397fca0094361c',
+    'cedb058082589575d80d8908c8d326bd3188f088',
     '38854b4f3531b5ea200da6be1013a857ce12ae90',
     '7308cf4f97d963d0c4de25538ce80049ba72e539',
     'run_signed_capacity_probe=1',
@@ -1574,6 +1576,21 @@ node --test "$schedule_overlay/candidates/shared-teaching-offering-occurrence-v1
 python3 scripts/test-titus-schedule-migration-assembly.py
 python3 scripts/test-titus-recurrence-request-parser.py
 python3 scripts/test-titus-offering-capacity-request.py
+# Rehearse exact held Track D source resolution and run the actual generated
+# scenario + two-phase runner under strict local command/RPC doubles.
+capacity_candidate_sha="f7a9977f0a7bc7f085f55b469cd1c233272f3a0e"
+git fetch --no-tags --depth=1 origin "$capacity_candidate_sha"
+capacity_source_root="$schedule_test_root/capacity-source"
+mkdir -p "$capacity_source_root"
+git archive "$capacity_candidate_sha" candidates/shared-titus-institution-offering-capacity-v1 | tar -x -C "$capacity_source_root"
+capacity_source_dir="$capacity_source_root/candidates/shared-titus-institution-offering-capacity-v1"
+capacity_overlay="$schedule_test_root/capacity-overlay"
+python3 scripts/prepare-titus-offering-capacity-overlay.py \
+  --matrix-root "$schedule_matrix_candidate_dir" --schedule-root "$schedule_candidate_dir" \
+  --capacity-root "$capacity_source_dir" --candidate-root "$repo_root" \
+  --output-root "$capacity_overlay"
+node scripts/test-titus-offering-capacity-connected.mjs \
+  --overlay-root "$capacity_overlay" --capacity-root "$capacity_source_dir"
 
 # Execute exact classroom and schedule assembly blocks from the protected workflow.
 python3 scripts/test-titus-classroom-dependency-order.py
