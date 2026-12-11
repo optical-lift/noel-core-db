@@ -16,6 +16,7 @@ const preload=path.join(temp,'preload.mjs');
 writeFileSync(preload,`\
 import assert from 'node:assert/strict';
 import {strictFixture} from ${JSON.stringify(pathToFileURL(path.join(capacity,'signed_capacity_probe.strict.fixture.mjs')).href)};
+import {verifyPersonalTeachingCompatibility} from ${JSON.stringify(pathToFileURL(path.join(overlay,'candidates/shared-titus-institution-delivery-rights-v1/signed_participation_probe.mjs')).href)};
 const fixture=strictFixture(Number(process.env.RACE_WINNER));
 globalThis.__CAPACITY_FIXTURE__=fixture;
 globalThis.__CAPACITY_RESULTS__=[];
@@ -121,7 +122,7 @@ globalThis.__TITUS_CAPACITY_REGRESSION_DEPS__={
  inputText:JSON.stringify({api:'http://127.0.0.1:54322',key:'local-anon',db:'postgresql://postgres:postgres@127.0.0.1:54322/postgres',
   actors,canonicalLedgerId:uuid(700),atlasLedgerId:uuid(701),foreignLedgerId:uuid(702),institutionId:uuid(703)}),
  fetch,execFileSync,
- prepareInstitutionScenario:async({canonicalLedgerId})=>({canonicalLedgerId,courseId:uuid(10000),courseVersionId:uuid(10001),
+ prepareInstitutionScenario:async (input) => ({...input,courseId:uuid(10000),courseVersionId:uuid(10001),
   original:{...fixture.sealedClasses[0],body:fixture.sealedClasses[0].body,scheduleUnits:fixture.sealedClasses,
    snapshotId:fixture.sealedClasses[0].snapshotId},assertOriginsUnchanged:async()=>true}),
  verifySignedEditionRights:async()=>true,
@@ -131,7 +132,8 @@ globalThis.__TITUS_CAPACITY_REGRESSION_DEPS__={
    learnerOffer:{p_request:second?fixture.otherParticipant.learnerOfferId:fixture.baseLearnerOffer},
    issued:{invitationId:second?fixture.otherParticipant.invitationId:uuid(404)}};},
  verifySignedSchedule:scheduleProbe,
- verifyPersonalTeachingCompatibility:async({institutionInvitations})=>{assert.equal(institutionInvitations.length,2);return true;},
+ verifyPersonalTeachingCompatibility:async({rpc,fixture:scenario,institutionInvitations})=>
+  verifyPersonalTeachingCompatibility({rpc,fixture:scenario,institutionInvitations}),
 };
 `);
 try{

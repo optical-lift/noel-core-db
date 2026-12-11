@@ -1469,15 +1469,15 @@ if not (harness.index('universal recurrence expected baseline failure reproducti
 capacity_pins = (
     'shared_titus_offering_capacity_clone_only_v1',
     'Production schema validation request: Shared Titus held Offering capacity',
-    'f7a9977f0a7bc7f085f55b469cd1c233272f3a0e',
+    'b4c90dd5c2b87083aa97cf860345eba20cbdac8e',
     'aa81cda8c550892041f566b8caecf58bcaf75d7a',
     '76520bb8643985c76d0ba32ddd5c552b467dea3a975d1d8b818baba03d60b867',
     'e7cb76810d1f84fecaa1163bc785429196f0f5ee',
     '31cde623796e4350deffd078b3892760316cd6ce9587373cdab8da145be9339f',
     '938018a0b64a1278e5509e101425c31fc1112a4b',
     '3ba3ae6791bb680bf1c31b4bd4ba0f489fcad407',
-    '6a8d024c010357a89f9d415daf397fca0094361c',
-    'cedb058082589575d80d8908c8d326bd3188f088',
+    '995e0a0cb98d464cef19b7822624ae2eea0a6cab',
+    '8c0066c6a5853eb0f2b53fc1c6e9df832877acf2',
     '38854b4f3531b5ea200da6be1013a857ce12ae90',
     '7308cf4f97d963d0c4de25538ce80049ba72e539',
     'run_signed_capacity_probe=1',
@@ -1578,7 +1578,7 @@ python3 scripts/test-titus-recurrence-request-parser.py
 python3 scripts/test-titus-offering-capacity-request.py
 # Rehearse exact held Track D source resolution and run the actual generated
 # scenario + two-phase runner under strict local command/RPC doubles.
-capacity_candidate_sha="f7a9977f0a7bc7f085f55b469cd1c233272f3a0e"
+capacity_candidate_sha="b4c90dd5c2b87083aa97cf860345eba20cbdac8e"
 git fetch --no-tags --depth=1 origin "$capacity_candidate_sha"
 capacity_source_root="$schedule_test_root/capacity-source"
 mkdir -p "$capacity_source_root"

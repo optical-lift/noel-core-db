@@ -12,7 +12,7 @@ CAPACITY_PINS={
  'run_signed_capacity_clone.mjs':'938018a0b64a1278e5509e101425c31fc1112a4b',
  'signed_capacity_probe.mjs':'5d4b8f2a2fe253151f20f10cb74190b3bea92d4d',
  'signed_capacity_probe.strict.test.mjs':'3ba3ae6791bb680bf1c31b4bd4ba0f489fcad407',
- 'signed_capacity_probe.strict.fixture.mjs':'6a8d024c010357a89f9d415daf397fca0094361c',
+ 'signed_capacity_probe.strict.fixture.mjs':'995e0a0cb98d464cef19b7822624ae2eea0a6cab',
  'two_phase_runner.strict.test.mjs':'38854b4f3531b5ea200da6be1013a857ce12ae90',
 }
 DERIVED_PINS={
