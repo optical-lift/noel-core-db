@@ -125,7 +125,7 @@ export function strictFixture(raceWinner){
          args.p_teacher_offer!==(targetOffering===offering?teacherOffer:otherTeacherOffer))return forbidden("42501");
       if(!current.get(args.p_learner_offer))return forbidden("42501");
       if(targetOffering===offering&&admissions.filter(a=>a.offering===offering&&!a.released).length===19){
-        const contenderIndex=learners.findIndex(p=>p.learnerOfferId===args.p_learner_offer)-19;
+        const contenderIndex=learners.findIndex(p=>p.actor.personId===relation.actor.personId)-19;
         if(contenderIndex>=0&&contenderIndex!==raceWinner)await new Promise(resolve=>setTimeout(resolve,3));
       }
       const replay=requestEvents.get(args.p_request);
