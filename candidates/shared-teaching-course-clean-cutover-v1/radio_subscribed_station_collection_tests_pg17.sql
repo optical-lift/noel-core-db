@@ -269,7 +269,7 @@ BEGIN
  IF r->>'mimeType'<>'audio/mpeg' OR r->>'storageBucket'<>'generated-renders' THEN RAISE EXCEPTION 'subscriber playback permit missing'; END IF;
  cursor_state:=public.titus_radio_listening_cursor_self_api_v1((r->>'publicationId')::uuid,42.125);
  IF cursor_state->>'positionSeconds'<>'42.125' OR cursor_state->>'isPlaybackEvidence'<>'false' THEN RAISE EXCEPTION 'canonical cursor failed'; END IF;
- IF NOT public.public.titus_radio_private_artifact_storage_access_self_v1('generated-renders','fictional/audio.mp3') THEN RAISE EXCEPTION 'private audio Storage authorization denied'; END IF;
+ IF NOT public.titus_radio_private_artifact_storage_access_self_v1('generated-renders','fictional/audio.mp3') THEN RAISE EXCEPTION 'private audio Storage authorization denied'; END IF;
 END $audio_listener$;
 SET LOCAL request.jwt.claims='{"sub":"eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee","session_id":"5eeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"}';
 DO $publisher_b$
@@ -286,7 +286,7 @@ BEGIN
  IF jsonb_array_length(r->'publications')<>2 OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements(r->'publications') x WHERE x->>'artifactRole'='written_pdf') THEN RAISE EXCEPTION 'written publication missing from subscriber catalog'; END IF;
  SELECT x INTO r FROM jsonb_array_elements(r->'publications') x WHERE x->>'artifactRole'='written_pdf';
  r:=public.titus_radio_authorize_written_read_self_api_v1((r->>'publicationId')::uuid);
- IF r->>'mimeType'<>'application/pdf' OR NOT public.public.titus_radio_private_artifact_storage_access_self_v1('generated-renders','fictional/written.pdf')
+ IF r->>'mimeType'<>'application/pdf' OR NOT public.titus_radio_private_artifact_storage_access_self_v1('generated-renders','fictional/written.pdf')
  THEN RAISE EXCEPTION 'private written Edition access denied'; END IF;
 END $written_listener$;
 SET LOCAL request.jwt.claims='{"sub":"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa","session_id":"5aaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"}';
@@ -318,7 +318,7 @@ BEGIN
  BEGIN PERFORM public.titus_radio_listening_cursor_self_api_v1('f3000000-0000-4000-8000-000000000099',12);
  EXCEPTION WHEN insufficient_privilege THEN denied:=true; END;
  IF NOT denied THEN RAISE EXCEPTION 'unauthorized listening cursor was accepted'; END IF;
- IF public.public.titus_radio_private_artifact_storage_access_self_v1('generated-renders','fictional/object.mp3')
+ IF public.titus_radio_private_artifact_storage_access_self_v1('generated-renders','fictional/object.mp3')
  THEN RAISE EXCEPTION 'unauthorized Storage object passed private Radio policy'; END IF;
 END $radio_private_denials$;
 RESET ROLE;
