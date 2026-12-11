@@ -48,6 +48,7 @@ export function strictFixture(raceWinner){
   current.set(baseLearnerOffer,true);
   const submissions=new Map();
   const reviewed=new Set();
+  const personalInvitations=new Map(),personalAnswers=new Map(),personalSubmissions=new Map();
   const rpcTrace=[];
   let freshParticipationOfferId=null;
   const accountCurrent=new Map([...learners.map(p=>[p.actor.sub,true]),[otherParticipant.actor.sub,true]]);
@@ -86,6 +87,33 @@ export function strictFixture(raceWinner){
     }
     if(name==="titus_account_context_check_self_api_v1"){
       return ok({context:{personId:actor.personId}});
+    }
+    if(name==="shared_teaching_private_study_invite_self_api_v1"){
+      if(actor.sub!==author.sub||args.p_learner_person_entity_id!==otherParticipant.actor.personId)return forbidden("42501");
+      const invitationId=uuid(2200+personalInvitations.size);
+      const item={invitationId,personId:otherParticipant.actor.personId,unitId:unit,personal:true,body:sealedBody};
+      personalInvitations.set(invitationId,{...item,accepted:false,allowed:false});invitationById.set(invitationId,item);
+      return ok({invitationId});
+    }
+    if(name==="shared_teaching_private_study_offer_read_self_api_v1"){
+      const item=personalInvitations.get(args.p_invitation_id);
+      if(!item||actor.sub!==otherParticipant.actor.sub)return forbidden("42501");
+      return ok({state:"offered"});
+    }
+    if(name==="shared_teaching_private_study_respond_self_api_v1"){
+      const item=personalInvitations.get(args.p_invitation_id);
+      if(!item||actor.sub!==otherParticipant.actor.sub||args.p_decision!=="accept")return forbidden("42501");
+      item.accepted=true;return ok({decision:"accept"});
+    }
+    if(name==="shared_teaching_private_study_unit_decide_self_api_v1"){
+      const item=personalInvitations.get(args.p_invitation_id);
+      if(!item||actor.sub!==author.sub||args.p_unit_id!==unit||args.p_decision!=="allow")return forbidden("42501");
+      item.allowed=true;return ok({});
+    }
+    if(name==="shared_teaching_private_study_index_self_api_v1"){
+      const item=personalInvitations.get(args.p_invitation_id);
+      if(!item||actor.sub!==otherParticipant.actor.sub||!item.accepted||!item.allowed)return forbidden("42501");
+      return ok({units:[{unitId:unit}]});
     }
     if(name==="shared_teaching_institution_participation_self_api_v1"&&args.p_action==="offer"){
       if(actor.sub!==teacher.sub)return forbidden("42501");
@@ -178,6 +206,9 @@ export function strictFixture(raceWinner){
       if(!deliveryRightCurrent||!accountCurrent.get(actor.sub))return forbidden("42501");
       const found=invitationById.get(args.p_invitation_id);
       const person=found&&[...learners,otherParticipant].find(x=>x.actor.personId===found.personId);
+      if(found?.personal&&person&&actor.sub===person.actor.sub&&args.p_unit_id===found.unitId&&
+         personalInvitations.get(found.invitationId)?.accepted&&personalInvitations.get(found.invitationId)?.allowed)
+        return ok({unit:{text:found.body}});
       const targetOffering=found?.learnerOfferId===otherParticipant.learnerOfferId?otherOffering:offering;
       if(!person||actor.sub!==person.actor.sub||args.p_unit_id!==found.unitId||
          !current.get(found.learnerOfferId)||
@@ -186,6 +217,12 @@ export function strictFixture(raceWinner){
       return ok({unit:{text:found.body}});
     }
     if(name==="shared_teaching_private_study_answer_save_self_api_v1"){
+      const personal=personalInvitations.get(args.p_invitation);
+      if(personal&&actor.sub===otherParticipant.actor.sub&&personal.accepted&&personal.allowed&&
+         args.p_unit===unit&&args.p_activity===activity){
+        const revisionId=uuid(2300+personalAnswers.size);personalAnswers.set(revisionId,{actor,text:args.p_text,invitation:args.p_invitation});
+        return ok({answerRevisionId:revisionId,revisionNumber:args.p_expected_revision+1});
+      }
       const learner=[...participationByOffer.values()].find(x=>x.actor.sub===actor.sub&&x.offering===offering&&
         current.get(x.learnerOfferId)&&(capacityByOffering.get(offering)===null||matchingAdmission(x.learnerOfferId,offering)));
       if(!learner||args.p_unit!==unit||args.p_activity!==activity||
@@ -195,6 +232,11 @@ export function strictFixture(raceWinner){
       return ok({answerRevisionId:id,revisionNumber:args.p_expected_revision+1});
     }
     if(name==="shared_teaching_private_study_answer_read_self_api_v1"){
+      const personal=personalInvitations.get(args.p_invitation);
+      if(personal&&actor.sub===otherParticipant.actor.sub&&personal.accepted&&personal.allowed){
+        const answer=[...personalAnswers.values()].reverse().find(x=>x.actor.sub===actor.sub);
+        return ok({text:answer?.text??null});
+      }
       const learner=[...participationByOffer.values()].find(x=>x.actor.sub===actor.sub&&x.offering===offering&&
         current.get(x.learnerOfferId)&&matchingAdmission(x.learnerOfferId,offering));
       if(!learner||!current.get(learner.learnerOfferId)||!matchingAdmission(learner.learnerOfferId,offering))return forbidden("42501");
@@ -202,6 +244,11 @@ export function strictFixture(raceWinner){
       return ok({text:answer?.text??null});
     }
     if(name==="shared_teaching_private_answer_submit_self_api_v1"){
+      const personal=personalAnswers.get(args.p_answer_revision_id);
+      if(personal&&actor.sub===otherParticipant.actor.sub){
+        const submissionId=uuid(2400+personalSubmissions.size);personalSubmissions.set(submissionId,{...personal,submissionId,reviewed:false,feedback:null});
+        return ok({submissionId});
+      }
       const learner=[...participationByOffer.values()].find(x=>x.actor.sub===actor.sub&&x.offering===offering&&
         current.get(x.learnerOfferId)&&(capacityByOffering.get(offering)===null||matchingAdmission(x.learnerOfferId,offering)));
       if(!learner||!current.get(learner.learnerOfferId)||
@@ -233,6 +280,14 @@ export function strictFixture(raceWinner){
     }
     if(name==="shared_teaching_private_answer_submission_read_self_api_v1"||
        name==="shared_teaching_private_answer_question_context_self_api_v1"){
+      const personal=personalSubmissions.get(args.p_submission_id);
+      if(personal){
+        if(args.p_mode==="learner"&&actor.sub===otherParticipant.actor.sub)
+          return ok({feedback:{text:personal.feedback}});
+        if(actor.sub!==author.sub)return forbidden("42501");
+        if(name.endsWith("question_context_self_api_v1"))return ok({activityId,prompt:personal.reviewed?"What did you observe?":null});
+        return ok({text:personal.reviewed?personal.text:null});
+      }
       if(name==="shared_teaching_private_answer_submission_read_self_api_v1"&&args.p_mode==="learner")
         return ok({feedback:{text:"Your observation is now attached to the exact issued Class."}});
       const owner=submissionOwners.get(args.p_submission_id);
@@ -243,10 +298,21 @@ export function strictFixture(raceWinner){
       return ok({text:reviewed.has(args.p_submission_id)?"Admitted learner's post-capacity answer.":null});
     }
     if(name==="shared_teaching_private_answer_review_event_self_api_v1"){
+      const personal=personalSubmissions.get(args.p_submission_id);
+      if(personal){
+        if(actor.sub!==author.sub)return forbidden("42501");
+        if(args.p_action==="accept_review")personal.reviewed=true;
+        if(args.p_action==="feedback")personal.feedback=args.p_feedback;
+        return ok({});
+      }
       const owner=submissionOwners.get(args.p_submission_id);
       if(actor.sub!==teacher.sub||!owner||!current.get(owner.learnerOfferId)||!matchingAdmission(owner.learnerOfferId,offering))return forbidden("42501");
       if(args.p_action==="accept_review")reviewed.add(args.p_submission_id);
       return ok({});
+    }
+    if(name==="shared_teaching_private_study_delivery_self_api_v1"){
+      if(actor.sub!==author.sub)return forbidden("42501");
+      return ok({invitations:[...personalInvitations.values()].map(x=>({invitationId:x.invitationId}))});
     }
     if(name==="shared_teaching_institution_participation_self_api_v1"){
       if(args.p_action==="offer"){
