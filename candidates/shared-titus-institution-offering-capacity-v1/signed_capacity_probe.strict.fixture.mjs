@@ -285,7 +285,7 @@ export function strictFixture(raceWinner){
         if(args.p_mode==="learner"&&actor.sub===otherParticipant.actor.sub)
           return ok({feedback:{text:personal.feedback}});
         if(actor.sub!==author.sub)return forbidden("42501");
-        if(name.endsWith("question_context_self_api_v1"))return ok({activityId,prompt:personal.reviewed?"What did you observe?":null});
+        if(name.endsWith("question_context_self_api_v1"))return ok({activityId:activity,prompt:personal.reviewed?"What did you observe?":null});
         return ok({text:personal.reviewed?personal.text:null});
       }
       if(name==="shared_teaching_private_answer_submission_read_self_api_v1"&&args.p_mode==="learner")
