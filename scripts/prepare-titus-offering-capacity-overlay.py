@@ -6,19 +6,19 @@ from pathlib import Path
 
 CAPACITY_PINS={
  'capacity.sql':'aa81cda8c550892041f566b8caecf58bcaf75d7a',
- 'capacity_contract.test.mjs':'ddc6ad7f1893eea41675f1fed25bd5e90c7cceb6',
+ 'capacity_contract.test.mjs':'80ae3eeebfcf915021722ae3267e2687a95c3ee2',
  'postconditions.sql':'e7cb76810d1f84fecaa1163bc785429196f0f5ee',
  'prepare_signed_capacity_learners.mjs':'5e38d6dec68bf4bf8546eadcd6c338045db52707',
- 'run_signed_capacity_clone.mjs':'938018a0b64a1278e5509e101425c31fc1112a4b',
+ 'run_signed_capacity_clone.mjs':'9e32ec92a46991d8008ee113d07735c25dc8dd3e',
  'signed_capacity_probe.mjs':'5d4b8f2a2fe253151f20f10cb74190b3bea92d4d',
  'signed_capacity_probe.strict.test.mjs':'1354b6f109a2d73d4e12e64568ff61931850b5e6',
- 'signed_capacity_probe.strict.fixture.mjs':'3acb76bba80d7c89939af60be779a5280fc5d69d',
- 'two_phase_runner.strict.test.mjs':'38854b4f3531b5ea200da6be1013a857ce12ae90',
+ 'signed_capacity_probe.strict.fixture.mjs':'e3b23e2841f17eefc3c2fa5f33968873fb903683',
+ 'two_phase_runner.strict.test.mjs':'d7c9381138b19eeb0de893ebcac95e98b00a9a88',
 }
 DERIVED_PINS={
  'signed_participation_probe.mjs':'7308cf4f97d963d0c4de25538ce80049ba72e539',
- 'run_institution_scenario.mjs':'16c020ff26a58f711fc063b927ee50979f7e2a65',
- 'validate-titus-institution-signed-local.py':'759e0293f2a722590754b69c3c31d25fa7e938d8',
+ 'run_institution_scenario.mjs':'4a6cc2eb9c4a9b226f4f0ff2cc85267b26c37c17',
+ 'validate-titus-institution-signed-local.py':'f176344772e69233675391e9f1c2d7582fc18f2d',
  'signed_schedule_probe.mjs':'66c919981be177f02495960ec569bd9a85aeb85c',
 }
 PHASE_ONE_TOKENS=(
@@ -99,7 +99,7 @@ def main():
   'let stage="startup", operation="none", status=0, code="none";\nconst regressionDeps=globalThis.__TITUS_CAPACITY_REGRESSION_DEPS__??{};\nconst transport=regressionDeps.fetch??fetch;\nconst command=regressionDeps.execFileSync??execFileSync;\nconst setupScenario=regressionDeps.prepareInstitutionScenario??prepareInstitutionScenario;\nconst offeringProbe=regressionDeps.verifyInstitutionOffering??verifyInstitutionOffering;\nconst participationProbe=regressionDeps.verifyInstitutionParticipation??verifyInstitutionParticipation;\nconst editionRightsProbe=regressionDeps.verifySignedEditionRights??verifySignedEditionRights;\nconst scheduleProbe=regressionDeps.verifySignedSchedule??verifySignedSchedule;\nconst personalCompatibilityProbe=regressionDeps.verifyPersonalTeachingCompatibility??verifyPersonalTeachingCompatibility;\nconst capacityRunner=regressionDeps.runTwoPhaseSignedCapacityClone??runTwoPhaseSignedCapacityClone;',
   'inject deterministic connected-regression dependencies while preserving production defaults')
  s=once(s,'console.error(`TITUS_DIAGNOSTIC stage=${stage} operation=${operation} status=${status} code=${code} site=${frame?frame[1]+":"+frame[2]:"none"}`);',
-  'console.error(`TITUS_DIAGNOSTIC stage=${stage} operation=${operation} status=${status} code=${code} site=${frame?frame[1]+":"+frame[2]:"none"}`);\n if(globalThis.__TITUS_CAPACITY_SCHEDULE_DIAGNOSTIC__)console.error(globalThis.__TITUS_CAPACITY_SCHEDULE_DIAGNOSTIC__);',
+  'console.error(`TITUS_DIAGNOSTIC stage=${stage} operation=${operation} status=${status} code=${code} site=${frame?frame[1]+":"+frame[2]:"none"}`);\n if(globalThis.__TITUS_CAPACITY_READINESS_DIAGNOSTIC__)console.error(globalThis.__TITUS_CAPACITY_READINESS_DIAGNOSTIC__);\n if(globalThis.__TITUS_CAPACITY_SCHEDULE_DIAGNOSTIC__)console.error(globalThis.__TITUS_CAPACITY_SCHEDULE_DIAGNOSTIC__);',
   'emit bounded exact second Offering schedule diagnostic')
  s=once(s,'JSON.parse(readFileSync(0,"utf8"))','JSON.parse(regressionDeps.inputText??readFileSync(0,"utf8"))',
   'allow connected regression to provide a fictional stdin payload')
@@ -122,7 +122,7 @@ def main():
  s=s.replace('await verifySignedSchedule({request,publicRpc:rpc,fixture,offering,',
   'await scheduleProbe({request,publicRpc:rpc,fixture,offering,')
  s=s.replace('await runTwoPhaseSignedCapacityClone({projectDir:process.cwd(),dbUrl:db,',
-  'await capacityRunner({projectDir:process.cwd(),dbUrl:db,command,fetchImpl:transport,')
+  'await capacityRunner({projectDir:process.cwd(),dbUrl:db,command,fetchImpl:transport,onStage:next=>{stage=next;operation="none";status=0;code="none";},onPhaseComplete:done=>{if(!["capacity-install","capacity-catalog","capacity-schema-reload","capacity-readiness","capacity-signed"].includes(done))throw new Error("invalid capacity phase");globalThis.__TITUS_CAPACITY_PHASES__??=[];globalThis.__TITUS_CAPACITY_PHASES__.push(`TITUS_CAPACITY_PHASE stage=${done} result=passed`);},onReadinessDiagnostic:d=>{const endpoints=new Set(["shared_teaching_institution_offering_capacity_set_self_api_v1","shared_teaching_institution_offering_capacity_read_self_api_v1","shared_teaching_institution_participant_admit_self_api_v1","shared_teaching_institution_participant_release_seat_self_api_v1"]),classes=new Set(["schema_cache_not_ready","authentication_failure","unexpected_authority_response","unexpected_success","database_error","invalid_response","transport_failure","timeout"]);if(!endpoints.has(d.endpoint)||!["administrator","outsider"].includes(d.actor_role)||!classes.has(d.classification)||!Number.isInteger(d.http_status)||d.http_status<0||d.http_status>599||!Number.isInteger(d.attempt)||d.attempt<1||d.attempt>100||!(/^(?:none|[A-Z0-9]{5,8}|PGRST[0-9]{3})$/.test(d.code)))return;globalThis.__TITUS_CAPACITY_READINESS_DIAGNOSTIC__=`TITUS_CAPACITY_READINESS_DIAGNOSTIC endpoint=${d.endpoint} actor_role=${d.actor_role} attempt=${d.attempt} http_status=${d.http_status} code=${d.code} classification=${d.classification}`;},')
  s=s.replace('verifyPersonalTeachingCompatibility:async()=>personalCompatibilityProbe({rpc,fixture,',
   'verifyPersonalTeachingCompatibility:async()=>personalCompatibilityProbe({rpc,fixture,')
  s=s.replace('try{command("psql",[db,"-X","-v","ON_ERROR_STOP=1","-c","SET ROLE authenticated; UPDATE "',
@@ -135,7 +135,7 @@ def main():
   'await participationProbe({rpc,fixture,offering:secondOffering.offering,readEvents,readScope,deferEnding:true})')
  s=s.replace('execFileSync("psql",','command("psql",')
  s=s.replace('await runTwoPhaseSignedCapacityClone({projectDir:process.cwd(),dbUrl:db,',
-  'await capacityRunner({projectDir:process.cwd(),dbUrl:db,command,fetchImpl:transport,')
+  'await capacityRunner({projectDir:process.cwd(),dbUrl:db,command,fetchImpl:transport,onStage:next=>{stage=next;operation="none";status=0;code="none";},onPhaseComplete:done=>{if(!["capacity-install","capacity-catalog","capacity-schema-reload","capacity-readiness","capacity-signed"].includes(done))throw new Error("invalid capacity phase");globalThis.__TITUS_CAPACITY_PHASES__??=[];globalThis.__TITUS_CAPACITY_PHASES__.push(`TITUS_CAPACITY_PHASE stage=${done} result=passed`);},onReadinessDiagnostic:d=>{const endpoints=new Set(["shared_teaching_institution_offering_capacity_set_self_api_v1","shared_teaching_institution_offering_capacity_read_self_api_v1","shared_teaching_institution_participant_admit_self_api_v1","shared_teaching_institution_participant_release_seat_self_api_v1"]),classes=new Set(["schema_cache_not_ready","authentication_failure","unexpected_authority_response","unexpected_success","database_error","invalid_response","transport_failure","timeout"]);if(!endpoints.has(d.endpoint)||!["administrator","outsider"].includes(d.actor_role)||!classes.has(d.classification)||!Number.isInteger(d.http_status)||d.http_status<0||d.http_status>599||!Number.isInteger(d.attempt)||d.attempt<1||d.attempt>100||!(/^(?:none|[A-Z0-9]{5,8}|PGRST[0-9]{3})$/.test(d.code)))return;globalThis.__TITUS_CAPACITY_READINESS_DIAGNOSTIC__=`TITUS_CAPACITY_READINESS_DIAGNOSTIC endpoint=${d.endpoint} actor_role=${d.actor_role} attempt=${d.attempt} http_status=${d.http_status} code=${d.code} classification=${d.classification}`;},')
  s=s.replace('verifyPersonalTeachingCompatibility:async()=>personalCompatibilityProbe({rpc,fixture,',
   'verifyPersonalTeachingCompatibility:async()=>personalCompatibilityProbe({rpc,fixture,')
  s=once(s,'scheduleProbeResult=await scheduleProbe({request,publicRpc:rpc,fixture,offering,', 'scheduleProbeResult=await scheduleProbe({request,publicRpc:rpc,fixture,offering,', 'schedule probe capture')
@@ -204,7 +204,11 @@ const denyCross=async(actor,name,params)=>{'''
    return true;
   };
   const secondIssueCountBeforeCapacity=regressionDeps.secondOfferingIssueCount?.();
+  globalThis.__TITUS_CAPACITY_PHASES__=[];globalThis.__TITUS_CAPACITY_READINESS_DIAGNOSTIC__=undefined;
   const capacityResult=await capacityRunner({projectDir:process.cwd(),dbUrl:db,command,fetchImpl:transport,
+   onStage:next=>{stage=next;operation="none";status=0;code="none";},
+   onPhaseComplete:done=>{if(!["capacity-install","capacity-catalog","capacity-schema-reload","capacity-readiness","capacity-signed"].includes(done))throw new Error("invalid capacity phase");globalThis.__TITUS_CAPACITY_PHASES__??=[];globalThis.__TITUS_CAPACITY_PHASES__.push(`TITUS_CAPACITY_PHASE stage=${done} result=passed`);},
+   onReadinessDiagnostic:d=>{const endpoints=new Set(["shared_teaching_institution_offering_capacity_set_self_api_v1","shared_teaching_institution_offering_capacity_read_self_api_v1","shared_teaching_institution_participant_admit_self_api_v1","shared_teaching_institution_participant_release_seat_self_api_v1"]),classes=new Set(["schema_cache_not_ready","authentication_failure","unexpected_authority_response","unexpected_success","database_error","invalid_response","transport_failure","timeout"]);if(!endpoints.has(d.endpoint)||!["administrator","outsider"].includes(d.actor_role)||!classes.has(d.classification)||!Number.isInteger(d.http_status)||d.http_status<0||d.http_status>599||!Number.isInteger(d.attempt)||d.attempt<1||d.attempt>100||!(/^(?:none|[A-Z0-9]{5,8}|PGRST[0-9]{3})$/.test(d.code)))return;globalThis.__TITUS_CAPACITY_READINESS_DIAGNOSTIC__=`TITUS_CAPACITY_READINESS_DIAGNOSTIC endpoint=${d.endpoint} actor_role=${d.actor_role} attempt=${d.attempt} http_status=${d.http_status} code=${d.code} classification=${d.classification}`;},
    capacitySqlPath:capPath,expectedCapacitySqlSha256:"76520bb8643985c76d0ba32ddd5c552b467dea3a975d1d8b818baba03d60b867",
    postconditionsSqlPath:postPath,expectedPostconditionsSqlSha256:"31cde623796e4350deffd078b3892760316cd6ce9587373cdab8da145be9339f",
    rpc,fixture:{...actors,canonicalLedgerId,offering,teacherOfferId:first.teacherOffer.p_request,
@@ -234,6 +238,7 @@ const denyCross=async(actor,name,params)=>{'''
    throw new Error("private fictional history witness did not resolve exact event identity");
   }
   });
+  for(const line of globalThis.__TITUS_CAPACITY_PHASES__??[])console.error(line);
   regressionDeps.assertSecondInvitationReused?.(secondIssueCountBeforeCapacity);
   console.log("PASS capacity phase-one: 21 independently authenticated and consented learners, pre-capacity invitations, sealed Classes, active calendar bindings, Offering/Class associations, and positive Class/schedule disclosure");
   console.log("PASS signed schedule fixture: authorized recurrence creation and materialization, exact 15-session associations, sealed-Class disclosure, cross-Offering denial, and inactive-binding denial");
@@ -260,20 +265,35 @@ def validate_capacity_diagnostics(stderr):
     import re
     pattern=r"TITUS_SCHEDULE_DIAGNOSTIC fixture_assertion=second_offering_exact_fifteen_sessions expected_session_count=15 actual_session_count=([0-9]{1,3}) distinct_occurrence_count=([0-9]{1,3}) missing_expected_occurrence_count=([0-9]{1,3}) unexpected_occurrence_count=([0-9]{1,3}) duplicate_occurrence_count=([0-9]{1,3})"
     return [line for line in stderr.splitlines() if re.fullmatch(pattern,line)]
+def validate_capacity_readiness_diagnostics(stderr):
+    import re
+    pattern=r"TITUS_CAPACITY_READINESS_DIAGNOSTIC endpoint=(shared_teaching_institution_offering_capacity_set_self_api_v1|shared_teaching_institution_offering_capacity_read_self_api_v1|shared_teaching_institution_participant_admit_self_api_v1|shared_teaching_institution_participant_release_seat_self_api_v1) actor_role=(administrator|outsider) attempt=(100|[1-9][0-9]?) http_status=([0-9]{1,3}) code=(none|[A-Z0-9]{5,8}|PGRST[0-9]{3}) classification=(schema_cache_not_ready|authentication_failure|unexpected_authority_response|unexpected_success|database_error|invalid_response|transport_failure|timeout)"
+    accepted=[]
+    for line in stderr.splitlines():
+        match=re.fullmatch(pattern,line)
+        if match and int(match.group(3))<=100 and int(match.group(4))<=599:
+            accepted.append(line)
+    return accepted
+def validate_capacity_phases(stderr):
+    phases=["capacity-install","capacity-catalog","capacity-schema-reload","capacity-readiness","capacity-signed"]
+    expected=["TITUS_CAPACITY_PHASE stage="+phase+" result=passed" for phase in phases]
+    actual=[line for line in stderr.splitlines() if line.startswith("TITUS_CAPACITY_PHASE ")]
+    if actual!=expected[:len(actual)]:raise AssertionError("capacity phase receipts are duplicated, reordered, or unexpected")
+    return actual
 def main():''','share exact receipt validation with the connected regression')
  v=once(v,"roles = ('author','learner','outsider','administrator','manager','teacher','unadmittedRoot')",
   "roles = ('author','learner','outsider','administrator','manager','teacher','unadmittedRoot') + tuple('capacityLearner'+str(i).zfill(2) for i in range(1,22))",
   'separate authenticated capacity learners')
- v=once(v,'scheduled-teaching|isolation|personal','scheduled-teaching|capacity-fixture|isolation|personal',
-  'allow sanitized capacity fixture stage diagnostics')
+ v=once(v,'scheduled-teaching|isolation|personal','scheduled-teaching|capacity-fixture|capacity-install|capacity-catalog|capacity-schema-reload|capacity-readiness|capacity-signed|isolation|personal',
+  'allow sanitized capacity execution stage diagnostics')
  v=once(v,'expected="PASS signed institutional rights, personal compatibility, two-Offering isolation, issuance, private writing, submission discovery, feedback, withdrawal and competing issue/withdrawal"\n    if os.getenv("RUN_SIGNED_SCHEDULE_PROBE")=="1":\n        expected += "; signed scheduling acceptance passed"',
   'expected="PASS signed institutional rights, personal compatibility, two-Offering isolation, issuance, private writing, submission discovery, feedback, withdrawal and competing issue/withdrawal"\n    if os.getenv("RUN_SIGNED_CAPACITY_PROBE")=="1":\n        expected="PASS capacity phase-one: 21 independently authenticated and consented learners, pre-capacity invitations, sealed Classes, active calendar bindings, Offering/Class associations, and positive Class/schedule disclosure"\n    elif os.getenv("RUN_SIGNED_SCHEDULE_PROBE")=="1":\n        expected += "; signed scheduling acceptance passed"',
   'scope receipt to capacity operations actually executed')
  v=once(v,'        diagnostic=next((line for line in reversed(run.stderr.splitlines()) if re.fullmatch(pattern,line)),None)\n        raise RuntimeError(diagnostic or "signed child failed without a sanitized diagnostic")',
-  '        diagnostic=next((line for line in reversed(run.stderr.splitlines()) if re.fullmatch(pattern,line)),None)\n        schedule_diagnostics=validate_capacity_diagnostics(run.stderr)\n        raise RuntimeError("\\n".join(x for x in (diagnostic,*schedule_diagnostics) if x) or "signed child failed without a sanitized diagnostic")',
+  '        diagnostic=next((line for line in reversed(run.stderr.splitlines()) if re.fullmatch(pattern,line)),None)\n        schedule_diagnostics=validate_capacity_diagnostics(run.stderr)\n        readiness_diagnostics=validate_capacity_readiness_diagnostics(run.stderr)\n        phase_diagnostics=validate_capacity_phases(run.stderr)\n        raise RuntimeError("\\n".join(x for x in (diagnostic,*readiness_diagnostics,*phase_diagnostics,*schedule_diagnostics) if x) or "signed child failed without a sanitized diagnostic")',
   'parse bounded exact second Offering schedule diagnostic')
  v=once(v,'    output_lines=run.stdout.strip().splitlines()\n    check(len(output_lines)==2 and output_lines[0]==expected and output_lines[1]=="PASS signed recurrence concurrency, replay, calendar privacy, recurrence discovery, and unauthorized materialization denial","missing separate signed recurrence/privacy receipt")\n    Path(a.output).write_text(expected+"\\n",encoding="utf-8")\n    Path(a.output).with_name("titus-signed-recurrence-receipt.txt").write_text(output_lines[1]+"\\n",encoding="utf-8")',
-  '    output_lines=run.stdout.strip().splitlines()\n    schedule_receipt="PASS signed schedule fixture: authorized recurrence creation and materialization, exact 15-session associations, sealed-Class disclosure, cross-Offering denial, and inactive-binding denial"\n    recurrence_receipt="PASS signed recurrence concurrency, replay, calendar privacy, recurrence discovery, and unauthorized materialization denial"\n    if os.getenv("RUN_SIGNED_CAPACITY_PROBE")=="1":\n        capacity_receipt="PASS signed Offering capacity: 21 consented learners, exact 20-place serialized admission, historical custody, explicit release, independent authority termination, and personal teaching compatibility"\n        validate_capacity_receipts(output_lines,expected,run.returncode)\n        Path(a.output).with_name("titus-signed-schedule-fixture-receipt.txt").write_text(output_lines[1]+"\\n",encoding="utf-8")\n        Path(a.output).with_name("titus-offering-capacity-receipt.txt").write_text(output_lines[2]+"\\n",encoding="utf-8")\n        Path(a.output).with_name("titus-signed-recurrence-concurrency-receipt.txt").write_text(output_lines[3]+"\\n",encoding="utf-8")\n    else:\n        check(run.returncode==0 and len(output_lines)==2 and output_lines==[expected,recurrence_receipt],"missing separate signed recurrence/privacy receipt")\n        Path(a.output).with_name("titus-signed-recurrence-receipt.txt").write_text(output_lines[1]+"\\n",encoding="utf-8")\n    Path(a.output).write_text(expected+"\\n",encoding="utf-8")',
+  '    output_lines=run.stdout.strip().splitlines()\n    schedule_receipt="PASS signed schedule fixture: authorized recurrence creation and materialization, exact 15-session associations, sealed-Class disclosure, cross-Offering denial, and inactive-binding denial"\n    recurrence_receipt="PASS signed recurrence concurrency, replay, calendar privacy, recurrence discovery, and unauthorized materialization denial"\n    if os.getenv("RUN_SIGNED_CAPACITY_PROBE")=="1":\n        capacity_receipt="PASS signed Offering capacity: 21 consented learners, exact 20-place serialized admission, historical custody, explicit release, independent authority termination, and personal teaching compatibility"\n        validate_capacity_receipts(output_lines,expected,run.returncode)\n        phase_lines=validate_capacity_phases(run.stderr)\n        check(len(phase_lines)==5,"capacity installation, catalog, schema reload, signed readiness, and signed proof phase receipts required")\n        for line in phase_lines:\n            phase=line.split("stage=",1)[1].split(" ",1)[0]\n            Path(a.output).with_name("titus-offering-capacity-"+phase+"-receipt.txt").write_text(line+"\\n",encoding="utf-8")\n        readiness_diagnostics=validate_capacity_readiness_diagnostics(run.stderr)\n        if readiness_diagnostics:\n            Path(a.output).with_name("titus-offering-capacity-readiness-diagnostics.txt").write_text("\\n".join(readiness_diagnostics)+"\\n",encoding="utf-8")\n        Path(a.output).with_name("titus-signed-schedule-fixture-receipt.txt").write_text(output_lines[1]+"\\n",encoding="utf-8")\n        Path(a.output).with_name("titus-offering-capacity-receipt.txt").write_text(output_lines[2]+"\\n",encoding="utf-8")\n        Path(a.output).with_name("titus-signed-recurrence-concurrency-receipt.txt").write_text(output_lines[3]+"\\n",encoding="utf-8")\n    else:\n        check(run.returncode==0 and len(output_lines)==2 and output_lines==[expected,recurrence_receipt],"missing separate signed recurrence/privacy receipt")\n        Path(a.output).with_name("titus-signed-recurrence-receipt.txt").write_text(output_lines[1]+"\\n",encoding="utf-8")\n    Path(a.output).write_text(expected+"\\n",encoding="utf-8")',
   'separate exact capacity acceptance receipts and scoped proof artifacts')
  # Pass parent's capacity flag through the validator child process.
  v=once(v,'run=subprocess.run(["node",str(child)],input=json.dumps(payload),text=True,capture_output=True,timeout=180,env={**os.environ,"UNIVERSAL_RECURRENCE_PROOF":"1"})',

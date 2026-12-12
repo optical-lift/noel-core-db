@@ -29,25 +29,42 @@ for(let i=1;i<=21;i++)actors['capacityLearner'+String(i).padStart(2,'0')]=fixtur
 const sessions=fixture.expectedSessions;
 let offeringCount=0,participationCount=0,sqlApplied=false,schemaReloaded=false,postconditions=false;
 let readHistoryCalls=0,calendarMutations=0,secondInvitationByUnit=new Map(),secondIssueCount=0,secondInvitationId=null;
-const readinessSeen=[];
+const readinessSeen=[];globalThis.__CAPACITY_READINESS_SEEN__=readinessSeen;let readinessComplete=false;
 const original={course:{id:uuid(10000)},snapshot:{id:uuid(10001)}};
 const response=(status,data)=>({status,json:async()=>data});
 const fetch=async(url,options={})=>{
  const name=url.split('/').at(-1),args=JSON.parse(options.body??'{}');
- if(!options.headers?.['content-profile']){
-  assert(schemaReloaded,'capacity RPC readiness begins only after schema reload');
-  assert.equal(options.headers?.authorization,'Bearer local-anon');
-  const expected=new Set(['shared_teaching_institution_offering_capacity_set_self_api_v1',
-   'shared_teaching_institution_offering_capacity_read_self_api_v1',
-   'shared_teaching_institution_participant_admit_self_api_v1',
-   'shared_teaching_institution_participant_release_seat_self_api_v1']);
-  assert(expected.has(name),'unexpected endpoint in capacity readiness check');readinessSeen.push(name);
-  return response(403,{code:'42501'}); // exact current-authority denial proves route exists
- }
  if(options.headers['content-profile']!=='public')throw new Error('wrong API profile on signed RPC '+name);
  const token=(options.headers?.Authorization??'').replace(/^Bearer /,'');
  const actor=[...Object.values(actors)].find(x=>x.accessToken===token);
  if(!actor)throw new Error('unrecognized independently signed actor token');
+ const capacityEndpoints=new Set(['shared_teaching_institution_offering_capacity_set_self_api_v1',
+  'shared_teaching_institution_offering_capacity_read_self_api_v1',
+  'shared_teaching_institution_participant_admit_self_api_v1',
+  'shared_teaching_institution_participant_release_seat_self_api_v1']);
+ if(capacityEndpoints.has(name)&&!readinessComplete){
+  globalThis.__CAPACITY_LAST_READINESS__={name,actor:actor.sub,args};
+  assert(schemaReloaded,'signed capacity readiness follows schema reload');
+  assert(postconditions,'signed capacity readiness follows catalog postconditions');
+  assert(actor.accessToken.startsWith('signed-session-'),'capacity readiness uses genuine-shaped signed session');
+  readinessSeen.push({name,actor:actor.sub,args});
+  if(actor.sub===fixture.administrator.sub){
+   assert.equal(name,'shared_teaching_institution_offering_capacity_read_self_api_v1','administrator readiness is a nonmutating positive read only');
+   assert.deepEqual(args,{p_offering:fixture.offering},'administrator reads the exact unconfigured main Offering');
+  }else{
+   assert.equal(actor.sub,fixture.outsider.sub,'only the independent outsider may exercise readiness denials');
+   const learner=fixture.learners[0];
+   const firstOffer=fixture.rpcTrace.find(x=>x.name==='shared_teaching_institution_participation_self_api_v1'&&x.args.p_action==='offer'&&x.args.p_offering===fixture.offering&&x.args.p_person===learner.actor.personId)?.args.p_request;
+   assert(firstOffer,'exact current first learner participation offer was persisted before readiness');
+   const expected={
+    shared_teaching_institution_offering_capacity_set_self_api_v1:{p_offering:fixture.offering,p_learner_capacity:20,p_request:'00000000-0000-4000-8000-000000000007'},
+    shared_teaching_institution_offering_capacity_read_self_api_v1:{p_offering:fixture.offering},
+    shared_teaching_institution_participant_admit_self_api_v1:{p_offering:fixture.offering,p_teacher_offer:fixture.teacherOffer,p_learner_offer:firstOffer,p_request:'00000000-0000-4000-8000-000000000008'},
+    shared_teaching_institution_participant_release_seat_self_api_v1:{p_offering:fixture.offering,p_admission_event:'00000000-0000-4000-8000-000000000009',p_request:'00000000-0000-4000-8000-00000000000a'}
+   };
+   assert.deepEqual(args,expected[name],'outsider readiness uses exact valid fictional Offering and participation identities');
+  }
+ }
  const routedArgs=name==='shared_teaching_private_study_sealed_unit_read_self_api_v1'&&
    args.p_invitation_id===secondInvitationId&&actor.sub===fixture.otherParticipant.actor.sub&&secondInvitationByUnit.has(args.p_unit_id)
    ?{...args,p_invitation_id:secondInvitationByUnit.get(args.p_unit_id)}:args;
@@ -59,6 +76,14 @@ const fetch=async(url,options={})=>{
    offeringLedgerId:uuid(704),ledgerId:uuid(700),invitationId:isSecond?secondInvitationId:uuid(404)}))};
  }
  globalThis.__CAPACITY_RESULTS__.push({name,args: routedArgs,status:result.status,data});
+ if(capacityEndpoints.has(name)&&!readinessComplete&&actor.sub===fixture.outsider.sub)
+  assert.equal(result.status,403,'outsider readiness must receive exact governed denial');
+ if(capacityEndpoints.has(name)&&!readinessComplete&&actor.sub===fixture.administrator.sub){
+  assert.equal(result.status,200,'administrator readiness must receive successful capacity read');
+  assert.equal(data.offeringId,fixture.offering);assert.equal(data.learnerCapacity,null);
+  assert.equal(data.occupiedLearners,0);assert.equal(data.remainingPlaces,null);assert.equal(data.occupancyStatus,'known');
+  if(globalThis.__CAPACITY_READINESS_SEEN__.filter(x=>x.actor===globalThis.__CAPACITY_FIXTURE__.outsider.sub).length===4)readinessComplete=true;
+ }
  return response(result.status,data);
 };
 const execFileSync=(bin,args,options={})=>{
@@ -88,21 +113,18 @@ const execFileSync=(bin,args,options={})=>{
     'all 21 historical submissions were found through bounded inbox pagination');
    sqlApplied=true;
   }
-  if(file.endsWith('/postconditions.sql')){assert(schemaReloaded,'postconditions follow schema reload');
-   assert.deepEqual([...new Set(readinessSeen)].sort(),[
-    'shared_teaching_institution_offering_capacity_read_self_api_v1',
-    'shared_teaching_institution_offering_capacity_set_self_api_v1',
-    'shared_teaching_institution_participant_admit_self_api_v1',
-    'shared_teaching_institution_participant_release_seat_self_api_v1'].sort());postconditions=true;}
+  if(file.endsWith('/postconditions.sql')){assert(sqlApplied,'catalog postconditions follow SQL installation');
+   assert.equal(schemaReloaded,false,'catalog postconditions precede PostgREST reload');
+   assert.equal(readinessSeen.length,0,'no public readiness call precedes catalog verification and schema reload');postconditions=true;}
   return '';
  }
- if(joined.includes("NOTIFY pgrst, 'reload schema'")){assert(sqlApplied);schemaReloaded=true;return '';}
+ if(joined.includes("NOTIFY pgrst, 'reload schema'")){assert(sqlApplied&&postconditions);schemaReloaded=true;return '';}
  if(joined.includes('SELECT p.provolatile')){assert(schemaReloaded);return 'v\\n';}
  if(/update ledger\.occurrence_calendar_bindings/i.test(joined)){
   assert(!sqlApplied,'calendar fixtures precede phase-two SQL');
   fixture.calendarActive=joined.includes("binding_state='active'");calendarMutations++;return '';
  }
- if(joined.includes("jsonb_build_object('admissions'")){readHistoryCalls++;return JSON.stringify(fixture.history());}
+ if(joined.includes("jsonb_build_object('admissions'")){readHistoryCalls++;globalThis.__CAPACITY_READ_HISTORY_CALLS__=readHistoryCalls;return JSON.stringify(fixture.history());}
  if(joined.includes('select jsonb_agg(row order by id)'))return JSON.stringify(original);
  if(joined.includes('select exists(select 1 from atlas.teaching_course_offering_'))return 'true\\n';
  if(joined.includes('SET ROLE authenticated; UPDATE')){const e=new Error('permission denied');e.stderr=Buffer.from('ERROR: 42501 permission denied');throw e;}
@@ -164,22 +186,41 @@ globalThis.__TITUS_CAPACITY_REGRESSION_DEPS__={
 `);
 try{
  const driver=path.join(overlay,'candidates/shared-titus-institution-delivery-rights-v1/run_institution_scenario.mjs');
- const originalCwd=process.cwd(),originalLog=console.log;
+ const originalCwd=process.cwd(),originalLog=console.log,originalError=console.error;
  for(const raceWinner of [0,1]){
   process.env.RACE_WINNER=String(raceWinner);
   process.env.RUN_SIGNED_SCHEDULE_PROBE='1';process.env.RUN_SIGNED_CAPACITY_PROBE='1';process.env.UNIVERSAL_RECURRENCE_PROOF='1';
   process.on('uncaughtException',error=>{process.stderr.write(String(error?.stack??error)+'\n');});
   await import(pathToFileURL(preload).href+'?race='+raceWinner);
   process.chdir(overlay);
-  const receipts=[];console.log=(...values)=>receipts.push(values.join(' '));
+  const receipts=[],phaseReceipts=[];console.log=(...values)=>receipts.push(values.join(' '));
+  console.error=(...values)=>phaseReceipts.push(values.join(' '));
   try{await import(pathToFileURL(driver).href+'?run='+raceWinner);}
-  finally{console.log=originalLog;process.chdir(originalCwd);}
+  finally{console.log=originalLog;console.error=originalError;process.chdir(originalCwd);}
   assert.deepEqual(receipts,[
     'PASS capacity phase-one: 21 independently authenticated and consented learners, pre-capacity invitations, sealed Classes, active calendar bindings, Offering/Class associations, and positive Class/schedule disclosure',
     'PASS signed schedule fixture: authorized recurrence creation and materialization, exact 15-session associations, sealed-Class disclosure, cross-Offering denial, and inactive-binding denial',
     'PASS signed Offering capacity: 21 consented learners, exact 20-place serialized admission, historical custody, explicit release, independent authority termination, and personal teaching compatibility',
     'PASS signed recurrence concurrency, replay, calendar privacy, recurrence discovery, and unauthorized materialization denial'
   ],'exact four connected receipts and order required');
+  assert.deepEqual(phaseReceipts,[
+   'TITUS_CAPACITY_PHASE stage=capacity-install result=passed',
+   'TITUS_CAPACITY_PHASE stage=capacity-catalog result=passed',
+   'TITUS_CAPACITY_PHASE stage=capacity-schema-reload result=passed',
+   'TITUS_CAPACITY_PHASE stage=capacity-readiness result=passed',
+   'TITUS_CAPACITY_PHASE stage=capacity-signed result=passed'
+  ],'actual runner emits all five ordered phase receipts only after each operation succeeds');
+  assert.deepEqual(globalThis.__CAPACITY_READINESS_SEEN__.filter(x=>x.actor===globalThis.__CAPACITY_FIXTURE__.administrator.sub).map(x=>x.name),[
+   'shared_teaching_institution_offering_capacity_read_self_api_v1',
+   'shared_teaching_institution_offering_capacity_read_self_api_v1'],
+   'signed administrator establishes readiness before and after outsider route denials');
+  assert.deepEqual(globalThis.__CAPACITY_READINESS_SEEN__.filter(x=>x.actor===globalThis.__CAPACITY_FIXTURE__.outsider.sub).map(x=>x.name),[
+   'shared_teaching_institution_offering_capacity_set_self_api_v1',
+   'shared_teaching_institution_offering_capacity_read_self_api_v1',
+   'shared_teaching_institution_participant_admit_self_api_v1',
+   'shared_teaching_institution_participant_release_seat_self_api_v1'],
+   'all four new capacity endpoints produce independent signed outsider denials');
+  assert(globalThis.__CAPACITY_READ_HISTORY_CALLS__>=2,'readiness compares fictional capacity history before and after denied calls');
  }
  const receiptCases=spawnSync('python3',['-c',String.raw`
 import importlib.util,json,sys
@@ -208,6 +249,22 @@ for invalid in [line.replace("actual_session_count=30","actual_session_count=300
  "TITUS_SCHEDULE_DIAGNOSTIC raw_response=secret"]:
  assert mod.validate_capacity_diagnostics(invalid)==[],"unbounded or non-allowlisted schedule diagnostics must be discarded"
 print("PASS bounded schedule diagnostic parser: exact counts retained; identifiers and arbitrary payloads rejected")
+phases=["capacity-install","capacity-catalog","capacity-schema-reload","capacity-readiness","capacity-signed"]
+phase_lines=["TITUS_CAPACITY_PHASE stage="+x+" result=passed" for x in phases]
+assert mod.validate_capacity_phases("\n".join(phase_lines))==phase_lines
+assert mod.validate_capacity_phases("\n".join(phase_lines[:3]))==phase_lines[:3],"partial successful work is retained on failure"
+for invalid in [phase_lines[:1]+phase_lines[2:],phase_lines+[phase_lines[-1]],list(reversed(phase_lines)),phase_lines+["TITUS_CAPACITY_PHASE stage=untrusted result=passed"]]:
+ try:mod.validate_capacity_phases("\n".join(invalid))
+ except AssertionError:pass
+ else:raise SystemExit("invalid capacity phase receipt sequence accepted")
+try:mod.validate_capacity_phases("TITUS_CAPACITY_PHASE secret=token")
+except AssertionError:pass
+else:raise SystemExit("malformed capacity phase marker accepted")
+readiness="TITUS_CAPACITY_READINESS_DIAGNOSTIC endpoint=shared_teaching_institution_participant_admit_self_api_v1 actor_role=outsider attempt=4 http_status=403 code=42501 classification=unexpected_authority_response"
+assert mod.validate_capacity_readiness_diagnostics(readiness)==[readiness]
+for invalid in [readiness+" token=secret",readiness.replace("attempt=4","attempt=1000"),readiness.replace("http_status=403","http_status=999"),"TITUS_CAPACITY_READINESS_DIAGNOSTIC raw=secret"]:
+ assert mod.validate_capacity_readiness_diagnostics(invalid)==[],"unsafe readiness diagnostic must be dropped"
+print("PASS capacity phase and readiness diagnostics: exact ordered success markers and bounded classifications validated")
 `,path.join(overlay,'candidates/shared-titus-institution-delivery-rights-v1/validate-titus-institution-signed-local.py')],{encoding:'utf8'});
  assert.equal(receiptCases.status,0,receiptCases.stderr||receiptCases.stdout);
  console.log(receiptCases.stdout.trim());
