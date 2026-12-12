@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import Darwin
 
 // Minimal Keychain Services bridge. Secrets travel only on stdin/stdout and never
 // appear in arguments, environment variables, plist values, or diagnostic logs.
