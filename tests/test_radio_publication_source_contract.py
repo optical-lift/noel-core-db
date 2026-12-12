@@ -47,6 +47,7 @@ class RadioPublicationSourceContract(unittest.TestCase):
         source = source.replace("-- Execute ONLY with app.shared_course_clone='approved' on network-isolated PG17.\n", "")
         source = source.replace('-- personal / institution account CONTEXTS. Clone-only source, NOT a migration.', '-- personal / institution account CONTEXTS; production promotion source.')
         source = source.replace('-- Only isolated synthetic schema clone; NOT a migration or production issuer.', '-- Historical clone-only execution authorization is removed at promotion; security checks remain.')
+        source = source.replace("'generated-renders'", "'transcript-core-generated-renders'")
         pattern = re.compile(r"IF\s+current_setting\('app\.shared_course_clone',true\)\s+IS\s+DISTINCT\s+FROM\s+'approved'\s+OR\s+(.*?)\s+THEN\s+RAISE EXCEPTION\s+'([^']*)'\s+USING ERRCODE='42501';\s+END IF;", re.S | re.I)
         def replace_gate(match):
             conditions = re.split(r'\s+OR\s+', match.group(1).strip(), flags=re.I)
@@ -96,6 +97,15 @@ class RadioPublicationSourceContract(unittest.TestCase):
         ):
             self.assertIn(required, self.sql)
 
+
+    def test_private_delivery_matches_released_transcript_core_bucket(self):
+        core = (ROOT / "supabase/migrations/20261119235547_shared_listening_delivery_artifact_v1.sql").read_text(encoding="utf-8")
+        completion = (ROOT / "supabase/migrations/20261122021443_shared_native_private_listening_completion_v1.sql").read_text(encoding="utf-8")
+        self.assertIn("artifact_role text not null check (artifact_role = 'listening_mp3')", core)
+        self.assertIn("transcript-core-generated-renders", completion)
+        self.assertIn("asset.storage_bucket='transcript-core-generated-renders'", self.sql)
+        self.assertNotIn("asset.storage_bucket='generated-renders'", self.sql)
+
     def test_staging_is_not_publication_and_publish_is_atomic_receipt(self):
         self.assertIn("titus.radio_publication_staging_v1", self.sql)
         self.assertIn("titus.radio_publication_receipts_v1", self.sql)
@@ -127,7 +137,7 @@ class RadioPublicationSourceContract(unittest.TestCase):
             "PRIMARY KEY(person_id,edition_id)",
             "edition_key:=(e->>'editionId')::uuid",
             "WHERE person_id=actor AND edition_id=edition_key",
-            "asset.storage_bucket='generated-renders'",
+            "asset.storage_bucket='transcript-core-generated-renders'",
             "asset.content_hash=a.artifact_sha256",
         ):
             self.assertIn(required, self.sql)
