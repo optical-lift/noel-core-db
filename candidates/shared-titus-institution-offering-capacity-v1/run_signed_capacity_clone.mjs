@@ -25,7 +25,7 @@ const CAPACITY_ENDPOINTS={
   set:"shared_teaching_institution_offering_capacity_set_self_api_v1",
   read:"shared_teaching_institution_offering_capacity_read_self_api_v1",
   admit:"shared_teaching_institution_participant_admit_self_api_v1",
-  release:"shared_teaching_institution_participant_release_seat_self_api_v1"
+  release:"shared_teaching_institution_offering_seat_release_self_api_v1"
 };
 const readinessClass=(status,body)=>{
   const code=typeof body?.code==="string"&&/^(?:[A-Z0-9]{5,8}|PGRST[0-9]{3})$/.test(body.code)?body.code:"none";
@@ -126,7 +126,7 @@ export async function runTwoPhaseSignedCapacityClone({
   postconditionsSqlPath,expectedPostconditionsSqlSha256,
   rpc,fixture,createSignedLocalLearner,assertLocalLoopback,restoreFixtureCalendarBindings,
   readHistory,readOriginalEditions,assertHistoryMutationDenied,verifyPersonalTeachingCompatibility,command=execFileSync,readBytes=readFileSync,
-  fetchImpl=fetch,pause,capacityProbe=verifyOfferingCapacity,onStage=()=>{},onPhaseComplete=()=>{},onReadinessDiagnostic=()=>{},readinessOptions={}
+  fetchImpl=fetch,pause,capacityProbe=verifyOfferingCapacity,onStage=()=>{},onPhaseComplete=()=>{},onCatalogWitness=()=>{},onReadinessDiagnostic=()=>{},readinessOptions={}
 }){
   assertLoopbackDatabase(dbUrl);
   assert.equal(typeof assertLocalLoopback,"function","harness loopback assertion is required");
@@ -211,9 +211,13 @@ export async function runTwoPhaseSignedCapacityClone({
   });
   onPhaseComplete("capacity-install");
   onStage("capacity-catalog");
-  command("psql",[dbUrl,"-X","-v","ON_ERROR_STOP=1","-f",postPath],{
+  const catalogWitness=String(command("psql",[dbUrl,"-X","-qAt","-v","ON_ERROR_STOP=1","-f",postPath],{
     cwd:projectDir,encoding:"utf8",stdio:["ignore","pipe","pipe"]
-  });
+  })).trim();
+  const catalogMatch=/^PASS capacity RPC identifier catalog witness max_identifier_length=([1-9][0-9]{0,2}) rpc_count=4 seat_release_name_bytes=61$/.exec(catalogWitness);
+  assert(catalogMatch&&Number(catalogMatch[1])>=61,
+    "exact capacity RPC catalog identifier witness required before PostgREST reload");
+  onCatalogWitness(catalogWitness);
   onPhaseComplete("capacity-catalog");
   onStage("capacity-schema-reload");
   command("psql",[dbUrl,"-X","-v","ON_ERROR_STOP=1","-c","NOTIFY pgrst, 'reload schema'"],{

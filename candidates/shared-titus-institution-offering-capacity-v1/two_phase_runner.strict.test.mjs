@@ -12,17 +12,17 @@ const postDigest=createHash("sha256").update(post).digest("hex");
 const uid=n=>`00000000-0000-4000-8000-${String(n).padStart(12,"0")}`;
 const actor=n=>({sub:`persisted-auth-${n}`,accessToken:`real-local-session-${n}`,personId:uid(n)});
 
-function harness({failOverlay=false,receipt=true,inboxMode="normal",readinessMode="normal"}={}){
+function harness({failOverlay=false,receipt=true,inboxMode="normal",readinessMode="normal",catalogMode="normal"}={}){
   const manager=actor(1),administrator=actor(2),teacher=actor(3),outsider=actor(4),author=actor(6);
   const offering=uid(500),teacherOfferId=uid(501),unit=uid(502),otherOffering=uid(503),otherTeacherOffer=uid(504);
   const otherParticipant={actor:actor(5),learnerOfferId:uid(505),teacherOfferId:otherTeacherOffer,accepted:true};
   const expectedSessions=Array.from({length:15},(_,i)=>({occurrenceId:uid(600+i)}));
-  const commands=[],readiness=[],requests=[],invitationRecords=[],calendarRestores=[],stages=[],completedPhases=[],diagnostics=[];
+  const commands=[],readiness=[],requests=[],invitationRecords=[],calendarRestores=[],stages=[],completedPhases=[],diagnostics=[],catalogWitnesses=[];
   let firstLearnerOffer;
   let editionReads=0;
   const rpc=async(a,name,args={})=>{
     requests.push({actor:a.sub,name,args});
-    if(name.startsWith("shared_teaching_institution_offering_capacity_")||name.startsWith("shared_teaching_institution_participant_")){
+    if(name.startsWith("shared_teaching_institution_offering_capacity_")||name.startsWith("shared_teaching_institution_participant_")||name==="shared_teaching_institution_offering_seat_release_self_api_v1"){
       readiness.push({actor:a.sub,name,args});
       assert.equal(a.accessToken.startsWith("real-local-session-"),true,"readiness actor must have persisted signed local session");
       if(a===outsider){
@@ -30,7 +30,7 @@ function harness({failOverlay=false,receipt=true,inboxMode="normal",readinessMod
           shared_teaching_institution_offering_capacity_set_self_api_v1:{p_offering:offering,p_learner_capacity:20,p_request:"00000000-0000-4000-8000-000000000007"},
           shared_teaching_institution_offering_capacity_read_self_api_v1:{p_offering:offering},
           shared_teaching_institution_participant_admit_self_api_v1:{p_offering:offering,p_teacher_offer:teacherOfferId,p_learner_offer:firstLearnerOffer,p_request:"00000000-0000-4000-8000-000000000008"},
-          shared_teaching_institution_participant_release_seat_self_api_v1:{p_offering:offering,p_admission_event:uid(9),p_request:"00000000-0000-4000-8000-00000000000a"}
+          shared_teaching_institution_offering_seat_release_self_api_v1:{p_offering:offering,p_admission_event:uid(9),p_request:"00000000-0000-4000-8000-00000000000a"}
         };
         assert.deepEqual(args,exact[name],"outsider readiness request uses exact valid fixture identities and parameter names");
         return readinessMode==="outsider-success"?{status:200,data:{}}:{status:403,data:{code:"42501"}};
@@ -99,7 +99,9 @@ function harness({failOverlay=false,receipt=true,inboxMode="normal",readinessMod
       return "";
     }
     if(name==="psql"&&args.at(-1)==="/pinned/postconditions.sql"){
-      return "";
+      return catalogMode==="wrong-name"
+        ?"PASS capacity RPC identifier catalog witness max_identifier_length=63 rpc_count=3 seat_release_name_bytes=61\n"
+        :"PASS capacity RPC identifier catalog witness max_identifier_length=63 rpc_count=4 seat_release_name_bytes=61\n";
     }
     if(name==="psql"&&args.includes("NOTIFY pgrst"))return "";
     if(name==="psql")return "v\n";
@@ -128,7 +130,7 @@ function harness({failOverlay=false,receipt=true,inboxMode="normal",readinessMod
       institutionAccountAdmissionTermination:true,teacherAppointmentTermination:true,deliveryRightRevocation:true,finalRowStateWitness:true}:{};
   };
   fixture.sealedClasses=[{unitId:unit,revisionId:uid(701),activityId:uid(702),body:"fixture"}];
-  return {fixture,commands,readiness,requests,stages,completedPhases,diagnostics,rpc,command,createSignedLocalLearner,capacityProbe,calendarRestores,get editionReads(){return editionReads;},
+  return {fixture,commands,readiness,requests,stages,completedPhases,diagnostics,catalogWitnesses,rpc,command,createSignedLocalLearner,capacityProbe,calendarRestores,get editionReads(){return editionReads;},
     async execute(){return runTwoPhaseSignedCapacityClone({projectDir:"/allocated/clone",dbUrl:db,
       capacitySqlPath:"/pinned/capacity.sql",expectedCapacitySqlSha256:digest,
       postconditionsSqlPath:"/pinned/postconditions.sql",expectedPostconditionsSqlSha256:postDigest,rpc,fixture,
@@ -138,7 +140,8 @@ function harness({failOverlay=false,receipt=true,inboxMode="normal",readinessMod
       readOriginalEditions:async()=>{editionReads++;return {course:{id:uid(901)},sealed:[{snapshotId:uid(902),unit:unit}]};},
       verifyPersonalTeachingCompatibility:async()=>{},pause:async()=>{},readinessOptions:{deadlineMs:10,requestTimeoutMs:2},
       onStage:stage=>stages.push(stage),onPhaseComplete:stage=>completedPhases.push(stage),
-      onReadinessDiagnostic:diagnostic=>diagnostics.push(diagnostic),capacityProbe});}};
+      onReadinessDiagnostic:diagnostic=>diagnostics.push(diagnostic),
+      onCatalogWitness:witness=>catalogWitnesses.push(witness),capacityProbe});}};
 }
 
 test("two-phase runner applies only after pre-capacity material, readiness, and exact receipt",async()=>{
@@ -153,10 +156,11 @@ test("two-phase runner applies only after pre-capacity material, readiness, and 
     "shared_teaching_institution_offering_capacity_set_self_api_v1",
     "shared_teaching_institution_offering_capacity_read_self_api_v1",
     "shared_teaching_institution_participant_admit_self_api_v1",
-    "shared_teaching_institution_participant_release_seat_self_api_v1"]);
+    "shared_teaching_institution_offering_seat_release_self_api_v1"]);
   assert(h.commands.findIndex(x=>x.args.at(-1)==="/pinned/postconditions.sql")<h.commands.findIndex(x=>x.args.some(a=>String(a).includes("NOTIFY pgrst"))));
   assert.deepEqual(h.stages,["capacity-install","capacity-catalog","capacity-schema-reload","capacity-readiness","capacity-signed"]);
   assert.deepEqual(h.completedPhases,["capacity-install","capacity-catalog","capacity-schema-reload","capacity-readiness","capacity-signed"]);
+  assert.deepEqual(h.catalogWitnesses,["PASS capacity RPC identifier catalog witness max_identifier_length=63 rpc_count=4 seat_release_name_bytes=61"]);
 });
 
 test("two-phase runner stops before signed acceptance after overlay failure",async()=>{
@@ -165,6 +169,14 @@ test("two-phase runner stops before signed acceptance after overlay failure",asy
   assert.equal(h.commands.filter(x=>x.name==="psql"&&x.args.includes("-f")).length,1);
   assert.equal(h.readiness.length,0);
   assert.deepEqual(h.completedPhases,[]);
+});
+
+test("incorrect exact-name catalog witness prevents reload and all signed readiness",async()=>{
+  const h=harness({catalogMode:"wrong-name"});
+  await assert.rejects(h.execute(),/exact capacity RPC catalog identifier witness required/);
+  assert.deepEqual(h.completedPhases,["capacity-install"]);
+  assert.equal(h.commands.some(x=>x.args.some(a=>String(a).includes("NOTIFY pgrst"))),false);
+  assert.equal(h.readiness.length,0);
 });
 
 test("missing exact acceptance receipt cannot be reported as success",async()=>{

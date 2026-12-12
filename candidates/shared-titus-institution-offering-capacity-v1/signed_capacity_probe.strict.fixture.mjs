@@ -349,7 +349,7 @@ export function strictFixture(raceWinner){
       if(actor.sub!==author.sub||args.p_agreement_id!==uuid(509)||args.p_decision!=="revoke")return forbidden("42501");
       deliveryRightCurrent.set(args.p_agreement_id,false);return ok({});
     }
-    if(name==="shared_teaching_institution_participant_release_seat_self_api_v1"){
+    if(name==="shared_teaching_institution_offering_seat_release_self_api_v1"){
       if(actor.sub!==administrator.sub)return forbidden("42501");
       const prior=releaseRequests.get(args.p_request);
       if(prior){if(prior.admission!==args.p_admission_event)return forbidden("23505");return ok({...prior.result,alreadyExists:true});}

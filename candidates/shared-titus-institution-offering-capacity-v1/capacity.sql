@@ -270,7 +270,7 @@ BEGIN
     'occupiedLearners',occupied+1,'alreadyExists',false);
 END $$;
 
-CREATE FUNCTION public.shared_teaching_institution_participant_release_seat_self_api_v1(
+CREATE FUNCTION public.shared_teaching_institution_offering_seat_release_self_api_v1(
   p_offering uuid,p_admission_event uuid,p_request uuid
 ) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $seat_release$
@@ -343,12 +343,12 @@ END $seat_release$;
 REVOKE ALL ON FUNCTION public.shared_teaching_institution_offering_capacity_set_self_api_v1(uuid,integer,uuid),
   public.shared_teaching_institution_offering_capacity_read_self_api_v1(uuid),
   public.shared_teaching_institution_participant_admit_self_api_v1(uuid,uuid,uuid,uuid),
-  public.shared_teaching_institution_participant_release_seat_self_api_v1(uuid,uuid,uuid)
+  public.shared_teaching_institution_offering_seat_release_self_api_v1(uuid,uuid,uuid)
   FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.shared_teaching_institution_offering_capacity_set_self_api_v1(uuid,integer,uuid),
   public.shared_teaching_institution_offering_capacity_read_self_api_v1(uuid),
   public.shared_teaching_institution_participant_admit_self_api_v1(uuid,uuid,uuid,uuid),
-  public.shared_teaching_institution_participant_release_seat_self_api_v1(uuid,uuid,uuid)
+  public.shared_teaching_institution_offering_seat_release_self_api_v1(uuid,uuid,uuid)
   TO authenticated;
 
 

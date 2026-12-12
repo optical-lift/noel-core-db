@@ -5,6 +5,9 @@ DO $capacity_postconditions$
 DECLARE
   proc regprocedure;
   rel regclass;
+  max_identifier_length integer := current_setting('max_identifier_length')::integer;
+  exact_count integer;
+  expected record;
 BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM pg_attribute a
@@ -21,11 +24,54 @@ BEGIN
       AND c.contype='c' AND pg_get_constraintdef(c.oid) ILIKE '%learner_capacity%> 0%'
   ) THEN RAISE EXCEPTION 'positive-or-null Offering capacity constraint missing'; END IF;
 
+  FOR expected IN
+    SELECT * FROM (VALUES
+      ('shared_teaching_institution_offering_capacity_set_self_api_v1',
+        ARRAY['p_offering','p_learner_capacity','p_request']::text[],
+        ARRAY['uuid'::regtype::oid,'integer'::regtype::oid,'uuid'::regtype::oid]::oid[]),
+      ('shared_teaching_institution_offering_capacity_read_self_api_v1',
+        ARRAY['p_offering']::text[], ARRAY['uuid'::regtype::oid]::oid[]),
+      ('shared_teaching_institution_participant_admit_self_api_v1',
+        ARRAY['p_offering','p_teacher_offer','p_learner_offer','p_request']::text[],
+        ARRAY['uuid'::regtype::oid,'uuid'::regtype::oid,'uuid'::regtype::oid,'uuid'::regtype::oid]::oid[]),
+      ('shared_teaching_institution_offering_seat_release_self_api_v1',
+        ARRAY['p_offering','p_admission_event','p_request']::text[],
+        ARRAY['uuid'::regtype::oid,'uuid'::regtype::oid,'uuid'::regtype::oid]::oid[])
+    ) AS rpc(rpc_name,arg_names,arg_types)
+  LOOP
+    IF octet_length(convert_to(expected.rpc_name,'UTF8'))>max_identifier_length THEN
+      RAISE EXCEPTION 'capacity RPC identifier exceeds PostgreSQL max_identifier_length';
+    END IF;
+    SELECT count(*) INTO exact_count FROM pg_proc p
+      JOIN pg_namespace n ON n.oid=p.pronamespace
+      WHERE n.nspname='public' AND p.prokind='f'
+        AND p.proname::text=expected.rpc_name AND p.proargtypes::oid[]=expected.arg_types;
+    IF exact_count<>1 OR NOT EXISTS (
+      SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+      WHERE n.nspname='public' AND p.prokind='f'
+        AND p.proname::text=expected.rpc_name AND p.proargtypes::oid[]=expected.arg_types
+        AND p.proargnames[1:cardinality(expected.arg_names)]=expected.arg_names
+    ) THEN
+      RAISE EXCEPTION 'capacity RPC exact stored identifier, signature, or argument names mismatch';
+    END IF;
+  END LOOP;
+
+  IF EXISTS (
+    SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+    WHERE n.nspname='public'
+      AND p.proname::text IN (
+        'shared_teaching_institution_participant_release_seat_self_api_v1',
+        'shared_teaching_institution_participant_release_seat_self_api_v'
+      )
+      AND p.proargtypes::oid[]=ARRAY['uuid'::regtype::oid,'uuid'::regtype::oid,'uuid'::regtype::oid]::oid[]
+  ) THEN RAISE EXCEPTION 'obsolete or truncated capacity seat-release RPC remains active'; END IF;
+  RAISE NOTICE 'PASS capacity RPC exact stored identifiers and argument names/types (max_identifier_length=%)',max_identifier_length;
+
   FOREACH proc IN ARRAY ARRAY[
     'public.shared_teaching_institution_offering_capacity_set_self_api_v1(uuid,integer,uuid)'::regprocedure,
     'public.shared_teaching_institution_offering_capacity_read_self_api_v1(uuid)'::regprocedure,
     'public.shared_teaching_institution_participant_admit_self_api_v1(uuid,uuid,uuid,uuid)'::regprocedure,
-    'public.shared_teaching_institution_participant_release_seat_self_api_v1(uuid,uuid,uuid)'::regprocedure
+    'public.shared_teaching_institution_offering_seat_release_self_api_v1(uuid,uuid,uuid)'::regprocedure
   ] LOOP
     IF NOT has_function_privilege('authenticated',proc,'EXECUTE') THEN
       RAISE EXCEPTION 'authenticated public capacity RPC grant missing for %',proc;
@@ -89,3 +135,8 @@ BEGIN
   ) THEN RAISE EXCEPTION 'historical re-admission must not be blocked by unconditional Person uniqueness'; END IF;
 END
 $capacity_postconditions$;
+
+SELECT 'PASS capacity RPC identifier catalog witness max_identifier_length=' ||
+  current_setting('max_identifier_length') ||
+  ' rpc_count=4 seat_release_name_bytes=' ||
+  octet_length(convert_to('shared_teaching_institution_offering_seat_release_self_api_v1','UTF8'));

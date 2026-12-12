@@ -17,6 +17,52 @@ test("capacity belongs to each Teaching Offering and is not a universal default"
   assert.match(sql,/p_learner_capacity integer/);
 });
 
+test("public capacity RPC identifiers fit PostgreSQL storage and match every HTTP consumer",()=>{
+  const rpcNames=[
+    "shared_teaching_institution_offering_capacity_set_self_api_v1",
+    "shared_teaching_institution_offering_capacity_read_self_api_v1",
+    "shared_teaching_institution_participant_admit_self_api_v1",
+    "shared_teaching_institution_offering_seat_release_self_api_v1"
+  ];
+  const declarations=[...sql.matchAll(/CREATE FUNCTION public\.([a-z0-9_]+)\s*\(([\s\S]*?)\) RETURNS/g)];
+  const introduced=declarations.map(m=>[m[1],m[2]]).filter(([name])=>rpcNames.includes(name));
+  assert.equal(introduced.length,4,"all four exact public capacity RPC declarations must be present");
+  for(const [name,args] of introduced){
+    assert(Buffer.byteLength(name,"utf8")<=63,`${name} exceeds PostgreSQL's identifier limit`);
+    const actual=[...args.matchAll(/\b(p_[a-z0-9_]+)\s+(?:uuid|integer)\b/g)].map(m=>m[1]);
+    assert.deepEqual(actual,{
+      shared_teaching_institution_offering_capacity_set_self_api_v1:["p_offering","p_learner_capacity","p_request"],
+      shared_teaching_institution_offering_capacity_read_self_api_v1:["p_offering"],
+      shared_teaching_institution_participant_admit_self_api_v1:["p_offering","p_teacher_offer","p_learner_offer","p_request"],
+      shared_teaching_institution_offering_seat_release_self_api_v1:["p_offering","p_admission_event","p_request"]
+    }[name]);
+  }
+  const declaredNames=[...sql.matchAll(/^CREATE (?:OR REPLACE )?(?:FUNCTION|TABLE|INDEX|TRIGGER)\s+(?:public|atlas)?\.?([a-z0-9_]+)/gmi)].map(m=>m[1]);
+  const truncated=new Map();
+  for(const name of declaredNames){
+    assert(Buffer.byteLength(name,"utf8")<=63,`introduced SQL identifier exceeds PostgreSQL's limit: ${name}`);
+    const key=Buffer.from(name,"utf8").subarray(0,63).toString("utf8");
+    const previous=truncated.get(key);
+    assert(!previous||previous===name,`PostgreSQL truncation collision: ${previous} / ${name}`);
+    truncated.set(key,name);
+  }
+  const oldName="shared_teaching_institution_participant_release_seat_self_api_v1";
+  assert.equal(Buffer.byteLength(oldName,"utf8"),64,"negative fixture must be the original 64-byte identifier");
+  assert.equal(oldName.slice(0,63),"shared_teaching_institution_participant_release_seat_self_api_v");
+  assert.throws(()=>{if(Buffer.byteLength(oldName,"utf8")>63)throw new Error("identifier exceeds PostgreSQL max_identifier_length");},/max_identifier_length/);
+  for(const source of [probe,runner,strictProbeFixture,strictRunnerTest]){
+    assert.match(source,/shared_teaching_institution_offering_seat_release_self_api_v1/);
+    assert.doesNotMatch(source,new RegExp(oldName));
+  }
+  const post=readFileSync(new URL("./postconditions.sql",import.meta.url),"utf8");
+  assert.match(post,/current_setting\('max_identifier_length'\)::integer/);
+  assert.match(post,/octet_length\(convert_to\(expected\.rpc_name,'UTF8'\)\)>max_identifier_length/);
+  assert.match(post,/p\.proname::text=expected\.rpc_name/);
+  assert.match(post,/p\.proargnames\[1:cardinality\(expected\.arg_names\)\]=expected\.arg_names/);
+  assert.match(post,/obsolete or truncated capacity seat-release RPC remains active/);
+  assert.match(post,/SELECT 'PASS capacity RPC identifier catalog witness/);
+});
+
 test("admission revalidates exact consent/appointment and serializes on Offering row",()=>{
   assert.match(sql,/SELECT \* INTO o FROM atlas\.teaching_course_offerings WHERE id=p_offering FOR UPDATE/);
   assert.match(sql,/atlas\.require_titus_delivery_ledger_self_v1/);
@@ -25,7 +71,7 @@ test("admission revalidates exact consent/appointment and serializes on Offering
   assert.match(sql,/o\.learner_capacity IS NULL/);
   assert.match(sql,/occupied>=o\.learner_capacity/);
   const start=sql.indexOf("CREATE FUNCTION public.shared_teaching_institution_participant_admit_self_api_v1");
-  const end=sql.indexOf("CREATE FUNCTION public.shared_teaching_institution_participant_release_seat_self_api_v1",start);
+  const end=sql.indexOf("CREATE FUNCTION public.shared_teaching_institution_offering_seat_release_self_api_v1",start);
   const admit=sql.slice(start,end);
   assert.match(admit,/learner_person_id=scope\.learner_person_id[\s\S]*?NOT EXISTS \([\s\S]*?teaching_course_offering_seat_release_events_v1/);
   assert.match(admit,/Learner Person already occupies an unreleased place[\s\S]*?ERRCODE='23505'/);

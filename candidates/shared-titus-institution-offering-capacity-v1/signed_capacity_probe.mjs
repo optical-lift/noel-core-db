@@ -7,7 +7,7 @@ import {randomUUID} from "node:crypto";
 const setCapacity="shared_teaching_institution_offering_capacity_set_self_api_v1";
 const readCapacity="shared_teaching_institution_offering_capacity_read_self_api_v1";
 const admit="shared_teaching_institution_participant_admit_self_api_v1";
-const releaseSeat="shared_teaching_institution_participant_release_seat_self_api_v1";
+const releaseSeat="shared_teaching_institution_offering_seat_release_self_api_v1";
 
 function assertDistinctSignedActors(actors,label){
   assert(actors.length>0,label+" required");
