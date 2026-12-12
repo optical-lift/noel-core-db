@@ -426,7 +426,7 @@ export function strictFixture(raceWinner, fault=null){
   return {verify,unknown,raceWinner,admissions,learners,rpcTrace,manager,administrator,teacher,author,outsider,
     otherParticipant,offering,otherOffering,teacherOffer,otherTeacherOffer,baseLearnerOffer,sealedClasses,
     expectedSessions,history,accountCurrent,appointmentCurrent,issuedByOffer,invitationById,invitationByOffer,
-    issueEvents,boundOccurrences,
+    participationByOffer,issueEvents,boundOccurrences,
     get calendarActive(){return calendarActive;},set calendarActive(value){calendarActive=value;},
     deliveryRightCurrent,
     get freshParticipationOfferId(){return freshParticipationOfferId;}};
