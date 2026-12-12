@@ -12,8 +12,8 @@ class RuntimeContract(unittest.TestCase):
         self.assertIn("environment: production",self.workflow)
         self.assertIn("a18118e0d475bc26d0d2bc18285cd84ad75869df",self.workflow)
         self.assertIn("NOEL_CORE_DATABASE_URL:",self.workflow)
-        self.assertIn("--roles-dump",self.workflow)
-        self.assertIn("--schema-dump",self.workflow)
+        self.assertIn("ATLAS_ROLES_DUMP:",self.workflow)
+        self.assertIn("ATLAS_SCHEMA_DUMP:",self.workflow)
         self.assertNotIn("--schema-only",self.workflow)
     def test_no_placeholder_or_unconditional_receipts(self):
         for source in (self.workflow,self.runner,self.browser):
