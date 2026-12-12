@@ -31,7 +31,7 @@ jobs:
           python3 -m py_compile scripts/atlas_fictional_runtime.py scripts/test_atlas-fictional-runtime-contract.py scripts/atlas-fictional-request-parser.py scripts/test_atlas-fictional-request-parser.py
           python3 -m unittest -v scripts/test_atlas-fictional-request-parser.py
           python3 scripts/test_atlas-fictional-runtime-contract.py
-          node --check scripts/atlas_fictional_browser_test.mjs
+          node --check scripts/atlas-fictional-browser_test.mjs
           bash -n scripts/atlas-fictional-schema-restore.sh
 
   runtime:
