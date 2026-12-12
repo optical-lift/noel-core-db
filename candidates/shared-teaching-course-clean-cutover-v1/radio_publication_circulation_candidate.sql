@@ -620,10 +620,10 @@ END $storage_policy$;
 -- attestation or proof of playback; clients can seek and report their cursor.
 CREATE TABLE titus.radio_listening_cursors_v1 (
  person_id uuid NOT NULL REFERENCES reality.entities(id) ON DELETE RESTRICT,
- publication_id uuid NOT NULL REFERENCES titus.radio_publication_receipts_v1(publication_id) ON DELETE RESTRICT,
+ edition_id uuid NOT NULL REFERENCES wnph.manifestations(id) ON DELETE RESTRICT,
  position_seconds numeric(12,3) NOT NULL CHECK(position_seconds>=0 AND position_seconds<=86400),
  updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
- PRIMARY KEY(person_id,publication_id)
+ PRIMARY KEY(person_id,edition_id)
 );
 ALTER TABLE titus.radio_listening_cursors_v1 ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON titus.radio_listening_cursors_v1 FROM PUBLIC,anon,authenticated;
@@ -637,23 +637,26 @@ END $service_role_acl$;
 CREATE FUNCTION public.titus_radio_listening_cursor_self_api_v1(
  p_publication_id uuid,p_position_seconds numeric DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path TO pg_catalog AS $cursor$
-DECLARE actor uuid; e jsonb; pos numeric;
+DECLARE actor uuid; e jsonb; pos numeric; edition_key uuid;
 BEGIN
  actor:=atlas.current_person_for_private_course_v1();
  IF actor IS NULL THEN RAISE EXCEPTION 'current Person required' USING ERRCODE='42501'; END IF;
  e:=titus.radio_publication_entitled_self_v1(p_publication_id,'private_stream');
  IF e IS NULL THEN RAISE EXCEPTION 'published private audio unavailable' USING ERRCODE='42501'; END IF;
+ edition_key:=(e->>'editionId')::uuid;
+ IF edition_key IS NULL THEN RAISE EXCEPTION 'canonical Edition unavailable' USING ERRCODE='42501'; END IF;
  IF p_position_seconds IS NOT NULL THEN
   IF p_position_seconds<0 OR p_position_seconds>86400 THEN RAISE EXCEPTION 'cursor position out of range' USING ERRCODE='22023'; END IF;
-  INSERT INTO titus.radio_listening_cursors_v1(person_id,publication_id,position_seconds,updated_at)
-  VALUES(actor,p_publication_id,p_position_seconds,clock_timestamp())
-  ON CONFLICT(person_id,publication_id) DO UPDATE SET
+  INSERT INTO titus.radio_listening_cursors_v1(person_id,edition_id,position_seconds,updated_at)
+  VALUES(actor,edition_key,p_position_seconds,clock_timestamp())
+  ON CONFLICT(person_id,edition_id) DO UPDATE SET
    position_seconds=EXCLUDED.position_seconds,updated_at=EXCLUDED.updated_at;
  END IF;
  SELECT position_seconds INTO pos FROM titus.radio_listening_cursors_v1
- WHERE person_id=actor AND publication_id=p_publication_id;
+ WHERE person_id=actor AND edition_id=edition_key;
  RETURN jsonb_build_object('contractVersion','titus_radio_listening_cursor_v1',
-  'publicationId',p_publication_id,'positionSeconds',coalesce(pos,0),'isPlaybackEvidence',false);
+  'publicationId',p_publication_id,'editionId',edition_key,
+  'positionSeconds',coalesce(pos,0),'isPlaybackEvidence',false);
 END $cursor$;
 REVOKE ALL ON FUNCTION public.titus_radio_listening_cursor_self_api_v1(uuid,numeric) FROM PUBLIC,anon,authenticated;
 DO $service_role_acl$
