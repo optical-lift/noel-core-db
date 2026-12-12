@@ -55,6 +55,7 @@ class MoonwellSessionStoreTests(unittest.TestCase):
         self.helper = Path(self.temp.name) / "keychain-helper"
         self.helper.write_text("test helper placeholder", encoding="utf-8")
         self.helper.chmod(0o700)
+
     def test_secret_is_stdin_data_not_command_line_or_environment(self):
         secret = b"session-token-that-must-not-leak"
         runner = FakeRunner()
@@ -70,7 +71,7 @@ class MoonwellSessionStoreTests(unittest.TestCase):
         expiry = datetime.now(timezone.utc) + timedelta(minutes=15)
         session = ProducerSession("session-1", "access-secret", "refresh-secret", expiry)
         runner = FakeRunner()
-        store = MacLoginKeychain("/tmp/keychain-helper", run=runner)
+        store = MacLoginKeychain(self.helper, run=runner)
         store.set_producer_session(session)
         _, options = runner.calls[0]
         saved = json.loads(options["input"])
@@ -128,7 +129,7 @@ class MoonwellSessionStoreTests(unittest.TestCase):
 
     def test_keychain_denial_does_not_return_or_log_secret(self):
         runner = FakeRunner(returncode=1)
-        store = MacLoginKeychain("/tmp/keychain-helper", run=runner)
+        store = MacLoginKeychain(self.helper, run=runner)
         with self.assertRaises(SessionUnavailable) as caught:
             store.get("producer-session:s")
         self.assertNotIn("token", str(caught.exception).lower())
