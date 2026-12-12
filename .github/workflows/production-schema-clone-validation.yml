@@ -549,8 +549,8 @@ jobs:
               if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
                   raise SystemExit('Exact owner-held composed Person capacity installation-candidate clone authorization required')
               with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
-                  handle.write('migration_version=20261212162000\\nrelease_lane=atlas\\n')
-                  handle.write('candidate_sha='+expected['candidate_sha']+'\\n')
+                  handle.write('migration_version=20261212162000\nrelease_lane=atlas\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
               raise SystemExit(0)
 
           if title == 'Production schema validation request: Atlas held cumulative Person planning evidence':
