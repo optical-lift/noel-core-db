@@ -70,6 +70,19 @@ jobs:
               out.write("atlas_sha="+fields["atlas_sha"]+"\n")
           PY
 
+      # The trusted checker is sourced from a reviewed Noel commit, outside the
+      # candidate-controlled Atlas checkout.
+      - name: Checkout trusted Noel controller source
+        uses: actions/checkout@v4
+        with:
+          repository: optical-lift/noel-core-db
+          ref: 248e8ce17187eb69a5bfbfedf8ad3b05e473a533
+          path: noel-controller
+          persist-credentials: false
+          clean: true
+          submodules: false
+          lfs: false
+
       # The read-only credential is passed only to this trusted checkout action.
       # persist-credentials=false prevents it from being stored in Git config.
       - name: Checkout exact private Atlas source
@@ -92,7 +105,7 @@ jobs:
           set -euo pipefail
           test "$(git -C atlas-source rev-parse HEAD)" = "$EXPECTED_ATLAS_SHA"
           test "$(git -C atlas-source remote get-url origin)" = "https://github.com/optical-lift/atlas"
-          python3 scripts/atlas_checkout_git_credentials.py --repository atlas-source
+          python3 noel-controller/scripts/atlas_checkout_git_credentials.py --repository atlas-source
           test -s atlas-source/app/PersonalHomeRhythms.tsx
           test -s atlas-source/app/PersonalResidenceConfirmation.tsx
 
