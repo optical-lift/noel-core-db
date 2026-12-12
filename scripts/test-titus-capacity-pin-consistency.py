@@ -39,21 +39,23 @@ def main() -> None:
 
     request_fields = {
         "phase_one_composition": "90a7489ff0b032db091581b473b159d32e0881f9",
-        "capacity_candidate_sha": "34479c7d467162634f8e1bcd46924ae2f4ab8bfc",
+        "capacity_candidate_sha": "b461e0262f4a2ff3b129db3dd0b1c0bbab56d3e9",
         "capacity_sql_blob": "369c71ae8500b7674a9699e3fa713a54c12a1467",
         "capacity_sql_sha256": "c27dc4211395fe81c4e075d649fc99e93143a3448d91be29d55235a1ced10ad3",
-        "capacity_postconditions_blob": "48a173fb05ba337637ac51f1bd3c4ed01fac0e8e",
-        "capacity_postconditions_sha256": "a426fc9f8a050dcfb78f54e8eddf32ce0b4294ebb24cd9104070c5ea75fbab58",
+        "capacity_postconditions_blob": "6ef8f7bfae168e8af82f60650482570cf7334fd2",
+        "capacity_postconditions_sha256": "731bd24c19fbab259020dd87fe13161de5b68b479ea698012d28407f7dca4887",
+        "capacity_pg17_fixture_blob": "5baba177774a8cb3b47c26baec3cda2c16a06042",
+        "capacity_pg17_test_blob": "2f754b0cdc70496739036c87f07f2d97758ba9a3",
         "capacity_probe_blob": "53b68a43f529eddd977564805995a098810d34e8",
         "capacity_preparer_blob": "5e38d6dec68bf4bf8546eadcd6c338045db52707",
-        "capacity_runner_blob": "dc7766b68fba18a0d3d1e99749e6871ae730dcee",
-        "capacity_contract_blob": "98e098d24385021ec5facf8de28f157bd831d7da",
+        "capacity_runner_blob": "35f66933276409192f18a8894b32c9c9f6507396",
+        "capacity_contract_blob": "9b31bb4485a1f2bae02ea0cf15dcca534304889d",
         "capacity_strict_probe_blob": "1354b6f109a2d73d4e12e64568ff61931850b5e6",
         "capacity_strict_fixture_blob": "dc2de903d9f62bcb5f5536008deb96f47198ec4e",
-        "capacity_connected_regression_blob": "3f92219467f48378dc64b8bb84a279141a9a1286",
-        "capacity_strict_runner_blob": "bf58cd14a8c738aa0202ca5b81c8632c15e2ad85",
-        "derived_validator_blob": "de96288e1d322ac0a1ef3d1140989251d0d60178",
-        "derived_runner_blob": "f692ec903b67d9e2d5ee1f7ca4f086148e1ad204",
+        "capacity_connected_regression_blob": "f70ab5f0b60eb8ed42c2b3984e59c54784d44d77",
+        "capacity_strict_runner_blob": "19834cb81c8900a93f387a8428ba10d78fa2072f",
+        "derived_validator_blob": "8282a0884190968b2d53332dc871c93129e900a4",
+        "derived_runner_blob": "cb16818a14e3afc66b9d7a8d89fa8a097b8af03c",
         "derived_schedule_probe_blob": "66c919981be177f02495960ec569bd9a85aeb85c",
         "capacity_derived_participation_blob": "7308cf4f97d963d0c4de25538ce80049ba72e539",
     }
@@ -69,6 +71,8 @@ def main() -> None:
     workflow_files = {
         "capacity.sql": request_fields["capacity_sql_blob"],
         "postconditions.sql": request_fields["capacity_postconditions_blob"],
+        "postconditions.pg17-fixture.sql": request_fields["capacity_pg17_fixture_blob"],
+        "postconditions.pg17.test.py": request_fields["capacity_pg17_test_blob"],
         "signed_capacity_probe.mjs": request_fields["capacity_probe_blob"],
         "run_signed_capacity_clone.mjs": request_fields["capacity_runner_blob"],
         "prepare_signed_capacity_learners.mjs": request_fields["capacity_preparer_blob"],
@@ -136,7 +140,7 @@ def main() -> None:
     for filename, value in workflow_files.items():
         if filename in ("capacity.sql", "postconditions.sql", "signed_capacity_probe.mjs",
                         "run_signed_capacity_clone.mjs", "prepare_signed_capacity_learners.mjs",
-                        "capacity_contract.test.mjs", "signed_capacity_probe.strict.test.mjs",
+                        "capacity_contract.test.mjs", "postconditions.pg17-fixture.sql", "postconditions.pg17.test.py", "signed_capacity_probe.strict.test.mjs",
                         "signed_capacity_probe.strict.fixture.mjs", "two_phase_runner.strict.test.mjs"):
             require_once(overlay, rf"'{re.escape(filename)}':'([0-9a-f]{{40}})'", value,
                          f"overlay source map {filename}")

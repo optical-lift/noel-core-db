@@ -808,8 +808,8 @@ if [[ "$candidate_migration_name" =~ ^[0-9]{14}_shared_titus_scheduled_offering_
     expected_schedule_probe=3b8376caccfb55d49c0809778c128a74c3674854
   fi
   if [ "$titus_offering_capacity_probe" = true ]; then
-    expected_overlay_validator=de96288e1d322ac0a1ef3d1140989251d0d60178
-    expected_overlay_runner=f692ec903b67d9e2d5ee1f7ca4f086148e1ad204
+    expected_overlay_validator=8282a0884190968b2d53332dc871c93129e900a4
+    expected_overlay_runner=cb16818a14e3afc66b9d7a8d89fa8a097b8af03c
     expected_overlay_participation=7308cf4f97d963d0c4de25538ce80049ba72e539
     expected_schedule_probe=66c919981be177f02495960ec569bd9a85aeb85c
   fi
@@ -854,19 +854,21 @@ if [[ "$candidate_migration_name" =~ ^[0-9]{14}_shared_titus_scheduled_offering_
        [ "$(git hash-object "$candidate_migration")" != 90a7489ff0b032db091581b473b159d32e0881f9 ] ||
        [ ! -d "$capacity_source" ] ||
        [ "$(git hash-object "$capacity_source/capacity.sql")" != 369c71ae8500b7674a9699e3fa713a54c12a1467 ] ||
-       [ "$(git hash-object "$capacity_source/postconditions.sql")" != 48a173fb05ba337637ac51f1bd3c4ed01fac0e8e ] ||
+       [ "$(git hash-object "$capacity_source/postconditions.sql")" != 6ef8f7bfae168e8af82f60650482570cf7334fd2 ] ||
+       [ "$(git hash-object "$capacity_source/postconditions.pg17-fixture.sql")" != 5baba177774a8cb3b47c26baec3cda2c16a06042 ] ||
+       [ "$(git hash-object "$capacity_source/postconditions.pg17.test.py")" != 2f754b0cdc70496739036c87f07f2d97758ba9a3 ] ||
        [ "$(sha256sum "$capacity_source/capacity.sql" | cut -d' ' -f1)" != c27dc4211395fe81c4e075d649fc99e93143a3448d91be29d55235a1ced10ad3 ] ||
-       [ "$(sha256sum "$capacity_source/postconditions.sql" | cut -d' ' -f1)" != a426fc9f8a050dcfb78f54e8eddf32ce0b4294ebb24cd9104070c5ea75fbab58 ] ||
+       [ "$(sha256sum "$capacity_source/postconditions.sql" | cut -d' ' -f1)" != 731bd24c19fbab259020dd87fe13161de5b68b479ea698012d28407f7dca4887 ] ||
        [ "$(git hash-object "$capacity_source/signed_capacity_probe.mjs")" != 53b68a43f529eddd977564805995a098810d34e8 ] ||
-       [ "$(git hash-object "$capacity_source/run_signed_capacity_clone.mjs")" != dc7766b68fba18a0d3d1e99749e6871ae730dcee ] ||
+       [ "$(git hash-object "$capacity_source/run_signed_capacity_clone.mjs")" != 35f66933276409192f18a8894b32c9c9f6507396 ] ||
        [ "$(git hash-object "$capacity_source/prepare_signed_capacity_learners.mjs")" != 5e38d6dec68bf4bf8546eadcd6c338045db52707 ] ||
-       [ "$(git hash-object "$capacity_source/capacity_contract.test.mjs")" != 98e098d24385021ec5facf8de28f157bd831d7da ] ||
+       [ "$(git hash-object "$capacity_source/capacity_contract.test.mjs")" != 9b31bb4485a1f2bae02ea0cf15dcca534304889d ] ||
        [ "$(git hash-object "$capacity_source/signed_capacity_probe.strict.test.mjs")" != 1354b6f109a2d73d4e12e64568ff61931850b5e6 ] ||
        [ "$(git hash-object "$capacity_source/signed_capacity_probe.strict.fixture.mjs")" != dc2de903d9f62bcb5f5536008deb96f47198ec4e ] ||
-       [ "$(git hash-object "$repo_root/scripts/test-titus-offering-capacity-connected.mjs")" != 3f92219467f48378dc64b8bb84a279141a9a1286 ] ||
-       [ "$(git hash-object "$capacity_source/two_phase_runner.strict.test.mjs")" != bf58cd14a8c738aa0202ca5b81c8632c15e2ad85 ] ||
-       [ "$(git hash-object "$runtime_root/shared-titus-institution-delivery-rights-v1/run_institution_scenario.mjs")" != f692ec903b67d9e2d5ee1f7ca4f086148e1ad204 ] ||
-       [ "$(git hash-object "$runtime_root/shared-titus-institution-delivery-rights-v1/validate-titus-institution-signed-local.py")" != de96288e1d322ac0a1ef3d1140989251d0d60178 ] ||
+       [ "$(git hash-object "$repo_root/scripts/test-titus-offering-capacity-connected.mjs")" != f70ab5f0b60eb8ed42c2b3984e59c54784d44d77 ] ||
+       [ "$(git hash-object "$capacity_source/two_phase_runner.strict.test.mjs")" != 19834cb81c8900a93f387a8428ba10d78fa2072f ] ||
+       [ "$(git hash-object "$runtime_root/shared-titus-institution-delivery-rights-v1/run_institution_scenario.mjs")" != cb16818a14e3afc66b9d7a8d89fa8a097b8af03c ] ||
+       [ "$(git hash-object "$runtime_root/shared-titus-institution-delivery-rights-v1/validate-titus-institution-signed-local.py")" != 8282a0884190968b2d53332dc871c93129e900a4 ] ||
        [ "$(git hash-object "$runtime_root/shared-titus-institution-delivery-rights-v1/signed_participation_probe.mjs")" != 7308cf4f97d963d0c4de25538ce80049ba72e539 ] ||
        [ "$(git hash-object "$runtime_root/shared-teaching-offering-occurrence-v1/signed_schedule_probe.mjs")" != 66c919981be177f02495960ec569bd9a85aeb85c ]; then
       echo 'Refuse capacity proof without exact two-phase source pins and accepted Track C composition.' >&2
