@@ -1,0 +1,29 @@
+name: Validation Dispatcher PostgreSQL Integration
+on:
+  pull_request:
+    paths:
+      - 'scripts/validation_dispatcher/**'
+      - '.github/workflows/validation-dispatcher-postgres.yml'
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install PostgreSQL
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql postgresql-client
+          sudo systemctl start postgresql
+          sudo -u postgres psql -c "alter user postgres password 'synthetic-only'"
+          sudo -u postgres createdb dispatcher_test
+      - name: Run real dispatcher integration
+        env:
+          ATLAS_DISPOSABLE_DATABASE_URL: postgresql://postgres:synthetic-only@127.0.0.1:5432/dispatcher_test
+        run: |
+          python3 -m pip install --quiet cryptography
+          python3 scripts/validation_dispatcher/test_postgres_integration.py
