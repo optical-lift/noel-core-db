@@ -1,5 +1,12 @@
 name: Atlas Fictional Runtime
 on:
+  pull_request:
+    paths:
+      - '.github/workflows/atlas-fictional-runtime.yml'
+      - 'scripts/atlas_fictional_runtime.py'
+      - 'scripts/atlas_fictional_browser_test.mjs'
+      - 'scripts/atlas-fictional-schema-restore.sh'
+      - 'scripts/test_atlas-fictional-runtime-contract.py'
   issues:
     types: [opened, edited, reopened]
 permissions:
