@@ -52,10 +52,11 @@ jobs:
         shell: bash
         env:
           ISSUE_BODY: ${{ github.event.issue.body }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
         run: |
           set -euo pipefail
           printf '%s' "$ISSUE_BODY" > "$RUNNER_TEMP/runtime-request.body"
-          python3 scripts/atlas-fictional-request-parser.py --body "$RUNNER_TEMP/runtime-request.body" --output "$GITHUB_OUTPUT"
+          python3 scripts/atlas-fictional-request-parser.py --title "$ISSUE_TITLE" --body "$RUNNER_TEMP/runtime-request.body" --output "$GITHUB_OUTPUT"
       - name: Install pinned Supabase CLI and authenticate image registry
         shell: bash
         env:
