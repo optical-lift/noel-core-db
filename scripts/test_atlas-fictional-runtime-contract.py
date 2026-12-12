@@ -22,7 +22,7 @@ class RuntimeContract(unittest.TestCase):
             self.assertNotIn("readback:\"verified\"",source)
         self.assertIn("raise RuntimeError",self.runner)
     def test_runtime_requires_canonical_stage_contract(self):
-        for name in ("ATLAS_COMPLIMENTARY_ADMISSION_RPC","ATLAS_PERSON_ESTABLISH_RPC","ATLAS_HOUSEHOLD_ESTABLISH_RPC"):
+        for name in ("ATLAS_COMPLIMENTARY_ADMISSION_RPC","ATLAS_PERSON_ESTABLISH_RPC","ATLAS_HOUSEHOLD_ESTABLISH_RPC","ATLAS_HOUSEHOLD_INVITATION_TOKEN"):
             self.assertIn(name,self.runner)
         for marker in ("identity_receipt","admission_receipt","household_receipt"):
             self.assertIn(marker,self.runner)
