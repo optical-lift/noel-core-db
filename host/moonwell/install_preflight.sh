@@ -16,7 +16,7 @@ if [[ "$uid" -lt 501 ]]; then
   echo "Refusing a system or root UID for the user LaunchAgent." >&2
   exit 2
 fi
-if id -Gn | tr ' ' '\\n' | grep -qx 'admin'; then
+if id -Gn | grep -qE '(^|[[:space:]])admin([[:space:]]|$)'; then
   echo "The Moonwell service account must be a standard, non-admin account." >&2
   exit 2
 fi
