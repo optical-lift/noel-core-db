@@ -140,7 +140,6 @@ ALTER TABLE titus.radio_verified_artifact_admissions_v1
   (artifact_role='written_pdf' AND delivery_package_id IS NULL AND written_delivery_package_id IS NOT NULL
     AND source_job_id IS NULL AND source_job_attempt IS NULL
     AND source_worker_id IS NULL AND source_assignment_revision IS NULL
-    AND completion_receipt_sha256 IS NOT NULL
-    AND completion_receipt_sha256 ~ '^[0-9a-f]{64}$')
+    AND completion_receipt_sha256 IS NULL)
  ),
  ADD CONSTRAINT radio_verified_artifact_job_once_v1 UNIQUE(source_job_id,source_job_attempt);
