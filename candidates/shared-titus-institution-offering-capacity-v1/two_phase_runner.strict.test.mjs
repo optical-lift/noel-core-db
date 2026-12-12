@@ -18,6 +18,7 @@ function harness({failOverlay=false,receipt=true,inboxMode="normal",readinessMod
   const otherParticipant={actor:actor(5),learnerOfferId:uid(505),teacherOfferId:otherTeacherOffer,accepted:true};
   const expectedSessions=Array.from({length:15},(_,i)=>({occurrenceId:uid(600+i)}));
   const commands=[],readiness=[],requests=[],invitationRecords=[],calendarRestores=[],stages=[],completedPhases=[],diagnostics=[],catalogWitnesses=[],catalogFailures=[];
+  const invitationByOffer=new Map();
   let firstLearnerOffer;
   let editionReads=0;
   const rpc=async(a,name,args={})=>{
@@ -58,9 +59,12 @@ function harness({failOverlay=false,receipt=true,inboxMode="normal",readinessMod
       if(args.p_action==="offer"&&a===teacher&&!firstLearnerOffer)firstLearnerOffer=args.p_request;
       return {status:200,data:{}};
     }
-    if(name==="shared_teaching_institution_unit_issue_self_api_v1")return {status:200,data:{
-      invitationId:uid(1200+requests.length),snapshotId:uid(1300),eventSequence:requests.length
-    }};
+    if(name==="shared_teaching_institution_unit_issue_self_api_v1"){
+      let invitationId=invitationByOffer.get(args.p_learner_offer);
+      if(!invitationId){invitationId=uid(1200+invitationByOffer.size);invitationByOffer.set(args.p_learner_offer,invitationId);}
+      return {status:200,data:{invitationId,snapshotId:uid(704),courseVersionId:uid(703),
+        unitId:args.p_unit,eventSequence:requests.length}};
+    }
     if(name==="shared_teaching_private_study_answer_save_self_api_v1")return {status:200,data:{answerRevisionId:uid(1400+requests.length)}};
     if(name==="shared_teaching_private_answer_submit_self_api_v1")return {status:200,data:{}};
     if(name==="shared_teaching_private_study_sealed_unit_read_self_api_v1")return {status:200,data:{unit:{text:"fixture"}}};
@@ -113,6 +117,7 @@ function harness({failOverlay=false,receipt=true,inboxMode="normal",readinessMod
     throw new Error("unexpected command " + name);
   };
   const fixture={manager,administrator,teacher,author,outsider,deliveryRightId:uid(5051),canonicalLedgerId:uid(700),offering,teacherOfferId,
+    courseVersionId:uid(703),expectedSnapshotId:uid(704),
     sealedUnit:unit,sealedClass:{revisionId:uid(701),activityId:uid(702),body:"fixture"},
     otherOffering,otherTeacherOffer,otherParticipant,expectedSessions};
   const createSignedLocalLearner=async index=>actor(100+index);
@@ -134,7 +139,7 @@ function harness({failOverlay=false,receipt=true,inboxMode="normal",readinessMod
       samePersonOccupancy:true,unauthorizedDenied:true,offeringIsolation:true,historicalCustody:true,
       institutionAccountAdmissionTermination:true,teacherAppointmentTermination:true,deliveryRightRevocation:true,finalRowStateWitness:true}:{};
   };
-  fixture.sealedClasses=[{unitId:unit,revisionId:uid(701),activityId:uid(702),body:"fixture"}];
+  fixture.sealedClasses=[{unitId:unit,revisionId:uid(701),activityId:uid(702),body:"fixture",snapshotId:uid(704)}];
   return {fixture,commands,readiness,requests,stages,completedPhases,diagnostics,catalogWitnesses,catalogFailures,rpc,command,createSignedLocalLearner,capacityProbe,calendarRestores,get editionReads(){return editionReads;},
     async execute(){return runTwoPhaseSignedCapacityClone({projectDir:"/allocated/clone",dbUrl:db,
       capacitySqlPath:"/pinned/capacity.sql",expectedCapacitySqlSha256:digest,

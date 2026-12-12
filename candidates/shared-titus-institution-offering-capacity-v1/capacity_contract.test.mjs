@@ -288,6 +288,13 @@ test("fresh readmission reissues every sealed Class and delivery-right revocatio
   assert.match(probe,/sealedClasses\.length===12/);
   assert.match(probe,/for\(const item of sealedClasses\)/);
   assert.match(probe,/fresh readmission must not inherit the historical invitation identity/);
+  assert.match(probe,/one renewed learner offer has one exact institutional invitation/);
+  assert.match(probe,/twelve distinct Unit decisions/);
+  assert.match(probe,/each newly issued Unit decision has a distinct event sequence/);
+  assert.match(probe,/exact current sealed snapshot/);
+  assert.match(probe,/exact current Course version/);
+  assert.match(probe,/valid invitation cannot disclose an unissued Unit/);
+  assert.match(probe,/every fresh scheduled occurrence uses the one exact renewed invitation/);
   assert.match(probe,/fresh readmission discloses all fifteen occurrences/);
   assert.match(probe,/const exactDenied=\(result,label\)=>denied/,
     "authority assertion throws synchronously and cannot be lost as an unobserved promise");
@@ -296,4 +303,9 @@ test("fresh readmission reissues every sealed Class and delivery-right revocatio
   assert.match(probe,/authority termination changes neither admission/);
   assert.match(strict,/incorrect post-revocation capacity denial prevents receipt emission/);
   assert.match(strict,/freshly admitted learner receives every sealed Class again/);
+  assert.match(strict,/one exact institutional invitation/);
+  assert.match(strict,/before acceptance receipt/);
+  assert.doesNotMatch(strict,/secondInvitationByUnit/);
+  assert.match(strictFixture,/issueRequests/);
+  assert.match(strictFixture,/decisions:new Map/);
 });

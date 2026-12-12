@@ -31,6 +31,17 @@ for(const raceWinner of [0,1]){
       x.args.p_learner_offer===renewed);
     assert.equal(renewedIssues.length,12,"freshly admitted learner receives every sealed Class again");
     assert.equal(new Set(renewedIssues.map(x=>x.args.p_unit)).size,12,"fresh readmission issues twelve distinct Classes");
+    const renewedEvents=scenario.issueEvents.filter(x=>x.learnerOfferId===renewed);
+    assert.equal(renewedEvents.length,12,"twelve new Unit decisions are persisted under the renewed offer");
+    assert.equal(new Set(renewedEvents.map(x=>x.invitationId)).size,1,
+      "twelve Unit decisions share one exact institutional invitation");
+    assert.equal(new Set(renewedEvents.map(x=>x.unitId)).size,12);
+    assert.equal(new Set(renewedEvents.map(x=>x.eventSequence)).size,12);
+    const oldInvitation=scenario.invitationByOffer.get(scenario.learners[19+raceWinner].learnerOfferId);
+    assert.notEqual(renewedEvents[0].invitationId,oldInvitation.invitationId,
+      "renewed consent creates a distinct invitation while retaining the historical one");
+    assert.equal(scenario.invitationById.has(oldInvitation.invitationId),true);
+    assert.equal(scenario.invitationById.get(renewedEvents[0].invitationId).decisions.size,12);
     const lastIssueIndex=Math.max(...scenario.rpcTrace.map((x,i)=>x.name==="shared_teaching_institution_unit_issue_self_api_v1"&&
       x.args.p_learner_offer===renewed?i:-1));
     const renewedScheduleIndex=scenario.rpcTrace.findIndex((x,i)=>i>lastIssueIndex&&
@@ -50,3 +61,13 @@ test("an incorrect post-revocation capacity denial prevents receipt emission",as
   };
   await assert.rejects(scenario.verify(badRead),/must return the operation-specific PostgREST status/);
 });
+
+for(const fault of ["per-class-invitations","renewed-inherits-old","missing-unit-identity",
+  "duplicate-event-sequence","incorrect-snapshot","incorrect-course-version",
+  "unissued-unit-readable","wrong-schedule-invitation"]){
+  test(`strict proof rejects ${fault} before acceptance receipt`,async()=>{
+    const scenario=strictFixture(0,fault);
+    await assert.rejects(scenario.verify(),undefined,
+      `faulty ${fault} fixture must fail the signed assertion matrix`);
+  });
+}

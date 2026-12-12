@@ -4,7 +4,7 @@ import {verifyOfferingCapacity} from "./signed_capacity_probe.mjs";
 const uuid=n=>`00000000-0000-4000-8000-${String(n).padStart(12,"0")}`;
 const actor=n=>({sub:`auth-${n}`,accessToken:`signed-session-${n}`,personId:uuid(n)});
 
-export function strictFixture(raceWinner){
+export function strictFixture(raceWinner, fault=null){
   const manager=actor(1),administrator=actor(2),teacher=actor(3),outsider=actor(4),author=actor(6);
   const learners=Array.from({length:21},(_,i)=>({actor:actor(10+i),learnerOfferId:uuid(100+i),teacherOfferId:uuid(300),institutionAdmissionId:uuid(1100+i),accepted:true}));
   const otherParticipant={actor:actor(40),learnerOfferId:uuid(401),teacherOfferId:uuid(402),accepted:true,invitationId:uuid(403)};
@@ -14,6 +14,7 @@ export function strictFixture(raceWinner){
   const sealedBody="## Question {#titus-activity:00000000-0000-4000-8000-000000000602}\n\nWhat did you observe?";
   const sealedClasses=Array.from({length:12},(_,i)=>({unitId:uuid(600+i),revisionId:uuid(620+i),
     activityId:uuid(640+i),snapshotId:snapshot,body:i===0?sealedBody:sealedBody.replace("What did you observe?",`What did you observe in Class ${i+1}?`)}));
+  const courseVersionId=uuid(604);
   const {unitId:unit,revisionId:revision,activityId:activity}=sealedClasses[0];
   const expectedSessions=Array.from({length:15},(_,i)=>{
     const item=sealedClasses[i%sealedClasses.length];
@@ -22,19 +23,32 @@ export function strictFixture(raceWinner){
   });
   const invitationByPerson=new Map();
   const invitationById=new Map();
+  const invitationByOffer=new Map();
   const issuedByOffer=new Map();
   for(const p of learners){
     const i=learners.indexOf(p);
-    const historical={invitationId:uuid(800+i),snapshotId:snapshot,
+    const historical={invitationId:uuid(800+i),snapshotId:snapshot,courseVersionId,
       answerRevisionId:uuid(900+i),submissionId:uuid(1000+i),p_invitation:uuid(800+i),
-      p_unit:unit,p_snapshot:snapshot,p_unit_revision:revision,p_activity:activity,learnerOfferId:p.learnerOfferId};
+      p_unit:unit,p_snapshot:snapshot,p_unit_revision:revision,p_activity:activity,learnerOfferId:p.learnerOfferId,
+      personId:p.actor.personId,decisions:new Map(sealedClasses.map(x=>[x.unitId,{unitId:x.unitId,snapshotId:snapshot,
+        courseVersionId,eventSequence:100+i*12+sealedClasses.indexOf(x)}]))};
     invitationByPerson.set(p.actor.personId,historical);
-  invitationById.set(historical.invitationId,{...historical,personId:p.actor.personId,unitId:unit,body:sealedBody});
+    invitationById.set(historical.invitationId,historical);
+    invitationByOffer.set(p.learnerOfferId,historical);
     issuedByOffer.set(p.learnerOfferId,new Set(sealedClasses.map(x=>x.unitId)));
   }
   otherParticipant.invitationId=uuid(403);
-  invitationById.set(otherParticipant.invitationId,{personId:otherParticipant.actor.personId,
-    learnerOfferId:otherParticipant.learnerOfferId,unitId:unit,body:sealedBody});
+  const otherInvitation={invitationId:otherParticipant.invitationId,personId:otherParticipant.actor.personId,
+    learnerOfferId:otherParticipant.learnerOfferId,snapshotId:snapshot,courseVersionId,
+    decisions:new Map(sealedClasses.map((x,i)=>[x.unitId,{unitId:x.unitId,snapshotId:snapshot,courseVersionId,eventSequence:500+i}]))};
+  invitationById.set(otherParticipant.invitationId,otherInvitation);
+  invitationByOffer.set(otherParticipant.learnerOfferId,otherInvitation);
+  const baseInvitation={invitationId:uuid(404),personId:otherParticipant.actor.personId,
+    learnerOfferId:baseLearnerOffer,snapshotId:snapshot,courseVersionId,
+    decisions:new Map(sealedClasses.map((x,i)=>[x.unitId,{unitId:x.unitId,snapshotId:snapshot,
+      courseVersionId,eventSequence:700+i}]))};
+  invitationByOffer.set(baseLearnerOffer,baseInvitation);
+  invitationById.set(baseInvitation.invitationId,baseInvitation);
   issuedByOffer.set(otherParticipant.learnerOfferId,new Set(sealedClasses.map(x=>x.unitId)));
   issuedByOffer.set(baseLearnerOffer,new Set(sealedClasses.map(x=>x.unitId)));
   const submissionOwners=new Map(learners.map(p=>[invitationByPerson.get(p.actor.personId).submissionId,p]));
@@ -59,6 +73,8 @@ export function strictFixture(raceWinner){
   let accountSequence=0,submissionSequence=0;
   const accountInvites=new Map();
   let occupiedOther=0,answerSequence=0,issueSequence=0;
+  const issueRequests=new Map();
+  const issueEvents=[];
   const matchingAdmission=(offer,offeringId)=>admissions.find(a=>a.offering===offeringId&&a.offer===offer&&!a.released);
   const forbidden=(code)=>({status:code==="42501"?403:code==="23505"?409:400,data:{code}});
   const ok=data=>({status:200,data});
@@ -181,14 +197,35 @@ export function strictFixture(raceWinner){
          (capacityByOffering.get(targetOffering)!==null&&!matchingAdmission(args.p_learner_offer,targetOffering)))return forbidden("42501");
       const sealed=sealedClasses.find(x=>x.unitId===args.p_unit);
       if(!sealed)return forbidden("42501");
+      const prior=issueRequests.get(args.p_request);
+      if(prior){
+        if(prior.offer!==args.p_learner_offer||prior.unit!==args.p_unit)return forbidden("23505");
+        return ok({...prior.result});
+      }
       issueSequence++;
-      const item={invitationId:uuid(1700+issueSequence),snapshotId:sealed.snapshotId,
-        learnerOfferId:args.p_learner_offer,unitId:sealed.unitId};
-      invitationById.set(item.invitationId,{...item,personId:main.actor.personId,body:sealed.body});
-      if(targetOffering===otherOffering&&args.p_unit===unit)otherParticipant.invitationId=item.invitationId;
+      let invitation=invitationByOffer.get(args.p_learner_offer);
+      if(!invitation||fault==="per-class-invitations"&&args.p_learner_offer===freshParticipationOfferId){
+        const invitationId=fault==="renewed-inherits-old"&&main.actor.personId===learners[19+raceWinner].actor.personId
+          ?invitationByPerson.get(main.actor.personId).invitationId:uuid(1700+issueSequence);
+        invitation={invitationId,snapshotId:sealed.snapshotId,courseVersionId,learnerOfferId:args.p_learner_offer,
+          personId:main.actor.personId,decisions:new Map()};
+        invitationByOffer.set(args.p_learner_offer,invitation);
+        invitationById.set(invitationId,invitation);
+      }
+      const eventSequence=fault==="duplicate-event-sequence"&&args.p_learner_offer===freshParticipationOfferId
+        ?77:issueSequence;
+      const unitId=fault==="missing-unit-identity"&&args.p_unit===sealedClasses[1].unitId?undefined:sealed.unitId;
+      const result={invitationId:invitation.invitationId,snapshotId:fault==="incorrect-snapshot"?uuid(9991):sealed.snapshotId,
+        courseVersionId:fault==="incorrect-course-version"?uuid(9992):courseVersionId,unitId,
+        eventSequence};
+      invitation.decisions.set(sealed.unitId,{unitId:sealed.unitId,snapshotId:sealed.snapshotId,courseVersionId,eventSequence});
+      issueEvents.push({requestId:args.p_request,learnerOfferId:args.p_learner_offer,
+        invitationId:invitation.invitationId,unitId:sealed.unitId,eventSequence});
+      if(targetOffering===otherOffering&&args.p_unit===unit)otherParticipant.invitationId=invitation.invitationId;
       if(!issuedByOffer.has(args.p_learner_offer))issuedByOffer.set(args.p_learner_offer,new Set());
       issuedByOffer.get(args.p_learner_offer).add(sealed.unitId);
-      return ok({...item,eventSequence:issueSequence});
+      issueRequests.set(args.p_request,{offer:args.p_learner_offer,unit:args.p_unit,result});
+      return ok({...result});
     }
     if(name==="shared_teaching_scheduled_class_discovery_self_api_v1"){
       const rightId=args.p_offering_id===otherOffering?uuid(509):uuid(508);
@@ -197,14 +234,20 @@ export function strictFixture(raceWinner){
         if(!appointmentCurrent.get(otherOffering)||!current.get(otherParticipant.learnerOfferId)||
            (capacityByOffering.get(otherOffering)!==null&&!matchingAdmission(otherParticipant.learnerOfferId,otherOffering))||
            (issuedByOffer.get(otherParticipant.learnerOfferId)?.size??0)!==12)return forbidden("42501");
-        return ok({sessions:calendarActive?expectedSessions:expectedSessions.slice(1)});
+        const invitationId=invitationByOffer.get(otherParticipant.learnerOfferId)?.invitationId;
+        const sessions=(calendarActive?expectedSessions:expectedSessions.slice(1)).map(x=>({...x,invitationId}));
+        if(fault==="wrong-schedule-invitation")sessions[0].invitationId=uuid(9993);
+        return ok({sessions});
       }
       const learner=participationByOffer.get(args.p_learner_offer_id);
       if(!learner||args.p_offering_id!==offering||args.p_teacher_offer_id!==teacherOffer||
          actor.sub!==learner.actor.sub||!current.get(learner.learnerOfferId)||
          (issuedByOffer.get(learner.learnerOfferId)?.size??0)!==12||
          (capacityByOffering.get(offering)!==null&&!matchingAdmission(learner.learnerOfferId,offering))||!appointmentCurrent.get(offering))return forbidden("42501");
-      return ok({sessions:calendarActive?expectedSessions:expectedSessions.slice(1)});
+      const invitationId=invitationByOffer.get(learner.learnerOfferId)?.invitationId;
+      const sessions=(calendarActive?expectedSessions:expectedSessions.slice(1)).map(x=>({...x,invitationId}));
+      if(fault==="wrong-schedule-invitation"&&learner.learnerOfferId===freshParticipationOfferId)sessions[0].invitationId=uuid(9993);
+      return ok({sessions});
     }
     if(name==="shared_teaching_private_study_sealed_unit_read_self_api_v1"){
       const rightId=participationByOffer.get(invitationById.get(args.p_invitation_id)?.learnerOfferId)?.offering===otherOffering?uuid(509):uuid(508);
@@ -215,11 +258,15 @@ export function strictFixture(raceWinner){
          personalInvitations.get(found.invitationId)?.accepted&&personalInvitations.get(found.invitationId)?.allowed)
         return ok({unit:{text:found.body}});
       const targetOffering=found?.learnerOfferId===otherParticipant.learnerOfferId?otherOffering:offering;
-      if(!person||actor.sub!==person.actor.sub||args.p_unit_id!==found.unitId||
+      const decision=found?.decisions?.get(args.p_unit_id);
+      const sealed=sealedClasses.find(x=>x.unitId===args.p_unit_id);
+      if(fault==="unissued-unit-readable"&&found&&person&&actor.sub===person.actor.sub&&sealed)
+        return ok({unit:{text:sealed.body}});
+      if(!person||actor.sub!==person.actor.sub||!decision||!sealed||
          !current.get(found.learnerOfferId)||
          (capacityByOffering.get(targetOffering)!==null&&!matchingAdmission(found.learnerOfferId,targetOffering))||
          !appointmentCurrent.get(targetOffering))return forbidden("42501");
-      return ok({unit:{text:found.body}});
+      return ok({unit:{text:sealed.body}});
     }
     if(name==="shared_teaching_private_study_answer_save_self_api_v1"){
       const personal=personalInvitations.get(args.p_invitation);
@@ -371,13 +418,15 @@ export function strictFixture(raceWinner){
   });
   const verify=(rpc=unknown)=>verifyOfferingCapacity({rpc,fixture,offering,teacherOffer,participants:learners,
     otherOffering,otherTeacherOffer,otherParticipant,sealedUnit:unit,sealedClasses,
+    courseVersionId,expectedSnapshotId:snapshot,
     sealedClass:{revisionId:revision,activityId:activity,body:sealedBody},
     expectedSessions,existingInvitationForLearner:async person=>invitationByPerson.get(person),
     readHistory:async()=>history(),assertHistoryMutationDenied:async()=>{},
     verifyPersonalTeachingCompatibility:async()=>{}});
   return {verify,unknown,raceWinner,admissions,learners,rpcTrace,manager,administrator,teacher,author,outsider,
     otherParticipant,offering,otherOffering,teacherOffer,otherTeacherOffer,baseLearnerOffer,sealedClasses,
-    expectedSessions,history,accountCurrent,appointmentCurrent,issuedByOffer,invitationById,boundOccurrences,
+    expectedSessions,history,accountCurrent,appointmentCurrent,issuedByOffer,invitationById,invitationByOffer,
+    issueEvents,boundOccurrences,
     get calendarActive(){return calendarActive;},set calendarActive(value){calendarActive=value;},
     deliveryRightCurrent,
     get freshParticipationOfferId(){return freshParticipationOfferId;}};

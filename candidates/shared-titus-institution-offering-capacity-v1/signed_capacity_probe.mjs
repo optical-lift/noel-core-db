@@ -22,7 +22,7 @@ function denied(result,label,{status,code}){
 
 export async function verifyOfferingCapacity({
   rpc,fixture,offering,teacherOffer,participants,otherOffering,otherTeacherOffer,
-  otherParticipant,sealedUnit,sealedClass,sealedClasses,expectedSessions,existingInvitationForLearner,
+  otherParticipant,sealedUnit,sealedClass,sealedClasses,courseVersionId,expectedSnapshotId,expectedSessions,existingInvitationForLearner,
   readHistory,assertHistoryMutationDenied,verifyPersonalTeachingCompatibility
 }){
   const {manager,administrator,teacher,outsider}=fixture;
@@ -39,6 +39,7 @@ export async function verifyOfferingCapacity({
   assert(Array.isArray(sealedClasses)&&sealedClasses.length===12&&sealedClasses.every(x=>
     x?.unitId&&x?.revisionId&&x?.activityId&&x?.body),
     "all twelve exact sealed Classes are required for fresh readmission issuance");
+  assert(courseVersionId&&expectedSnapshotId,"exact immutable Course version and sealed snapshot identities are required");
   assert(Array.isArray(expectedSessions)&&expectedSessions.length===15,
     "exact fifteen-occurrence scheduled Offering fixture required");
   assert.equal(new Set(expectedSessions.map(x=>x.occurrenceId)).size,15,
@@ -171,12 +172,27 @@ export async function verifyOfferingCapacity({
   });
   denied(overCapacity,"twenty-first learner after final-place race",{status:400,code:"23514"});
 
+  const repeatIssueRequest=randomUUID();
   const repeatIssue=await call(teacher,"shared_teaching_institution_unit_issue_self_api_v1",{
     p_offering:offering,p_teacher_offer:teacherOffer,p_learner_offer:winner.learnerOfferId,
-    p_unit:sealedUnit,p_request:randomUUID()
+    p_unit:sealedUnit,p_request:repeatIssueRequest
   });
   assert.equal(repeatIssue.status,200,"an admitted learner's Class may be issued again through a new valid issue event");
-  assert(repeatIssue.data.eventSequence>0,"repeat issue has a persisted decision event identity");
+  assert(repeatIssue.data.eventSequence>0&&repeatIssue.data.unitId===sealedUnit&&
+    repeatIssue.data.courseVersionId&&repeatIssue.data.snapshotId,
+    "repeat issue has exact Unit, edition, and persisted decision identities");
+  const repeatedIssue=await call(teacher,"shared_teaching_institution_unit_issue_self_api_v1",{
+    p_offering:offering,p_teacher_offer:teacherOffer,p_learner_offer:winner.learnerOfferId,
+    p_unit:sealedUnit,p_request:repeatIssueRequest
+  });
+  assert.equal(repeatedIssue.status,200,"exact successful issue replay is accepted");
+  assert.equal(repeatedIssue.data.invitationId,repeatIssue.data.invitationId);
+  assert.equal(repeatedIssue.data.eventSequence,repeatIssue.data.eventSequence,
+    "exact issuance replay returns the original decision identity");
+  denied(await call(teacher,"shared_teaching_institution_unit_issue_self_api_v1",{
+    p_offering:offering,p_teacher_offer:teacherOffer,p_learner_offer:winner.learnerOfferId,
+    p_unit:sealedClasses[1].unitId,p_request:repeatIssueRequest
+  }),"changed successful issue replay payload",{status:409,code:"23505"});
   const classRead=await call(winner.actor,"shared_teaching_private_study_sealed_unit_read_self_api_v1",{
     p_invitation_id:repeatIssue.data.invitationId,p_unit_id:sealedUnit
   });
@@ -191,6 +207,9 @@ export async function verifyOfferingCapacity({
   assert.equal(new Set(actualOccurrenceIds).size,15,"schedule discovery does not duplicate a scheduled occurrence");
   assert.deepEqual([...actualOccurrenceIds].sort(),expectedSessions.map(x=>x.occurrenceId).sort(),
     "schedule discovery returns the exact expected occurrence set");
+  denied(await call(winner.actor,"shared_teaching_private_study_sealed_unit_read_self_api_v1",{
+    p_invitation_id:repeatIssue.data.invitationId,p_unit_id:"00000000-0000-4000-8000-000000009999"
+  }),"valid invitation cannot disclose an unissued Unit",{status:403,code:"42501"});
   const answerArgs={p_invitation:repeatIssue.data.invitationId,p_unit:sealedUnit,
     p_snapshot:repeatIssue.data.snapshotId,p_unit_revision:sealedClass.revisionId,
     p_activity:sealedClass.activityId};
@@ -382,18 +401,25 @@ export async function verifyOfferingCapacity({
       p_unit:item.unitId,p_request:randomUUID()
     });
     assert.equal(issued.status,200,"fresh readmission can receive each exact sealed Class invitation");
-    assert(issued.data?.invitationId&&issued.data?.snapshotId,
-      "fresh readmission issue returns an exact invitation and sealed snapshot");
+    assert(issued.data?.invitationId&&issued.data?.snapshotId&&issued.data?.unitId&&
+      issued.data?.courseVersionId&&Number.isInteger(issued.data?.eventSequence),
+      "fresh readmission issue returns exact invitation, Unit, edition and decision identities");
     assert.notEqual(issued.data.invitationId,historicalInvitation.invitationId,
       "fresh readmission must not inherit the historical invitation identity");
-    assert.equal(issued.data.unitId??item.unitId,item.unitId,
+    assert.equal(issued.data.unitId,item.unitId,
       "fresh issue receipt identifies the exact sealed Class");
-    if(item.snapshotId)assert.equal(issued.data.snapshotId,item.snapshotId,
-      "fresh issue receipt retains the exact current sealed edition");
+    assert.equal(issued.data.snapshotId,expectedSnapshotId,
+      "fresh issue receipt retains the exact current sealed snapshot");
+    assert.equal(issued.data.courseVersionId,courseVersionId,
+      "fresh issue receipt retains the exact current Course version");
     readmittedIssues.push({...item,...issued.data});
   }
-  assert.equal(new Set(readmittedIssues.map(x=>x.invitationId)).size,12,
-    "each newly issued Class has its own exact invitation identity");
+  assert.equal(new Set(readmittedIssues.map(x=>x.invitationId)).size,1,
+    "one renewed learner offer has one exact institutional invitation");
+  assert.equal(new Set(readmittedIssues.map(x=>x.unitId)).size,12,
+    "the renewed invitation has twelve distinct Unit decisions");
+  assert.equal(new Set(readmittedIssues.map(x=>x.eventSequence)).size,12,
+    "each newly issued Unit decision has a distinct event sequence");
   const finalCapacity=await call(administrator,readCapacity,{p_offering:offering});
   assert.equal(finalCapacity.status,200);
   assert.equal(finalCapacity.data.occupancyStatus,"known");
@@ -446,6 +472,16 @@ export async function verifyOfferingCapacity({
   });
   assert.equal(renewedSchedule.status,200,"fresh readmission exposes the schedule after all Classes are newly issued");
   assert.equal(renewedSchedule.data.sessions.length,15,"fresh readmission discloses all fifteen occurrences");
+  assert.equal(new Set(renewedSchedule.data.sessions.map(x=>x.occurrenceId)).size,15,
+    "fresh schedule returns each occurrence exactly once");
+  assert(renewedSchedule.data.sessions.every(x=>x.invitationId===readmittedIssues[0].invitationId),
+    "every fresh scheduled occurrence uses the one exact renewed invitation");
+  for(const session of renewedSchedule.data.sessions){
+    const item=readmittedIssues.find(x=>x.unitId===session.unitId);
+    assert(item,"each scheduled session references one of the twelve newly issued Units");
+    assert.equal(session.unitRevisionId,item.revisionId,"scheduled Unit revision matches the sealed Class");
+    assert.equal(session.snapshotId,expectedSnapshotId,"scheduled session uses the exact sealed snapshot");
+  }
   assert.deepEqual(renewedSchedule.data.sessions.map(x=>x.occurrenceId).sort(),
     expectedSessions.map(x=>x.occurrenceId).sort());
   const accountEnd=await call(winner.actor,"titus_institution_account_withdraw_self_api_v1",{

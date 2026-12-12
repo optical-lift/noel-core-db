@@ -89,8 +89,17 @@ export async function preparePreCapacityStudyInvitations({
       assert.equal(result.status,200,"pre-capacity fictional Class invitation must be issued");
       assert(result.data?.invitationId,"canonical issue contract must return its invitation id");
       assert(result.data?.snapshotId,"pre-capacity issue must return the exact sealed snapshot id");
+      assert(result.data?.unitId===unit.unitId&&result.data?.courseVersionId&&
+        Number.isInteger(result.data?.eventSequence),
+        "pre-capacity issuance must identify the exact Unit decision and immutable edition");
       issued.push({...unit,...result.data});
     }
+    assert.equal(new Set(issued.map(x=>x.invitationId)).size,1,
+      "one exact learner offer has one institutional invitation across its Classes");
+    assert.equal(new Set(issued.map(x=>x.unitId)).size,classes.length,
+      "the invitation carries a separate decision for every exact Unit");
+    assert.equal(new Set(issued.map(x=>x.eventSequence)).size,classes.length,
+      "each Unit decision has a distinct issuance event sequence");
     const answerClass=issued[0];
     const answerArgs={p_invitation:answerClass.invitationId,p_unit:answerClass.unitId,
       p_snapshot:answerClass.snapshotId,p_unit_revision:answerClass.revisionId,
