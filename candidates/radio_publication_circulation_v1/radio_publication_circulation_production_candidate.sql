@@ -36,26 +36,41 @@ BEGIN
  IF to_regclass('wnph.expression_manifestations') IS NULL THEN
   RAISE EXCEPTION 'Radio prerequisite missing: WNPH Expression-to-Manifestation correspondence';
  END IF;
- IF to_regclass('wnph.rights_components') IS NULL OR to_regclass('wnph.rights_determinations') IS NULL THEN
-  RAISE EXCEPTION 'Radio prerequisite missing: canonical WNPH rights evidence';
+ IF to_regclass('wnph.rights_components') IS NULL THEN
+  RAISE EXCEPTION 'Radio prerequisite missing: WNPH rights components';
+ END IF;
+ IF to_regclass('wnph.rights_determinations') IS NULL THEN
+  RAISE EXCEPTION 'Radio prerequisite missing: WNPH rights determinations';
  END IF;
  IF to_regclass('transcript_core.assets') IS NULL THEN
   RAISE EXCEPTION 'Radio prerequisite missing: Transcript Core assets';
  END IF;
- IF to_regclass('transcript_core.productions') IS NULL OR to_regclass('transcript_core.production_masters') IS NULL THEN
-  RAISE EXCEPTION 'Radio prerequisite missing: Transcript Core production lineage';
+ IF to_regclass('transcript_core.productions') IS NULL THEN
+  RAISE EXCEPTION 'Radio prerequisite missing: Transcript Core productions';
  END IF;
- IF to_regclass('transcript_core.delivery_profiles') IS NULL OR to_regclass('transcript_core.delivery_packages') IS NULL THEN
-  RAISE EXCEPTION 'Radio prerequisite missing: Transcript Core delivery profiles/packages';
+ IF to_regclass('transcript_core.production_masters') IS NULL THEN
+  RAISE EXCEPTION 'Radio prerequisite missing: Transcript Core production masters';
+ END IF;
+ IF to_regclass('transcript_core.delivery_profiles') IS NULL THEN
+  RAISE EXCEPTION 'Radio prerequisite missing: Transcript Core delivery profiles';
+ END IF;
+ IF to_regclass('transcript_core.delivery_packages') IS NULL THEN
+  RAISE EXCEPTION 'Radio prerequisite missing: Transcript Core delivery packages';
  END IF;
  IF to_regclass('transcript_core.delivery_package_artifacts') IS NULL THEN
   RAISE EXCEPTION 'Radio prerequisite missing: Transcript Core verified delivery-artifact binding';
  END IF;
- IF to_regclass('auth.users') IS NULL OR to_regclass('auth.sessions') IS NULL THEN
+ IF to_regclass('auth.users') IS NULL THEN
+  RAISE EXCEPTION 'Radio prerequisite missing: Auth users';
+ END IF;
+ IF to_regclass('auth.sessions') IS NULL THEN
   RAISE EXCEPTION 'Radio prerequisite missing: signed Auth sessions';
  END IF;
- IF to_regclass('storage.objects') IS NULL OR to_regclass('storage.buckets') IS NULL THEN
-  RAISE EXCEPTION 'Radio prerequisite missing: private Supabase Storage';
+ IF to_regclass('storage.objects') IS NULL THEN
+  RAISE EXCEPTION 'Radio prerequisite missing: Storage objects';
+ END IF;
+ IF to_regclass('storage.buckets') IS NULL THEN
+  RAISE EXCEPTION 'Radio prerequisite missing: Storage buckets';
  END IF;
  IF to_regprocedure('public.transcript_core_path_workspace(text)') IS NULL THEN
   RAISE EXCEPTION 'Radio prerequisite missing: Transcript Core workspace path binding';
