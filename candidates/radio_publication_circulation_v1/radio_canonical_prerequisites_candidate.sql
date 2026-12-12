@@ -74,7 +74,25 @@ BEGIN
  IF to_regclass('transcript_core.outbound_worker_principals_v1') IS NULL THEN
   RAISE EXCEPTION 'Radio prerequisite missing: outbound worker principals';
  END IF;
- IF to_regclass('auth.users') IS NULL
+ IF to_regclass('transcript_core.manuscript_revisions') IS NULL THEN
+  RAISE EXCEPTION 'Radio prerequisite missing: native manuscript revisions';
+ END IF;
+ IF to_regclass('transcript_core.narration_units') IS NULL THEN
+  RAISE EXCEPTION 'Radio prerequisite missing: native ordered manuscript units';
+ END IF;
+ IF to_regclass('transcript_core.production_sources') IS NULL THEN
+  RAISE EXCEPTION 'Radio prerequisite missing: selected native production source';
+ END IF;
+ IF to_regprocedure('transcript_core.require_verified_listening_object_v1(uuid,uuid,text,text,text,bigint)') IS NULL THEN
+  RAISE EXCEPTION 'Radio prerequisite missing: private Storage object verifier';
+ END IF;
+ IF to_regnamespace('transcript_core_callback_v1') IS NULL THEN
+  RAISE EXCEPTION 'Radio prerequisite missing: private Transcript Core callback namespace';
+ END IF;
+ IF to_regrole('transcript_core_private_callback_runtime_v1') IS NULL THEN
+  RAISE EXCEPTION 'Radio prerequisite missing: private callback runtime identity';
+ END IF;
+ IF to_regclass('auth.users') IS NULL THEN
   RAISE EXCEPTION 'Radio prerequisite missing: Auth users';
  END IF;
  IF to_regclass('auth.sessions') IS NULL THEN
