@@ -101,10 +101,24 @@ async function authenticatedCapacityReadiness({rpc,fixture,readHistory,report=()
     }
   }
   const final=await boundedCall(admin,CAPACITY_ENDPOINTS.read,{p_offering:fixture.offering});
-  assert.equal(final.status,200,"administrator capacity read remains available after outsider denials");
-  assert.deepEqual(final.data,{...final.data,offeringId:fixture.offering,learnerCapacity:null,occupiedLearners:0,remainingPlaces:null,occupancyStatus:"known"});
+  if(final?.status!==200){
+    const c=readinessClass(final?.status??0,final?.data),diagnostic={endpoint:CAPACITY_ENDPOINTS.read,actor_role:"administrator",attempt:attempt+1,
+      http_status:final?.status??0,code:c.code,classification:c.classification};report(diagnostic,diagnostic.attempt);
+    throw Object.assign(new Error("administrator capacity read failed after outsider denials"),{readiness:diagnostic});
+  }
+  const d=final.data;
+  if(!(d&&d.offeringId===fixture.offering&&d.learnerCapacity===null&&d.occupiedLearners===0&&
+    d.remainingPlaces===null&&d.occupancyStatus==="known")){
+    const diagnostic={endpoint:CAPACITY_ENDPOINTS.read,actor_role:"administrator",attempt:attempt+1,
+      http_status:200,code:"none",classification:"invalid_response"};report(diagnostic,diagnostic.attempt);
+    throw Object.assign(new Error("administrator capacity state changed during readiness"),{readiness:diagnostic});
+  }
   const historyAfter=await readHistory([fixture.offering,fixture.otherOffering]);
-  assert.deepEqual(historyAfter,historyBefore,"readiness does not create capacity, admission, or release history");
+  if(JSON.stringify(historyAfter)!==JSON.stringify(historyBefore)){
+    const diagnostic={endpoint:CAPACITY_ENDPOINTS.read,actor_role:"administrator",attempt:attempt+2,
+      http_status:200,code:"none",classification:"invalid_response"};report(diagnostic,diagnostic.attempt);
+    throw Object.assign(new Error("capacity readiness changed fictional event history"),{readiness:diagnostic});
+  }
 }
 
 export async function runTwoPhaseSignedCapacityClone({

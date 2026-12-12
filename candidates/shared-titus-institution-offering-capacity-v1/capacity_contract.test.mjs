@@ -162,7 +162,7 @@ test("signed readiness uses exact capacity endpoints, statuses, actors, and boun
     assert.match(runner,new RegExp(classification));
   assert.match(runner,/requestTimeoutMs=2000/);
   assert.match(runner,/deadlineMs=30000/);
-  assert.match(runner,/historyAfter,historyBefore/);
+  assert.match(runner,/readiness changed fictional event history/);
 });
 
 test("schedule discovery also requires current capacity admission",()=>{

@@ -17,7 +17,7 @@ function harness({failOverlay=false,receipt=true,inboxMode="normal",readinessMod
   const offering=uid(500),teacherOfferId=uid(501),unit=uid(502),otherOffering=uid(503),otherTeacherOffer=uid(504);
   const otherParticipant={actor:actor(5),learnerOfferId:uid(505),teacherOfferId:otherTeacherOffer,accepted:true};
   const expectedSessions=Array.from({length:15},(_,i)=>({occurrenceId:uid(600+i)}));
-  const commands=[],readiness=[],requests=[],invitationRecords=[],calendarRestores=[];
+  const commands=[],readiness=[],requests=[],invitationRecords=[],calendarRestores=[],stages=[],completedPhases=[],diagnostics=[];
   let firstLearnerOffer;
   let editionReads=0;
   const rpc=async(a,name,args={})=>{
@@ -128,7 +128,7 @@ function harness({failOverlay=false,receipt=true,inboxMode="normal",readinessMod
       institutionAccountAdmissionTermination:true,teacherAppointmentTermination:true,deliveryRightRevocation:true,finalRowStateWitness:true}:{};
   };
   fixture.sealedClasses=[{unitId:unit,revisionId:uid(701),activityId:uid(702),body:"fixture"}];
-  return {fixture,commands,readiness,requests,rpc,command,createSignedLocalLearner,capacityProbe,calendarRestores,get editionReads(){return editionReads;},
+  return {fixture,commands,readiness,requests,stages,completedPhases,diagnostics,rpc,command,createSignedLocalLearner,capacityProbe,calendarRestores,get editionReads(){return editionReads;},
     async execute(){return runTwoPhaseSignedCapacityClone({projectDir:"/allocated/clone",dbUrl:db,
       capacitySqlPath:"/pinned/capacity.sql",expectedCapacitySqlSha256:digest,
       postconditionsSqlPath:"/pinned/postconditions.sql",expectedPostconditionsSqlSha256:postDigest,rpc,fixture,
@@ -136,7 +136,9 @@ function harness({failOverlay=false,receipt=true,inboxMode="normal",readinessMod
       restoreFixtureCalendarBindings:async()=>{calendarRestores.push(true);return true;},readHistory:async()=>readinessMode==="history-mutation"&&readiness.length?{admissions:[uid(999)]}:{admissions:[],capacity:[],releases:[]},
       assertHistoryMutationDenied:async()=>{},command,readBytes:p=>p.endsWith("postconditions.sql")?post:sql,
       readOriginalEditions:async()=>{editionReads++;return {course:{id:uid(901)},sealed:[{snapshotId:uid(902),unit:unit}]};},
-      verifyPersonalTeachingCompatibility:async()=>{},pause:async()=>{},readinessOptions:{deadlineMs:10,requestTimeoutMs:2},capacityProbe});}};
+      verifyPersonalTeachingCompatibility:async()=>{},pause:async()=>{},readinessOptions:{deadlineMs:10,requestTimeoutMs:2},
+      onStage:stage=>stages.push(stage),onPhaseComplete:stage=>completedPhases.push(stage),
+      onReadinessDiagnostic:diagnostic=>diagnostics.push(diagnostic),capacityProbe});}};
 }
 
 test("two-phase runner applies only after pre-capacity material, readiness, and exact receipt",async()=>{
@@ -153,6 +155,8 @@ test("two-phase runner applies only after pre-capacity material, readiness, and 
     "shared_teaching_institution_participant_admit_self_api_v1",
     "shared_teaching_institution_participant_release_seat_self_api_v1"]);
   assert(h.commands.findIndex(x=>x.args.at(-1)==="/pinned/postconditions.sql")<h.commands.findIndex(x=>x.args.some(a=>String(a).includes("NOTIFY pgrst"))));
+  assert.deepEqual(h.stages,["capacity-install","capacity-catalog","capacity-schema-reload","capacity-readiness","capacity-signed"]);
+  assert.deepEqual(h.completedPhases,["capacity-install","capacity-catalog","capacity-schema-reload","capacity-readiness","capacity-signed"]);
 });
 
 test("two-phase runner stops before signed acceptance after overlay failure",async()=>{
@@ -160,6 +164,7 @@ test("two-phase runner stops before signed acceptance after overlay failure",asy
   await assert.rejects(h.execute(),/overlay application failure/);
   assert.equal(h.commands.filter(x=>x.name==="psql"&&x.args.includes("-f")).length,1);
   assert.equal(h.readiness.length,0);
+  assert.deepEqual(h.completedPhases,[]);
 });
 
 test("missing exact acceptance receipt cannot be reported as success",async()=>{
@@ -185,6 +190,11 @@ for(const mode of ["invalid-token","wrong-profile","sql-error","outsider-success
   assert(h.commands.some(x=>x.args.at(-1)==="/pinned/postconditions.sql"));
   assert(h.commands.some(x=>x.args.some(a=>String(a).includes("NOTIFY pgrst"))));
   assert.equal(h.requests.some(x=>x.name==="shared_teaching_institution_offering_capacity_set_self_api_v1"&&x.actor===h.fixture.administrator.sub),false);
+  assert.equal(h.stages.at(-1),"capacity-readiness");
+  assert.equal(h.completedPhases.includes("capacity-readiness"),false);
+  const expected={"invalid-token":"authentication_failure","wrong-profile":"timeout","sql-error":"database_error",
+    "outsider-success":"unexpected_success","invalid-shape":"invalid_response"}[mode];
+  assert(h.diagnostics.some(x=>x.classification===expected),`sanitized diagnostic classification ${expected} is reported`);
  });
 }
 for(const mode of ["persistent-pgrst202","transport-failure","timeout","history-mutation"]){
@@ -193,9 +203,14 @@ for(const mode of ["persistent-pgrst202","transport-failure","timeout","history-
   assert.equal(h.commands.some(x=>x.args.at(-1)==="/pinned/postconditions.sql"),true);
   assert.equal(h.commands.some(x=>x.args.some(a=>String(a).includes("NOTIFY pgrst"))),true);
   assert.equal(h.readiness.some(x=>x.actor===h.fixture.outsider.sub),mode==="history-mutation","history mutation is detected only after all four independent denials");
+  if(mode!=="history-mutation")assert.equal(h.stages.at(-1),"capacity-readiness");
+  const expected={"persistent-pgrst202":"timeout","transport-failure":"transport_failure","timeout":"timeout",
+    "history-mutation":"invalid_response"}[mode];
+  assert(h.diagnostics.some(x=>x.classification===expected),`sanitized diagnostic classification ${expected} is reported`);
  });
 }
 test("one exact PGRST202 schema-cache miss retries to signed readiness",async()=>{
  const h=harness({readinessMode:"pgrst202-once"});const result=await h.execute();
  assert.equal(result.phaseTwo.offeringCapacity,20);assert.equal(h.readiness.filter(x=>x.actor===h.fixture.administrator.sub).length,3);
+ assert.deepEqual(h.diagnostics.map(x=>x.classification),["schema_cache_not_ready"]);
 });
