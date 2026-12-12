@@ -60,8 +60,8 @@ jobs:
         run: |
           set -euo pipefail
           npx --yes supabase@2.116.0 start
-      - name: Install browser runner
-        run: npm install --no-save --prefix /tmp/atlas-browser playwright
+      - name: Install browser runner in workspace
+        run: npm install --no-save playwright
       - name: Run isolated fictional runtime
         env:
           ATLAS_SOURCE_DIR: atlas-source
@@ -70,7 +70,6 @@ jobs:
           ATLAS_RUNTIME_ROOT: runtime-evidence
           ATLAS_FICTIONAL_EMAIL: fictional.person@example.test
           ATLAS_FICTIONAL_PASSWORD: fictional-only-password
-          NODE_PATH: /tmp/atlas-browser/node_modules
         run: |
           set -euo pipefail
           test -z "${NOEL_CORE_DATABASE_URL:-}"
