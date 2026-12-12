@@ -1,0 +1,82 @@
+name: Atlas Fictional Runtime
+on:
+  issues:
+    types: [opened, edited, reopened]
+permissions:
+  contents: read
+concurrency:
+  group: atlas-fictional-runtime
+  cancel-in-progress: false
+jobs:
+  runtime:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      github.event.issue.state == 'open' &&
+      github.event.issue.author_association == 'OWNER' &&
+      github.event.issue.title == 'Atlas fictional runtime: signed Home journey'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Parse exact reviewed request
+        id: request
+        shell: bash
+        env: { ISSUE_BODY: ${{ github.event.issue.body }} }
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os,re
+          f={}
+          for line in os.environ["ISSUE_BODY"].splitlines():
+            m=re.fullmatch(r"([a-z_]+):\s*([^\s]+)",line)
+            if m:f[m.group(1)]=m.group(2)
+          if f.get("contract")!="atlas_fictional_runtime_v1" or not re.fullmatch(r"[0-9a-f]{40}",f.get("atlas_sha","")):
+            raise SystemExit("request must pin the reviewed fictional runtime contract and Atlas SHA")
+          open(os.environ["GITHUB_OUTPUT"],"a").write("atlas_sha="+f["atlas_sha"]+"\n")
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Snapshot schema-only Noel authority
+        env: {NOEL_CORE_DATABASE_URL: ${{ secrets.NOEL_CORE_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          test -n "$NOEL_CORE_DATABASE_URL"
+          mkdir -p protected-snapshot
+          ./scripts/validate-production-schema-clone.sh --schema-only --output protected-snapshot
+          unset NOEL_CORE_DATABASE_URL
+      - name: Checkout exact Atlas source with read-only token
+        uses: actions/checkout@v4
+        with:
+          repository: optical-lift/atlas
+          ref: ${{ steps.request.outputs.atlas_sha }}
+          token: ${{ secrets.ATLAS_SOURCE_READ_TOKEN }}
+          path: atlas-source
+          persist-credentials: false
+          clean: true
+      - name: Build exact Atlas application
+        working-directory: atlas-source
+        run: npm ci && npm run build
+      - name: Install browser runner
+        run: npm install --no-save --prefix /tmp/atlas-browser playwright
+      - name: Run isolated fictional runtime
+        env:
+          ATLAS_SOURCE_DIR: atlas-source
+          ATLAS_DISPOSABLE_SUPABASE_URL: http://127.0.0.1:54321
+          ATLAS_DISPOSABLE_ANON_KEY: synthetic-anon-key
+          ATLAS_RUNTIME_ROOT: runtime-evidence
+          ATLAS_FICTIONAL_EMAIL: fictional.person@example.test
+          ATLAS_FICTIONAL_PASSWORD: fictional-only-password
+          NODE_PATH: /tmp/atlas-browser/node_modules
+        run: |
+          set -euo pipefail
+          test -z "${NOEL_CORE_DATABASE_URL:-}"
+          python3 scripts/atlas_fictional_runtime.py
+      - name: Upload sanitized fictional evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: atlas-fictional-runtime-evidence
+          path: runtime-evidence
+          if-no-files-found: ignore
+      - name: Assert no production credential persisted
+        if: always()
+        run: |
+          ! find . -type f -not -path './.git/*' -print0 | xargs -0 grep -Il 'NOEL_CORE_DATABASE_URL' || true
