@@ -70,6 +70,10 @@ if 'issues:' not in on_block:
 if 'push:' in on_block or 'pull_request:' in on_block or 'schedule:' in on_block or 'workflow_dispatch:' in on_block:
     errors.append('Production schema validation must not run automatically or from an arbitrary branch dispatch.')
 
+capacity_installation_output = "handle.write('migration_version=20261212162000\\nrelease_lane=atlas\\n')"
+if capacity_installation_output not in workflow:
+    errors.append('Installation-candidate owner request must emit actual GitHub output line breaks.')
+
 required = [
     "github.event.issue.author_association == 'OWNER'",
     "startsWith(github.event.issue.title, 'Production schema validation request:')",
