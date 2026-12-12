@@ -7,6 +7,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 import dispatcher
 DB_URL=os.environ["ATLAS_DISPOSABLE_DATABASE_URL"]
+DB_NAME=os.environ["ATLAS_DISPOSABLE_DATABASE_NAME"]
 def psql(sql:str)->str:
     p=subprocess.run(["psql","--no-psqlrc","--set","ON_ERROR_STOP=1","-At",DB_URL],input=sql,text=True,capture_output=True,check=False)
     if p.returncode: raise AssertionError(p.stderr)
@@ -29,12 +30,20 @@ def main():
     (snap/"snapshot-manifest.json").write_text(json.dumps({"format":"schema_snapshot_v1","sha256":{"roles.sql":dispatcher.digest((snap/"roles.sql").read_bytes()),"schema.sql":dispatcher.digest((snap/"schema.sql").read_bytes())}}))
     store=Path(td)/"store"; h=dispatcher.admit(root,key,store); state=Path(td)/"state"
     ok=dispatcher.dispatch(h,store,key,snap,state); print("positive receipt:",json.dumps(ok,sort_keys=True))
-    assert ok["status"]=="success" and ok["result"]["state"]=="executed" and psql("select count(*) from dispatcher_receipt_test;")=="1"
+    assert ok["status"]=="success" and ok["result"]["state"]=="executed" and ok["result"]["database_identity"]["database"]==DB_NAME and psql("select count(*) from dispatcher_receipt_test;")=="1"
+    try: dispatcher.postgres_executor(store/h,snap,"postgresql://postgres:synthetic-only@127.0.0.1:5432/wrong_database",key); raise AssertionError("wrong database accepted")
+    except ValueError: pass
+    original=(root/"payload"/"fixture.sql").read_text()
     altered=store/h/"payload"/"fixture.sql"; altered.chmod(0o644); altered.write_text("insert into dispatcher_receipt_test values (2);")
     try: dispatcher.dispatch(h,store,key,snap,state); raise AssertionError("altered package accepted")
     except ValueError: pass
+    altered.write_text(original); altered.chmod(0o444)
+    schema=snap/"schema.sql"; schema.chmod(0o644); schema.write_text("tampered")
+    failed_snapshot=dispatcher.dispatch(h,store,key,snap,state); print("snapshot rejection receipt:",json.dumps(failed_snapshot,sort_keys=True))
+    assert failed_snapshot["status"]=="failure" and "snapshot" in failed_snapshot["error"]
+    schema.write_text("-- synthetic schema"); schema.chmod(0o444)
     root2=Path(td)/"package-fail"; root2.mkdir(); key2=package(root2,"insert into dispatcher_receipt_test values (3);","select 1;","select 1/0;")
     h2=dispatcher.admit(root2,key2,store); failed=dispatcher.dispatch(h2,store,key2,snap,state); print("failure receipt:",json.dumps(failed,sort_keys=True))
     assert failed["status"]=="failure" and psql("select count(*) from dispatcher_receipt_test;")=="1"
-    print("PASS: real PostgreSQL execution, rollback, tamper rejection, and receipts")
+    print("PASS: identity pin, snapshot recheck, transaction rollback, tamper rejection, and receipts")
 if __name__=="__main__": main()
