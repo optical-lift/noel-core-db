@@ -4,17 +4,17 @@ import {verifyOfferingCapacity} from "./signed_capacity_probe.mjs";
 const uuid=n=>`00000000-0000-4000-8000-${String(n).padStart(12,"0")}`;
 const actor=n=>({sub:`auth-${n}`,accessToken:`signed-session-${n}`,personId:uuid(n)});
 
-export function strictFixture(raceWinner, fault=null){
+export function strictFixture(raceWinner, fault=null, edition={}){
   const manager=actor(1),administrator=actor(2),teacher=actor(3),outsider=actor(4),author=actor(6);
   const learners=Array.from({length:21},(_,i)=>({actor:actor(10+i),learnerOfferId:uuid(100+i),teacherOfferId:uuid(300),institutionAdmissionId:uuid(1100+i),accepted:true}));
   const otherParticipant={actor:actor(40),learnerOfferId:uuid(401),teacherOfferId:uuid(402),accepted:true,invitationId:uuid(403)};
   const offering=uuid(500),otherOffering=uuid(501),teacherOffer=uuid(300),otherTeacherOffer=uuid(402);
   const baseLearnerOffer=uuid(405);
-  const snapshot=uuid(603);
+  const snapshot=edition.snapshotId??uuid(603);
   const sealedBody="## Question {#titus-activity:00000000-0000-4000-8000-000000000602}\n\nWhat did you observe?";
   const sealedClasses=Array.from({length:12},(_,i)=>({unitId:uuid(600+i),revisionId:uuid(620+i),
     activityId:uuid(640+i),snapshotId:snapshot,body:i===0?sealedBody:sealedBody.replace("What did you observe?",`What did you observe in Class ${i+1}?`)}));
-  const courseVersionId=uuid(604);
+  const courseVersionId=edition.courseVersionId??uuid(604);
   const {unitId:unit,revisionId:revision,activityId:activity}=sealedClasses[0];
   const expectedSessions=Array.from({length:15},(_,i)=>{
     const item=sealedClasses[i%sealedClasses.length];
