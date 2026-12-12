@@ -152,7 +152,7 @@ class RadioPublicationSourceContract(unittest.TestCase):
         self.assertIn("artifact_role text not null check (artifact_role = 'listening_mp3')", core)
         self.assertIn("transcript-core-generated-renders", completion)
         self.assertIn("asset.storage_bucket='transcript-core-generated-renders'", self.sql)
-        self.assertNotIn("asset.storage_bucket='generated-renders'", self.sql)
+        self.assertNotRegex(self.sql, r"asset\.storage_bucket\s*=\s*'generated-renders'")
 
     def test_staging_is_not_publication_and_publish_is_atomic_receipt(self):
         self.assertIn("titus.radio_publication_staging_v1", self.sql)
@@ -203,12 +203,12 @@ class RadioPublicationSourceContract(unittest.TestCase):
         self.assertIn("HELD Radio realization/circulation adapter", self.sql)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
     def test_revocation_accepts_no_forward_interval_and_records_successor(self):
         rights = (ROOT / "candidates/radio_publication_circulation_v1/radio_governed_rights_admission_candidate.sql").read_text(encoding="utf-8")
         self.assertIn("(p_operation='revoke' AND (p_valid_from IS NOT NULL OR p_valid_until IS NOT NULL))", rights)
         self.assertIn("CASE WHEN p_operation='revoke' THEN clock_timestamp() ELSE p_valid_from END", rights)
         self.assertIn("cardinality(p_permitted_operations)<>0 OR p_supersedes_right_id IS NULL", rights)
         self.assertIn("conflicting rights operation replay", rights)
+if __name__ == "__main__":
+    unittest.main()
+
