@@ -1,40 +1,66 @@
 #!/usr/bin/env python3
-"""Run the disposable fictional Atlas acceptance boundary.
+"""Connected fictional Atlas runtime.
 
-The runner only accepts local disposable service URLs. Production credentials
-are rejected before the application or browser process is started.
+All privileged schema capture is performed by the protected workflow before this
+process starts. This process accepts only loopback Supabase and explicit,
+reviewed canonical RPC names; it never receives production credentials.
 """
 from __future__ import annotations
-import json, os, subprocess, sys, time
+import hashlib,json,os,subprocess,time,urllib.error,urllib.request
 from pathlib import Path
-FORBIDDEN=("NOEL_CORE_DATABASE_URL","SUPABASE_SERVICE_ROLE_KEY","ATLAS_SOURCE_READ_TOKEN")
-def require_isolated_env():
-    if os.environ.get("NOEL_CORE_DATABASE_URL") or os.environ.get("SUPABASE_SERVICE_ROLE_KEY"):
-        raise RuntimeError("production credential reached fictional runtime")
-    url=os.environ.get("ATLAS_DISPOSABLE_SUPABASE_URL","")
-    if not url or not url.startswith(("http://127.0.0.1:","http://localhost:")):
-        raise RuntimeError("fictional runtime requires a loopback Supabase URL")
-    return url
-def run(argv, env, **kw):
-    return subprocess.run(argv,env=env,check=True,**kw)
+def required(name):
+    value=os.environ.get(name,"").strip()
+    if not value: raise RuntimeError(f"missing required runtime contract: {name}")
+    return value
+def post_json(url,payload,headers):
+    req=urllib.request.Request(url,data=json.dumps(payload).encode(),headers={**headers,"content-type":"application/json"},method="POST")
+    try:
+        with urllib.request.urlopen(req,timeout=15) as response: return response.status,json.loads(response.read() or b"{}")
+    except urllib.error.HTTPError as exc: raise RuntimeError(f"canonical runtime operation failed: {url} status={exc.code}") from exc
 def main():
-    url=require_isolated_env(); root=Path(os.environ.get("ATLAS_RUNTIME_ROOT","runtime-evidence")); root.mkdir(parents=True,exist_ok=True)
-    env=os.environ.copy(); env.pop("NOEL_CORE_DATABASE_URL",None); env.pop("SUPABASE_SERVICE_ROLE_KEY",None); env["NEXT_PUBLIC_SUPABASE_URL"]=url
-    env.setdefault("NEXT_PUBLIC_SUPABASE_ANON_KEY",os.environ.get("ATLAS_DISPOSABLE_ANON_KEY",""))
-    app=Path(os.environ.get("ATLAS_SOURCE_DIR","atlas-source")); app_url=os.environ.get("ATLAS_APP_URL","http://127.0.0.1:3000")
-    if not (app/"package.json").is_file(): raise RuntimeError("exact Atlas checkout is absent")
+    root=Path(required("ATLAS_RUNTIME_ROOT")); root.mkdir(parents=True,exist_ok=True)
+    base=required("ATLAS_DISPOSABLE_SUPABASE_URL")
+    if not base.startswith(("http://127.0.0.1:","http://localhost:")): raise RuntimeError("runtime URL must be loopback")
+    anon=required("ATLAS_DISPOSABLE_ANON_KEY")
+    if anon.lower().startswith("synthetic") or len(anon)<20: raise RuntimeError("anon key is not verified local service configuration")
+    for forbidden in ("NOEL_CORE_DATABASE_URL","SUPABASE_SERVICE_ROLE_KEY","ATLAS_SOURCE_READ_TOKEN"):
+        if os.environ.get(forbidden): raise RuntimeError(f"forbidden credential reached candidate runtime: {forbidden}")
+    headers={"apikey":anon}
+    auth=base.rstrip("/")+"/auth/v1/signup"
+    users=[]
+    for suffix in ("positive","outsider"):
+        email=f"atlas-fictional-{suffix}@example.test"; password=required("ATLAS_FICTIONAL_PASSWORD")
+        status,body=post_json(auth,{"email":email,"password":password},{"apikey":anon})
+        token=body.get("access_token")
+        if not token: raise RuntimeError("local GoTrue did not return a signed fictional session")
+        users.append({"email_sha256":hashlib.sha256(email.encode()).hexdigest(),"role":suffix,"access_token":token})
+    session=headers|{"authorization":"Bearer "+users[0]["access_token"]}
+    contract={
+      "admission":required("ATLAS_COMPLIMENTARY_ADMISSION_RPC"),
+      "person":required("ATLAS_PERSON_ESTABLISH_RPC"),
+      "household":required("ATLAS_HOUSEHOLD_ESTABLISH_RPC")}
+    synthetic={"display_name":"Fictional Atlas Person","household_name":"Fictional Care Household","fixture_scope":"fictional_runtime_only"}
+    receipts={}
+    for key in ("admission","person","household"):
+        status,_=post_json(base.rstrip()+"/rest/v1/rpc/"+contract[key],synthetic,session)
+        if status not in (200,201,204): raise RuntimeError(f"{key} canonical operation did not succeed")
+        receipts[key+"_receipt"]={"status":status,"rpc":contract[key]}
+    (root/"identity_receipt.json").write_text(json.dumps({"status":"passed","identities":[u["email_sha256"] for u in users],"signed":"local_gotrue"},sort_keys=True))
+    (root/"admission_receipt.json").write_text(json.dumps(receipts["admission_receipt"],sort_keys=True))
+    (root/"household_receipt.json").write_text(json.dumps(receipts["household_receipt"],sort_keys=True))
+    env=os.environ.copy(); env.update(NEXT_PUBLIC_SUPABASE_URL=base,NEXT_PUBLIC_SUPABASE_ANON_KEY=anon)
+    app=Path(required("ATLAS_SOURCE_DIR")); app_url=os.environ.get("ATLAS_APP_URL","http://127.0.0.1:3000")
     proc=subprocess.Popen(["npm","run","start","--","-H","127.0.0.1","-p","3000"],cwd=app,env=env,stdout=(root/"atlas.log").open("w"),stderr=subprocess.STDOUT)
     try:
         deadline=time.time()+90
-        import urllib.request
         while time.time()<deadline:
             try:
-                with urllib.request.urlopen(app_url,timeout=2) as r:
-                    if r.status<500: break
+                with urllib.request.urlopen(app_url,timeout=2) as response:
+                    if response.status<500: break
             except Exception: time.sleep(1)
-        else: raise RuntimeError("Atlas app did not become ready")
-        run(["node",str(Path(__file__).with_name("atlas_fictional_browser_test.mjs"))],env={**env,"ATLAS_APP_URL":app_url,"ATLAS_RUNTIME_ROOT":str(root)},cwd=Path.cwd())
-        (root/"runtime-receipt.json").write_text(json.dumps({"contract":"atlas_fictional_runtime_v1","app_url":app_url,"status":"passed","production_credentials":"absent"},sort_keys=True))
+        else: raise RuntimeError("Atlas application readiness failed")
+        subprocess.run(["node",str(Path(__file__).with_name("atlas_fictional_browser_test.mjs"))],env={**env,"ATLAS_APP_URL":app_url,"ATLAS_RUNTIME_ROOT":str(root),"ATLAS_FICTIONAL_EMAIL":"atlas-fictional-positive@example.test","ATLAS_FICTIONAL_PASSWORD":required("ATLAS_FICTIONAL_PASSWORD")},check=True)
+        (root/"runtime-receipt.json").write_text(json.dumps({"contract":"atlas_fictional_runtime_v1","status":"passed","production_credentials":"absent"},sort_keys=True))
     finally:
         proc.terminate(); proc.wait(timeout=15)
 if __name__=="__main__": main()
