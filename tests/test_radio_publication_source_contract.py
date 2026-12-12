@@ -70,6 +70,9 @@ class RadioPublicationSourceContract(unittest.TestCase):
             "radio_published_private_artifact_read_v1",
             "public.titus_radio_listening_cursor_self_api_v1",
             "'isPlaybackEvidence',false",
+            "PRIMARY KEY(person_id,edition_id)",
+            "edition_key:=(e->>'editionId')::uuid",
+            "WHERE person_id=actor AND edition_id=edition_key",
             "asset.storage_bucket='generated-renders'",
             "asset.content_hash=a.artifact_sha256",
         ):
