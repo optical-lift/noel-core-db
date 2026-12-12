@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""Connected fictional Atlas runtime.
-
-All privileged schema capture is performed by the protected workflow before this
-process starts. This process accepts only loopback Supabase and explicit,
-reviewed canonical RPC names; it never receives production credentials.
-"""
+"""Connected fictional Atlas runtime with fail-closed canonical stages."""
 from __future__ import annotations
 import hashlib,json,os,subprocess,time,urllib.error,urllib.request
 from pathlib import Path
@@ -25,30 +20,29 @@ def main():
     if anon.lower().startswith("synthetic") or len(anon)<20: raise RuntimeError("anon key is not verified local service configuration")
     for forbidden in ("NOEL_CORE_DATABASE_URL","SUPABASE_SERVICE_ROLE_KEY","ATLAS_SOURCE_READ_TOKEN"):
         if os.environ.get(forbidden): raise RuntimeError(f"forbidden credential reached candidate runtime: {forbidden}")
-    headers={"apikey":anon}
-    auth=base.rstrip("/")+"/auth/v1/signup"
-    users=[]
+    headers={"apikey":anon}; auth=base.rstrip()+"/auth/v1/signup"; users=[]
     for suffix in ("positive","outsider"):
-        email=f"atlas-fictional-{suffix}@example.test"; password=required("ATLAS_FICTIONAL_PASSWORD")
+        email=f"atlas-fictional-{suffix}-{int(time.time())}@example.test"; password=required("ATLAS_FICTIONAL_PASSWORD")
         status,body=post_json(auth,{"email":email,"password":password},{"apikey":anon})
         token=body.get("access_token")
         if not token: raise RuntimeError("local GoTrue did not return a signed fictional session")
-        users.append({"email_sha256":hashlib.sha256(email.encode()).hexdigest(),"role":suffix,"access_token":token})
+        users.append({"email":email,"email_sha256":hashlib.sha256(email.encode()).hexdigest(),"role":suffix,"access_token":token})
     session=headers|{"authorization":"Bearer "+users[0]["access_token"]}
-    contract={
-      "admission":required("ATLAS_COMPLIMENTARY_ADMISSION_RPC"),
-      "person":required("ATLAS_PERSON_ESTABLISH_RPC"),
-      "household":required("ATLAS_HOUSEHOLD_ESTABLISH_RPC")}
+    contract={"admission":required("ATLAS_COMPLIMENTARY_ADMISSION_RPC"),"person":required("ATLAS_PERSON_ESTABLISH_RPC"),"household":required("ATLAS_HOUSEHOLD_ESTABLISH_RPC")}
     synthetic={"display_name":"Fictional Atlas Person","household_name":"Fictional Care Household","fixture_scope":"fictional_runtime_only"}
     receipts={}
-    for key in ("admission","person","household"):
+    for key in ("admission","person"):
         status,_=post_json(base.rstrip()+"/rest/v1/rpc/"+contract[key],synthetic,session)
         if status not in (200,201,204): raise RuntimeError(f"{key} canonical operation did not succeed")
         receipts[key+"_receipt"]={"status":status,"rpc":contract[key]}
+    token=required("ATLAS_HOUSEHOLD_INVITATION_TOKEN")
+    status,_=post_json(base.rstrip()+"/rest/v1/rpc/"+contract["household"],{"p_token":token},session)
+    if status not in (200,201,204): raise RuntimeError("Household canonical acceptance did not succeed")
+    receipts["household_receipt"]={"status":status,"rpc":contract["household"]}
     (root/"identity_receipt.json").write_text(json.dumps({"status":"passed","identities":[u["email_sha256"] for u in users],"signed":"local_gotrue"},sort_keys=True))
     (root/"admission_receipt.json").write_text(json.dumps(receipts["admission_receipt"],sort_keys=True))
     (root/"household_receipt.json").write_text(json.dumps(receipts["household_receipt"],sort_keys=True))
-    env=os.environ.copy(); env.update(NEXT_PUBLIC_SUPABASE_URL=base,NEXT_PUBLIC_SUPABASE_ANON_KEY=anon)
+    env=os.environ.copy(); env.update(NEXT_PUBLIC_SUPABASE_URL=base,NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=anon)
     app=Path(required("ATLAS_SOURCE_DIR")); app_url=os.environ.get("ATLAS_APP_URL","http://127.0.0.1:3000")
     proc=subprocess.Popen(["npm","run","start","--","-H","127.0.0.1","-p","3000"],cwd=app,env=env,stdout=(root/"atlas.log").open("w"),stderr=subprocess.STDOUT)
     try:
@@ -59,7 +53,7 @@ def main():
                     if response.status<500: break
             except Exception: time.sleep(1)
         else: raise RuntimeError("Atlas application readiness failed")
-        subprocess.run(["node",str(Path(__file__).with_name("atlas_fictional_browser_test.mjs"))],env={**env,"ATLAS_APP_URL":app_url,"ATLAS_RUNTIME_ROOT":str(root),"ATLAS_FICTIONAL_EMAIL":"atlas-fictional-positive@example.test","ATLAS_FICTIONAL_PASSWORD":required("ATLAS_FICTIONAL_PASSWORD")},check=True)
+        subprocess.run(["node",str(Path(__file__).with_name("atlas_fictional_browser_test.mjs"))],env={**env,"ATLAS_APP_URL":app_url,"ATLAS_RUNTIME_ROOT":str(root),"ATLAS_FICTIONAL_EMAIL":users[0]["email"],"ATLAS_FICTIONAL_PASSWORD":required("ATLAS_FICTIONAL_PASSWORD")},check=True)
         (root/"runtime-receipt.json").write_text(json.dumps({"contract":"atlas_fictional_runtime_v1","status":"passed","production_credentials":"absent"},sort_keys=True))
     finally:
         proc.terminate(); proc.wait(timeout=15)
