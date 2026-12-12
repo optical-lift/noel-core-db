@@ -100,7 +100,8 @@ BEGIN
   OR p_permitted_operations <@ ARRAY['private_catalog','private_stream','private_read']::text[]
   OR cardinality(p_permitted_operations)<>cardinality(ARRAY(
     SELECT DISTINCT x FROM unnest(p_permitted_operations) x))
-  OR p_valid_from IS NULL OR (p_valid_until IS NOT NULL AND p_valid_until<=p_valid_from)
+  OR (p_operation<>'revoke' AND (p_valid_from IS NULL OR (p_valid_until IS NOT NULL AND p_valid_until<=p_valid_from)))
+  OR (p_operation='revoke' AND (p_valid_from IS NOT NULL OR p_valid_until IS NOT NULL))
   OR ((p_operation='admit')<>(p_supersedes_right_id IS NULL))
   OR (p_operation='revoke' AND
       (cardinality(p_permitted_operations)<>0 OR p_supersedes_right_id IS NULL
@@ -127,9 +128,11 @@ BEGIN
    OR prior.evidence_sha256 IS DISTINCT FROM p_evidence_sha256
    OR prior.permitted_operations IS DISTINCT FROM p_permitted_operations
    OR prior.admission_operation IS DISTINCT FROM p_operation
+   OR prior.authority_relation_id IS DISTINCT FROM relation_id
    OR prior.supersedes_right_id IS DISTINCT FROM p_supersedes_right_id
-   OR prior.valid_from IS DISTINCT FROM p_valid_from
-   OR prior.valid_until IS DISTINCT FROM p_valid_until
+   OR (p_operation<>'revoke' AND prior.valid_from IS DISTINCT FROM p_valid_from)
+   OR (p_operation='revoke' AND prior.valid_until IS NOT NULL)
+   OR (p_operation<>'revoke' AND prior.valid_until IS DISTINCT FROM p_valid_until)
    OR prior.revocation_reason IS DISTINCT FROM p_revocation_reason
   THEN RAISE EXCEPTION 'conflicting rights operation replay' USING ERRCODE='23505'; END IF;
   RETURN jsonb_build_object('contractVersion','titus_radio_rights_admission_v1',
