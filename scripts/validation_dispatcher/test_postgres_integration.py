@@ -4,76 +4,42 @@ from __future__ import annotations
 import base64, json, os, subprocess, tempfile
 from pathlib import Path
 from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.asymmetric import Ed25519PrivateKey
 import dispatcher
-
 DB_URL = os.environ["ATLAS_DISPOSABLE_DATABASE_URL"]
-
 def psql(sql: str) -> str:
-    p = subprocess.run(["psql", "--no-psqlrc", "--set", "ON_ERROR_STOP=1", "-At", DB_URL],
-                       input=sql, text=True, capture_output=True, check=False)
-    if p.returncode:
-        raise AssertionError(p.stderr)
+    p=subprocess.run(["psql","--no-psqlrc","--set","ON_ERROR_STOP=1","-At",DB_URL],input=sql,text=True,capture_output=True,check=False)
+    if p.returncode: raise AssertionError(p.stderr)
     return p.stdout.strip()
-
 def package(root: Path, migration: str, fixture: str, proof: str):
-    payload = root / "payload"; payload.mkdir()
-    key = root / "owner.pub"
-    private = Ed25519PrivateKey.generate()
-    public = private.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
-    key.write_bytes(public)
-    manifest = {
-      "schema_version":"atlas_validation_package_v1","package_id":"atlas-synthetic-postgres-r1",
-      "diagnostic_scope":"atlas_synthetic_postgres_clone_only_v1","release_lane":"atlas",
-      "production_target":"zirqkouammpwxlqfbsvf","executor_profile":"postgres_disposable_clone_v1"
-    }
-    for role, name, content in (("candidate","candidate.sql","-- identity"),
-                                ("migration","migration.sql",migration),
-                                ("fixture","fixture.sql",fixture),
-                                ("proof","proof.sql",proof)):
-        data=content.encode(); (payload/name).write_bytes(data)
-        manifest[role]={"repository":"optical-lift/noel-core-db","commit":"a"*40,
-                        "path":name,"blob_sha":"b"*40,"sha256":dispatcher.digest(data)}
+    payload=root/"payload"; payload.mkdir()
+    private=Ed25519PrivateKey.generate(); public=private.public_key().public_bytes(serialization.Encoding.Raw,serialization.PublicFormat.Raw)
+    key=root/"owner.pub"; key.write_bytes(public)
+    manifest={"schema_version":"atlas_validation_package_v1","package_id":"atlas-synthetic-postgres-r1","diagnostic_scope":"atlas_synthetic_postgres_clone_only_v1","release_lane":"atlas","production_target":"zirqkouammpwxlqfbsvf","executor_profile":"postgres_disposable_clone_v1"}
+    for role,name,data_text in (("candidate","candidate.sql","-- identity"),("migration","migration.sql",migration),("fixture","fixture.sql",fixture),("proof","proof.sql",proof)):
+        data=data_text.encode(); (payload/name).write_bytes(data)
+        manifest[role]={"repository":"optical-lift/noel-core-db","commit":"a"*40,"path":name,"blob_sha":"b"*40,"sha256":dispatcher.digest(data)}
     raw=dispatcher.canonical(manifest); (root/"manifest.json").write_bytes(raw)
-    (root/"owner-signature.json").write_text(json.dumps({
-      "algorithm":"Ed25519","owner_key_id":dispatcher.digest(public)[:16],
-      "manifest_sha256":dispatcher.digest(raw),
-      "signature_b64":base64.b64encode(private.sign(raw)).decode()}))
+    (root/"owner-signature.json").write_text(json.dumps({"algorithm":"Ed25519","owner_key_id":dispatcher.digest(public)[:16],"manifest_sha256":dispatcher.digest(raw),"signature_b64":base64.b64encode(private.sign(raw)).decode()}))
     return key
-
 def main():
-    with tempfile.TemporaryDirectory() as td:
-        root=Path(td)/"package"; root.mkdir()
-        key=package(root,
-          "create table dispatcher_receipt_test (id integer primary key);",
-          "insert into dispatcher_receipt_test values (1);",
-          "select case when count(*)=1 then 1 else 1/0 end from dispatcher_receipt_test;")
-        snap=Path(td)/"snapshot"; snap.mkdir()
-        (snap/"roles.sql").write_text("-- synthetic roles")
-        (snap/"schema.sql").write_text("-- synthetic schema")
-        dispatcher.acquire_snapshots(Path(td)/"snapshot-source", snap) if False else None
-        # replace with a valid immutable snapshot manifest
-        (snap/"snapshot-manifest.json").write_text(json.dumps({
-          "format":"schema_snapshot_v1",
-          "sha256":{"roles.sql":dispatcher.digest((snap/"roles.sql").read_bytes()),
-                    "schema.sql":dispatcher.digest((snap/"schema.sql").read_bytes())}}))
-        store=Path(td)/"store"; h=dispatcher.admit(root,key,store)
-        state=Path(td)/"state"
-        os.environ["ATLAS_DISPOSABLE_DATABASE_URL"]=DB_URL
-        ok=dispatcher.dispatch(h,store,key,snap,state)
-        assert ok["status"]=="success" and ok["result"]["state"]=="executed"
-        assert psql("select count(*) from dispatcher_receipt_test;")=="1"
-        # Altered admitted bytes are refused before SQL execution.
-        altered=store/h/"payload"/"fixture.sql"; altered.chmod(0o644); altered.write_text("insert into dispatcher_receipt_test values (2);")
-        try: dispatcher.dispatch(h,store,key,snap,state); raise AssertionError("altered package accepted")
-        except ValueError: pass
-        # A failing package rolls back its transaction.
-        root2=Path(td)/"package-fail"; root2.mkdir()
-        key2=package(root2,"insert into dispatcher_receipt_test values (3);","select 1;","select 1/0;")
-        h2=dispatcher.admit(root2,key2,store)
-        failed=dispatcher.dispatch(h2,store,key2,snap,state)
-        assert failed["status"]=="failure"
-        assert psql("select count(*) from dispatcher_receipt_test;")=="1"
-        print("PASS: real PostgreSQL execution, rollback, tamper rejection, and receipts")
-
+  with tempfile.TemporaryDirectory() as td:
+    root=Path(td)/"package"; root.mkdir()
+    key=package(root,"create table dispatcher_receipt_test (id integer primary key);","insert into dispatcher_receipt_test values (1);","select case when count(*)=1 then 1 else 1/0 end from dispatcher_receipt_test;")
+    snap=Path(td)/"snapshot"; snap.mkdir(); (snap/"roles.sql").write_text("-- synthetic roles"); (snap/"schema.sql").write_text("-- synthetic schema")
+    (snap/"snapshot-manifest.json").write_text(json.dumps({"format":"schema_snapshot_v1","sha256":{"roles.sql":dispatcher.digest((snap/"roles.sql").read_bytes()),"schema.sql":dispatcher.digest((snap/"schema.sql").read_bytes())}}))
+    store=Path(td)/"store"; h=dispatcher.admit(root,key,store); state=Path(td)/"state"
+    ok=dispatcher.dispatch(h,store,key,snap,state)
+    print("positive receipt:",json.dumps(ok,sort_keys=True))
+    assert ok["status"]=="success" and ok["result"]["state"]=="executed"
+    assert psql("select count(*) from dispatcher_receipt_test;")=="1"
+    altered=store/h/"payload"/"fixture.sql"; altered.chmod(0o644); altered.write_text("insert into dispatcher_receipt_test values (2);")
+    try: dispatcher.dispatch(h,store,key,snap,state); raise AssertionError("altered package accepted")
+    except ValueError: pass
+    root2=Path(td)/"package-fail"; root2.mkdir()
+    key2=package(root2,"insert into dispatcher_receipt_test values (3);","select 1;","select 1/0;")
+    h2=dispatcher.admit(root2,key2,store); failed=dispatcher.dispatch(h2,store,key2,snap,state)
+    print("failure receipt:",json.dumps(failed,sort_keys=True))
+    assert failed["status"]=="failure" and psql("select count(*) from dispatcher_receipt_test;")=="1"
+    print("PASS: real PostgreSQL execution, rollback, tamper rejection, and receipts")
 if __name__=="__main__": main()
