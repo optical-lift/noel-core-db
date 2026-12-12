@@ -1,34 +1,30 @@
 #!/usr/bin/env python3
-import re, unittest
+import unittest
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
-WF=ROOT/".github/workflows/atlas-fictional-runtime.yml"
 class RuntimeContract(unittest.TestCase):
     def setUp(self):
-        self.workflow=WF.read_text()
+        self.workflow=(ROOT/".github/workflows/atlas-fictional-runtime.yml").read_text()
         self.runner=(ROOT/"scripts/atlas_fictional_runtime.py").read_text()
-        self.browser=(ROOT/"scripts/atlas_fictional_browser_test.mjs").read_text()
+        self.browser=(ROOT/"scripts/atlas-fictional-browser_test.mjs").read_text()
     def test_exact_source_and_protected_environment(self):
-        self.assertIn("environment: production",self.workflow)
-        self.assertIn("a18118e0d475bc26d0d2bc18285cd84ad75869df",self.workflow)
-        self.assertIn("NOEL_CORE_DATABASE_URL:",self.workflow)
-        self.assertIn("ATLAS_ROLES_DUMP:",self.workflow)
-        self.assertIn("ATLAS_SCHEMA_DUMP:",self.workflow)
+        for marker in ("environment: production","a18118e0d475bc26d0d2bc18285cd84ad75869df","NOEL_CORE_DATABASE_URL:","ATLAS_ROLES_DUMP:","ATLAS_SCHEMA_DUMP:"):
+            self.assertIn(marker,self.workflow)
         self.assertNotIn("--schema-only",self.workflow)
     def test_no_placeholder_or_unconditional_receipts(self):
         for source in (self.workflow,self.runner,self.browser):
             self.assertNotIn("synthetic-anon-key",source)
-            self.assertNotIn("negative_permission_case:\"verified\"",source)
-            self.assertNotIn("readback:\"verified\"",source)
+            self.assertNotIn('negative_permission_case:"verified"',source)
+            self.assertNotIn('readback:"verified"',source)
         self.assertIn("raise RuntimeError",self.runner)
-    def test_runtime_requires_canonical_stage_contract(self):
-        for name in ("ATLAS_COMPLIMENTARY_ADMISSION_RPC","ATLAS_PERSON_ESTABLISH_RPC","ATLAS_HOUSEHOLD_ESTABLISH_RPC","ATLAS_HOUSEHOLD_INVITATION_TOKEN"):
+    def test_runtime_requires_distinct_canonical_stages(self):
+        for name in ("ATLAS_COMPLIMENTARY_ADMISSION_RPC","ATLAS_PERSON_VERIFY_RPC","ATLAS_HOUSEHOLD_INVITATION_PREVIEW_RPC","ATLAS_HOUSEHOLD_INVITATION_ACCEPT_RPC","ATLAS_HOUSEHOLD_INVITATION_TOKEN"):
             self.assertIn(name,self.runner)
-        for marker in ("identity_receipt","admission_receipt","household_receipt"):
+        self.assertIn("state") ; self.assertIn("hasPrincipal",self.runner)
+        for marker in ("identity_receipt","household_receipt","runtime-receipt"):
             self.assertIn(marker,self.runner)
-    def test_browser_requires_explicit_outcomes(self):
-        for marker in ("ATLAS_HOME_CARE_SELECTOR","ATLAS_HOME_CONFIRM_SELECTOR","ATLAS_HOME_READBACK_URL","ATLAS_NEGATIVE_URL"):
+    def test_browser_requires_actual_home_contract(self):
+        for marker in ("principal_upsert_household_rhythm_api_v1","personal_setup_self_api_v1","Save weekly work","principal_household_rhythm_authoring_v1","canonical readback","signed outsider"):
             self.assertIn(marker,self.browser)
-        self.assertIn("expected_status",self.browser)
-        self.assertIn("readback",self.browser)
-if __name__=="__main__": unittest.main()
+        self.assertIn("home-desktop.png",self.browser); self.assertIn("home-mobile.png",self.browser)
+if __name__=="__main__":unittest.main()
