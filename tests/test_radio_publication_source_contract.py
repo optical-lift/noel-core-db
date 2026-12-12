@@ -39,6 +39,7 @@ class RadioPublicationSourceContract(unittest.TestCase):
             "radio_governed_rights_admission_candidate.sql",
             "radio_signed_artifact_admission_candidate.sql",
             "radio_audio_artifact_callback_candidate.sql",
+            "radio_native_written_pdf_custody_candidate.sql",
         ]
         extension = (chr(10) * 2).join((ROOT / "candidates/radio_publication_circulation_v1" / name).read_text(encoding="utf-8") for name in extensions)
         package = "-- Canonical production-source prerequisites, independently checked." + chr(10) + (ROOT / "candidates/radio_publication_circulation_v1/radio_canonical_prerequisites_candidate.sql").read_text(encoding="utf-8") + (chr(10) * 2) + (chr(10) * 2).join(
@@ -231,6 +232,28 @@ class RadioPublicationSourceContract(unittest.TestCase):
         self.assertIn("CASE WHEN p_operation='revoke' THEN clock_timestamp() ELSE p_valid_from END", rights)
         self.assertIn("cardinality(p_permitted_operations)<>0 OR p_supersedes_right_id IS NULL", rights)
         self.assertIn("conflicting rights operation replay", rights)
+    def test_written_pdf_custody_uses_native_manuscript_units_not_audio_production(self):
+        written = (ROOT / "candidates/radio_publication_circulation_v1/radio_native_written_pdf_custody_candidate.sql").read_text(encoding="utf-8")
+        for required in (
+            "transcript_core.written_delivery_packages_v1",
+            "transcript_core.written_delivery_package_artifacts_v1",
+            "transcript_core.require_verified_written_object_v1",
+            "transcript_core.complete_verified_written_export_v1",
+            "transcript_core_callback_v1.private_complete_verified_written_export_v1",
+            "transcript_core.narration_units",
+            "'written_export'",
+            "'application/pdf'",
+            "unit_snapshot_sha256",
+            "ordered manuscript units",
+            "conflicting written export replay",
+            "titus.radio_verified_artifact_packages_v1",
+            "private_admit_radio_written_pdf_v1",
+            "'written_pdf'",
+        ):
+            self.assertIn(required, written)
+        self.assertIn("JOIN titus.radio_verified_artifact_packages_v1 b", self.sql)
+        self.assertNotIn("written_pdf' AND asset.mime_type='audio/mpeg'", self.sql)
+
 if __name__ == "__main__":
     unittest.main()
 
