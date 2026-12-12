@@ -14,7 +14,9 @@ def parse(body:str)->dict[str,str]:
     if found!=EXPECTED: raise ValueError("request fields do not exactly match reviewed runtime contract")
     return found
 def main():
-    parser=argparse.ArgumentParser(); parser.add_argument("--body",type=Path,required=True); parser.add_argument("--output",type=Path,required=True)
-    args=parser.parse_args(); fields=parse(args.body.read_text())
+    parser=argparse.ArgumentParser(); parser.add_argument("--body",type=Path,required=True); parser.add_argument("--output",type=Path,required=True); parser.add_argument("--title",required=True)
+    args=parser.parse_args()
+    if args.title != "Atlas fictional runtime: signed Home journey": raise ValueError("request title does not exactly match reviewed runtime contract")
+    fields=parse(args.body.read_text())
     args.output.write_text("atlas_sha="+fields["atlas_sha"]+"\n")
 if __name__=="__main__": main()
