@@ -4,7 +4,7 @@ from __future__ import annotations
 import base64, json, os, subprocess, tempfile
 from pathlib import Path
 from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import Ed25519PrivateKey
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 import dispatcher
 DB_URL = os.environ["ATLAS_DISPOSABLE_DATABASE_URL"]
 def psql(sql: str) -> str:
