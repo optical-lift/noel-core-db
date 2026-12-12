@@ -215,9 +215,9 @@ BEGIN
    WHERE em.expression_id=p_expression_id AND em.manifestation_id=p_manifestation_id)
  THEN RAISE EXCEPTION 'canonical Work / Expression / Edition correspondence unavailable' USING ERRCODE='42501'; END IF;
  IF NOT EXISTS(SELECT 1 FROM titus.radio_verified_artifact_admissions_v1 a
-   JOIN transcript_core.delivery_package_artifacts b ON b.delivery_package_id=a.delivery_package_id
+   JOIN titus.radio_verified_artifact_packages_v1 b ON b.package_id=coalesce(a.delivery_package_id,a.written_delivery_package_id)
     AND b.asset_id=a.asset_id AND b.artifact_sha256=a.artifact_sha256 AND b.byte_size=a.byte_size
-    AND b.source_master_sha256=a.source_master_sha256 AND b.export_receipt_sha256=a.export_receipt_sha256
+    AND b.source_master_sha256 IS NOT DISTINCT FROM a.source_master_sha256 AND b.export_receipt_sha256=a.export_receipt_sha256
    WHERE a.admission_id=p_artifact_admission_id AND a.work_id=p_work_id
     AND a.expression_id=p_expression_id AND a.manifestation_id=p_manifestation_id
     AND a.artifact_sha256=a.readback_sha256)
@@ -271,12 +271,12 @@ BEGIN
  WHERE admission_id=p_artifact_admission_id AND work_id=p_work_id
  AND expression_id=p_expression_id AND manifestation_id=p_manifestation_id FOR SHARE;
  IF admission.admission_id IS NULL THEN RAISE EXCEPTION 'verified artifact unavailable' USING ERRCODE='42501'; END IF;
- IF NOT EXISTS(SELECT 1 FROM transcript_core.delivery_package_artifacts b
+ IF NOT EXISTS(SELECT 1 FROM titus.radio_verified_artifact_packages_v1 b
   JOIN transcript_core.assets asset ON asset.id=b.asset_id AND asset.storage_bucket='generated-renders'
    AND asset.content_hash=b.artifact_sha256 AND asset.byte_size=b.byte_size
-  WHERE b.delivery_package_id=admission.delivery_package_id AND b.asset_id=admission.asset_id
+  WHERE b.package_id=coalesce(admission.delivery_package_id,admission.written_delivery_package_id) AND b.asset_id=admission.asset_id
    AND b.artifact_sha256=admission.artifact_sha256 AND b.byte_size=admission.byte_size
-   AND b.source_master_sha256=admission.source_master_sha256
+   AND b.source_master_sha256 IS NOT DISTINCT FROM admission.source_master_sha256
    AND b.export_receipt_sha256=admission.export_receipt_sha256
    AND ((admission.artifact_role='listening_mp3' AND asset.mime_type='audio/mpeg')
      OR (admission.artifact_role='written_pdf' AND asset.mime_type='application/pdf')))
@@ -413,9 +413,9 @@ BEGIN
   JOIN wnph.rights_determinations d ON d.id=c.determination_id AND d.overall_status='cleared'
   JOIN titus.radio_verified_artifact_admissions_v1 a ON a.work_id=w.id AND a.expression_id=e.id AND a.manifestation_id=m.id
    AND a.artifact_sha256=a.readback_sha256
-  JOIN transcript_core.delivery_package_artifacts b ON b.delivery_package_id=a.delivery_package_id
+  JOIN titus.radio_verified_artifact_packages_v1 b ON b.package_id=coalesce(a.delivery_package_id,a.written_delivery_package_id)
    AND b.asset_id=a.asset_id AND b.artifact_sha256=a.artifact_sha256 AND b.byte_size=a.byte_size
-   AND b.source_master_sha256=a.source_master_sha256 AND b.export_receipt_sha256=a.export_receipt_sha256
+   AND b.source_master_sha256 IS NOT DISTINCT FROM a.source_master_sha256 AND b.export_receipt_sha256=a.export_receipt_sha256
   JOIN transcript_core.assets asset ON asset.id=a.asset_id AND asset.storage_bucket='generated-renders'
    AND asset.content_hash=a.artifact_sha256 AND asset.byte_size=a.byte_size
   WHERE c.component_status IN ('public_domain','reuse_permitted','licensed')
@@ -481,9 +481,9 @@ BEGIN
  JOIN wnph.manifestations m ON m.id=pr.manifestation_id AND m.status='established'
  JOIN titus.radio_verified_artifact_admissions_v1 a ON a.admission_id=pr.artifact_admission_id
   AND a.work_id=pr.work_id AND a.expression_id=pr.expression_id AND a.manifestation_id=pr.manifestation_id
- JOIN transcript_core.delivery_package_artifacts b ON b.delivery_package_id=a.delivery_package_id
+ JOIN titus.radio_verified_artifact_packages_v1 b ON b.package_id=coalesce(a.delivery_package_id,a.written_delivery_package_id)
   AND b.asset_id=a.asset_id AND b.artifact_sha256=a.artifact_sha256 AND b.byte_size=a.byte_size
-  AND b.source_master_sha256=a.source_master_sha256 AND b.export_receipt_sha256=a.export_receipt_sha256
+  AND b.source_master_sha256 IS NOT DISTINCT FROM a.source_master_sha256 AND b.export_receipt_sha256=a.export_receipt_sha256
  JOIN transcript_core.assets asset ON asset.id=a.asset_id
   AND asset.storage_bucket='generated-renders'
   AND asset.storage_path IS NOT NULL AND btrim(asset.storage_path)<>''
