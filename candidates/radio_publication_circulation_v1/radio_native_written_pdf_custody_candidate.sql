@@ -52,6 +52,7 @@ REVOKE ALL ON FUNCTION transcript_core.require_verified_written_object_v1(uuid,u
 
 CREATE TABLE transcript_core.written_delivery_packages_v1 (
  package_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ operation_request_id uuid NOT NULL,
  workspace_id uuid NOT NULL REFERENCES transcript_core.workspaces(id) ON DELETE RESTRICT,
  production_id uuid NOT NULL REFERENCES transcript_core.productions(id) ON DELETE RESTRICT,
  manuscript_revision_id uuid NOT NULL REFERENCES transcript_core.manuscript_revisions(id) ON DELETE RESTRICT,
@@ -67,7 +68,8 @@ CREATE TABLE transcript_core.written_delivery_packages_v1 (
  readback_sha256 text NOT NULL CHECK(readback_sha256~'^[0-9a-f]{64}$'),
  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  CHECK(artifact_sha256=readback_sha256),
- UNIQUE(production_id,manuscript_revision_id,artifact_sha256)
+ UNIQUE(production_id,manuscript_revision_id,artifact_sha256),
+ UNIQUE(production_id,manuscript_revision_id,operation_request_id)
 );
 CREATE TABLE transcript_core.written_delivery_package_artifacts_v1 (
  package_id uuid NOT NULL REFERENCES transcript_core.written_delivery_packages_v1(package_id) ON DELETE RESTRICT,
@@ -110,7 +112,7 @@ CREATE FUNCTION transcript_core.complete_verified_written_export_v1(
 SET search_path TO pg_catalog AS $written_complete$
 DECLARE uid uuid; claims jsonb; sid uuid; exp_epoch bigint; workspace uuid;
  source_asset transcript_core.assets%ROWTYPE; revision transcript_core.manuscript_revisions%ROWTYPE;
- obj storage.objects%ROWTYPE; asset_id uuid; units_sha text; receipt_sha text;
+ obj storage.objects%ROWTYPE; asset_id uuid; units_sha text; receipt_sha text; v_package_id uuid;
  prior transcript_core.written_delivery_packages_v1%ROWTYPE; package_id uuid;
 BEGIN
  IF p_production IS NULL OR p_revision IS NULL OR p_object IS NULL
@@ -178,9 +180,10 @@ BEGIN
  THEN RAISE EXCEPTION 'written export receipt identity mismatch' USING ERRCODE='23514'; END IF;
  SELECT * INTO prior FROM transcript_core.written_delivery_packages_v1
  WHERE production_id=p_production AND manuscript_revision_id=p_revision
-  AND artifact_sha256=p_pdf_sha256;
+  AND operation_request_id=p_request_id;
  IF prior.package_id IS NOT NULL THEN
-  IF prior.source_revision_sha256 IS DISTINCT FROM p_source_revision_sha256
+  IF prior.artifact_sha256 IS DISTINCT FROM p_pdf_sha256
+   OR prior.source_revision_sha256 IS DISTINCT FROM p_source_revision_sha256
    OR prior.unit_snapshot_sha256 IS DISTINCT FROM units_sha
    OR prior.asset_id IS DISTINCT FROM (
     SELECT a.id FROM transcript_core.assets a
@@ -202,18 +205,18 @@ BEGIN
   AND a.mime_type='application/pdf' AND a.byte_size=p_pdf_byte_size FOR SHARE;
  IF asset_id IS NULL THEN RAISE EXCEPTION 'existing Storage asset conflicts with written PDF' USING ERRCODE='23505'; END IF;
  INSERT INTO transcript_core.written_delivery_packages_v1(
-  workspace_id,production_id,manuscript_revision_id,source_revision_sha256,
+  operation_request_id,workspace_id,production_id,manuscript_revision_id,source_revision_sha256,
   unit_snapshot_sha256,asset_id,artifact_sha256,byte_size,object_id,object_version,
   export_receipt,export_receipt_sha256,readback_sha256)
- VALUES(workspace,p_production,p_revision,p_source_revision_sha256,units_sha,
+ VALUES(p_request_id,workspace,p_production,p_revision,p_source_revision_sha256,units_sha,
   asset_id,p_pdf_sha256,p_pdf_byte_size,p_object,p_object_version,p_export_receipt,
   receipt_sha,p_readback_sha256)
- RETURNING package_id INTO package_id;
+ RETURNING package_id INTO v_package_id;
  INSERT INTO transcript_core.written_delivery_package_artifacts_v1(
   package_id,asset_id,artifact_role,artifact_sha256,byte_size,export_receipt_sha256,readback_sha256)
- VALUES(package_id,asset_id,'written_pdf',p_pdf_sha256,p_pdf_byte_size,receipt_sha,p_readback_sha256);
+ VALUES(v_package_id,asset_id,'written_pdf',p_pdf_sha256,p_pdf_byte_size,receipt_sha,p_readback_sha256);
  RETURN jsonb_build_object('contractVersion','transcript_core_written_delivery_v1',
-  'packageId',package_id,'assetId',asset_id,'exportReceiptSha256',receipt_sha,'alreadyExists',false);
+  'packageId',v_package_id,'assetId',asset_id,'exportReceiptSha256',receipt_sha,'alreadyExists',false);
 END
 $written_complete$;
 
