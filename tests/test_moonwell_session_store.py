@@ -5,6 +5,7 @@ import unittest
 import tempfile
 
 from host.moonwell.session_store import MacLoginKeychain, ProducerSession, SessionUnavailable
+from host.moonwell.session_renewal import renew_if_due
 
 
 class FakeRunner:
@@ -22,6 +23,29 @@ class FakeRunner:
         result.stderr = b""
         result.returncode = self.returncode
         return result
+
+
+class MemorySessionStore:
+    def __init__(self, session):
+        self.session = session
+        self.writes = []
+
+    def get_producer_session(self, session_id):
+        return self.session
+
+    def set_producer_session(self, session):
+        self.writes.append(session)
+        self.session = session
+
+
+class FakeRefreshClient:
+    def __init__(self, response):
+        self.response = response
+        self.tokens = []
+
+    def refresh(self, refresh_token):
+        self.tokens.append(refresh_token)
+        return self.response
 
 
 class MoonwellSessionStoreTests(unittest.TestCase):
@@ -67,6 +91,28 @@ class MoonwellSessionStoreTests(unittest.TestCase):
         session = store.get_producer_session("session-3")
         self.assertEqual(session.current_access_token(), "access-secret")
         self.assertEqual(runner.calls[0][0][-1], "producer-session:session-3")
+
+    def test_due_session_renews_and_rotates_refresh_token_into_store(self):
+        now = datetime.now(timezone.utc)
+        current = ProducerSession("s-rotate", "old-access", "old-refresh", now + timedelta(seconds=30))
+        store = MemorySessionStore(current)
+        client = FakeRefreshClient(("new-access", "new-refresh", 3600))
+        renewed = renew_if_due(store, client, "s-rotate", now=now)
+        self.assertEqual(client.tokens, ["old-refresh"])
+        self.assertEqual(renewed.access_token, "new-access")
+        self.assertEqual(renewed.refresh_token, "new-refresh")
+        self.assertEqual(renewed.session_id, "s-rotate")
+        self.assertEqual(store.writes, [renewed])
+
+    def test_far_from_expiry_does_not_refresh(self):
+        now = datetime.now(timezone.utc)
+        current = ProducerSession("s-stable", "access", "refresh", now + timedelta(hours=1))
+        store = MemorySessionStore(current)
+        client = FakeRefreshClient(("unused", "unused", 3600))
+        returned = renew_if_due(store, client, "s-stable", now=now)
+        self.assertEqual(returned, current)
+        self.assertEqual(client.tokens, [])
+        self.assertEqual(store.writes, [])
 
     def test_expired_session_fails_closed(self):
         session = ProducerSession(
