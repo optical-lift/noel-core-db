@@ -1,0 +1,102 @@
+name: Atlas Fictional Source Checkout
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/atlas-fictional-source-checkout.yml'
+      - 'scripts/test-atlas-fictional-source-checkout-contract.py'
+  issues:
+    types: [opened, edited, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: atlas-fictional-source-checkout
+  cancel-in-progress: false
+
+jobs:
+  source-contract:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check the trusted checkout boundary
+        run: python3 scripts/test-atlas-fictional-source-checkout-contract.py
+
+  source-checkout:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'issues' &&
+      github.event.issue.state == 'open' &&
+      github.event.issue.author_association == 'OWNER' &&
+      github.event.issue.title == 'Atlas fictional source checkout: Home journey'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Parse the exact source request
+        id: request
+        shell: bash
+        env:
+          ISSUE_BODY: ${{ github.event.issue.body }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, re
+          fields={}
+          for line in os.environ.get("ISSUE_BODY","").splitlines():
+              m=re.fullmatch(r"([a-z_]+):\s*([^\s]+)\s*",line)
+              if not m: continue
+              key,value=m.groups()
+              if key in fields and fields[key] != value:
+                  raise SystemExit("conflicting duplicate request field")
+              fields[key]=value
+          expected={
+              "contract":"atlas_fictional_home_source_checkout_v1",
+              "atlas_sha":"a18118e0d475bc26d0d2bc18285cd84ad75869df",
+          }
+          if any(fields.get(k)!=v for k,v in expected.items()):
+              raise SystemExit("request does not pin the reviewed Home source")
+          if not re.fullmatch(r"[0-9a-f]{40}",fields["atlas_sha"]):
+              raise SystemExit("invalid exact source SHA")
+          with open(os.environ["GITHUB_OUTPUT"],"a") as out:
+              out.write("atlas_sha="+fields["atlas_sha"]+"\n")
+          PY
+
+      # The read-only credential is passed only to this trusted checkout action.
+      # persist-credentials=false prevents it from being stored in Git config.
+      - name: Checkout exact private Atlas source
+        uses: actions/checkout@v4
+        with:
+          repository: optical-lift/atlas
+          ref: ${{ steps.request.outputs.atlas_sha }}
+          token: ${{ secrets.ATLAS_SOURCE_READ_TOKEN }}
+          path: atlas-source
+          persist-credentials: false
+          clean: true
+          submodules: false
+          lfs: false
+
+      - name: Verify source identity and removed checkout credentials
+        shell: bash
+        env:
+          EXPECTED_ATLAS_SHA: ${{ steps.request.outputs.atlas_sha }}
+        run: |
+          set -euo pipefail
+          test "$(git -C atlas-source rev-parse HEAD)" = "$EXPECTED_ATLAS_SHA"
+          test "$(git -C atlas-source remote get-url origin)" = "https://github.com/optical-lift/atlas"
+          if git -C atlas-source config --local --get-regexp 'http\\..*extraheader' >/dev/null 2>&1; then
+            echo "Checkout credential remains in local git configuration" >&2
+            exit 1
+          fi
+          test -s atlas-source/app/PersonalHomeRhythms.tsx
+          test -s atlas-source/app/PersonalResidenceConfirmation.tsx
+
+      # No database snapshot, production secret, database credential, Auth secret,
+      # browser token, or writable hosted environment is available in this job.
+      - name: Run source-only Home regressions
+        working-directory: atlas-source
+        run: node --test tests/personal-residence-confirmation.test.mjs tests/personal-home-three-live-connections.test.mjs
