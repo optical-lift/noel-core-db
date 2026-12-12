@@ -18,17 +18,17 @@ writeFileSync(preload,`\
 import assert from 'node:assert/strict';
 import {strictFixture} from ${JSON.stringify(pathToFileURL(path.join(capacity,'signed_capacity_probe.strict.fixture.mjs')).href)};
 import {verifyPersonalTeachingCompatibility} from ${JSON.stringify(pathToFileURL(path.join(overlay,'candidates/shared-titus-institution-delivery-rights-v1/signed_participation_probe.mjs')).href)};
-const fixture=strictFixture(Number(process.env.RACE_WINNER));
+const uuid=n=>\`00000000-0000-4000-8000-\${String(n).padStart(12,'0')}\`;
+const fixture=strictFixture(Number(process.env.RACE_WINNER),null,{courseVersionId:uuid(10001)});
 globalThis.__CAPACITY_FIXTURE__=fixture;
 globalThis.__CAPACITY_RESULTS__=[];
-const uuid=n=>\`00000000-0000-4000-8000-\${String(n).padStart(12,'0')}\`;
 const actors={manager:fixture.manager,administrator:fixture.administrator,teacher:fixture.teacher,
  author:fixture.author,outsider:fixture.outsider,learner:fixture.otherParticipant.actor,
  unadmittedRoot:{sub:'auth-5',accessToken:'signed-session-5',personId:uuid(5)}};
 for(let i=1;i<=21;i++)actors['capacityLearner'+String(i).padStart(2,'0')]=fixture.learners[i-1].actor;
 const sessions=fixture.expectedSessions;
 let offeringCount=0,participationCount=0,sqlApplied=false,schemaReloaded=false,postconditions=false;
-let readHistoryCalls=0,calendarMutations=0,secondInvitationByUnit=new Map(),secondIssueCount=0,secondInvitationId=null;
+let readHistoryCalls=0,calendarMutations=0,secondIssueCount=0,secondInvitationId=null;
 const readinessSeen=[];globalThis.__CAPACITY_READINESS_SEEN__=readinessSeen;let readinessComplete=false;
 const original={course:{id:uuid(10000)},snapshot:{id:uuid(10001)}};
 const response=(status,data)=>({status,json:async()=>data});
@@ -65,17 +65,17 @@ const fetch=async(url,options={})=>{
    assert.deepEqual(args,expected[name],'outsider readiness uses exact valid fictional Offering and participation identities');
   }
  }
- const routedArgs=name==='shared_teaching_private_study_sealed_unit_read_self_api_v1'&&
-   args.p_invitation_id===secondInvitationId&&actor.sub===fixture.otherParticipant.actor.sub&&secondInvitationByUnit.has(args.p_unit_id)
-   ?{...args,p_invitation_id:secondInvitationByUnit.get(args.p_unit_id)}:args;
- const result=await fixture.unknown(actor,name,routedArgs);
+ const result=await fixture.unknown(actor,name,args);
  let data=result.data;
  if(name==='shared_teaching_scheduled_class_discovery_self_api_v1'&&result.status===200){
   const isSecond=args.p_offering_id===fixture.otherOffering;
+  const offerId=args.p_learner_offer_id;
+  const invitationId=fixture.invitationByOffer.get(offerId)?.invitationId;
+  assert(invitationId,'schedule disclosure derives the exact invitation from the supplied learner offer');
   data={...data,sessions:data.sessions.map(row=>({...row,offeringId:isSecond?fixture.otherOffering:fixture.offering,
-   offeringLedgerId:uuid(704),ledgerId:uuid(700),invitationId:isSecond?secondInvitationId:uuid(404)}))};
+   offeringLedgerId:uuid(704),ledgerId:uuid(700),invitationId}))};
  }
- globalThis.__CAPACITY_RESULTS__.push({name,args: routedArgs,status:result.status,data});
+ globalThis.__CAPACITY_RESULTS__.push({name,args,status:result.status,data});
  if(capacityEndpoints.has(name)&&!readinessComplete&&actor.sub===fixture.outsider.sub)
   assert.equal(result.status,403,'outsider readiness must receive exact governed denial');
  if(capacityEndpoints.has(name)&&!readinessComplete&&actor.sub===fixture.administrator.sub){
@@ -102,6 +102,17 @@ const execFileSync=(bin,args,options={})=>{
    const trace=fixture.rpcTrace;
    assert(trace.filter(x=>x.name==='shared_teaching_institution_unit_issue_self_api_v1'&&x.args.p_offering===fixture.offering).length>=252,
     'all 21 learners have twelve pre-capacity Class invitations before SQL');
+   for(const learner of fixture.learners){
+    const decisions=fixture.issueEvents.filter(x=>{
+     const participation=fixture.participationByOffer.get(x.learnerOfferId);
+     return participation?.actor.personId===learner.actor.personId&&participation.offering===fixture.offering;
+    });
+    assert.equal(decisions.length,12,'each learner offer has twelve distinct pre-capacity issuance decisions');
+    assert.equal(new Set(decisions.map(x=>x.invitationId)).size,1,
+     'all twelve Classes for one exact learner offer share one invitation');
+    assert.equal(new Set(decisions.map(x=>x.unitId)).size,12);
+    assert.equal(new Set(decisions.map(x=>x.eventSequence)).size,12);
+   }
    assert(trace.filter(x=>x.name==='shared_teaching_private_study_sealed_unit_read_self_api_v1').length>=252,
     'positive pre-capacity sealed-Class reads precede SQL');
    assert(trace.filter(x=>x.name==='shared_teaching_scheduled_class_discovery_self_api_v1'&&x.args.p_offering_id===fixture.offering).length>=22,
@@ -149,8 +160,10 @@ const scheduleProbe=async({publicRpc,fixture:scenario,offering,teacherOffer,lear
  const unissued=await publicRpc(actors.learner,'shared_teaching_private_study_sealed_unit_read_self_api_v1',{
   p_invitation_id:uuid(9999),p_unit_id:fixture.sealedClasses[0].unitId});
  assert.equal(unissued.status,403);assert.equal(unissued.data.code,'42501');
+ const invitationId=fixture.invitationByOffer.get(learnerOffer)?.invitationId;
+ assert(invitationId,'schedule proof derives its invitation from the exact current learner offer');
  return {sessions:sessions.map(x=>({...x,offeringId:offering,offeringLedgerId:uuid(704),
-  ledgerId:uuid(700),invitationId:uuid(404)})),occurrenceIds:sessions.map(x=>x.occurrenceId)};
+  ledgerId:uuid(700),invitationId})),occurrenceIds:sessions.map(x=>x.occurrenceId)};
 };
 globalThis.__TITUS_CAPACITY_REGRESSION_DEPS__={
  inputText:JSON.stringify({api:'http://127.0.0.1:54322',key:'local-anon',db:'postgresql://postgres:postgres@127.0.0.1:54322/postgres',
@@ -168,11 +181,20 @@ globalThis.__TITUS_CAPACITY_REGRESSION_DEPS__={
      p_offering:fixture.otherOffering,p_teacher_offer:fixture.otherTeacherOffer,
      p_learner_offer:fixture.otherParticipant.learnerOfferId,p_unit:unit.unitId,p_request:uuid(9000+secondIssueCount)});
     assert.equal(issued.status,200,'genuine strict second Offering pre-capacity issue');
-    secondInvitationByUnit.set(unit.unitId,issued.data.invitationId);
     if(secondIssueCount===0){secondInvitationId=issued.data.invitationId;}
+    assert.equal(issued.data.invitationId,secondInvitationId,
+      'all twelve second Offering Unit decisions use the one exact institutional invitation');
+    assert.equal(issued.data.unitId,unit.unitId,'each second Offering receipt identifies the requested Unit');
+    assert.equal(fixture.invitationByOffer.get(fixture.otherParticipant.learnerOfferId).invitationId,issued.data.invitationId,
+      'strict RPC fixture invitation identity is the exact persisted learner-offer identity');
     secondIssueCount++;
    }
    assert.equal(secondIssueCount,12,'one pre-capacity issue per sealed Class');
+   const decisions=fixture.issueEvents.filter(x=>x.learnerOfferId===fixture.otherParticipant.learnerOfferId);
+   assert.equal(decisions.length,12);
+   assert.equal(new Set(decisions.map(x=>x.invitationId)).size,1);
+   assert.equal(new Set(decisions.map(x=>x.unitId)).size,12);
+   assert.equal(new Set(decisions.map(x=>x.eventSequence)).size,12);
   }
   return {teacherOffer:{p_request:second?fixture.otherTeacherOffer:fixture.teacherOffer},
    learnerOffer:{p_request:second?fixture.otherParticipant.learnerOfferId:fixture.baseLearnerOffer},

@@ -1571,7 +1571,7 @@ python3 scripts/test-titus-recurrence-request-parser.py
 python3 scripts/test-titus-offering-capacity-request.py
 # Rehearse exact held Track D source resolution and run the actual generated
 # scenario + two-phase runner under strict local command/RPC doubles.
-capacity_candidate_sha="b461e0262f4a2ff3b129db3dd0b1c0bbab56d3e9"
+capacity_candidate_sha="cd3a3004eecb8d3e78464ad1152a0cd96da2abb3"
 git fetch --no-tags --depth=1 origin "$capacity_candidate_sha"
 capacity_source_root="$schedule_test_root/capacity-source"
 mkdir -p "$capacity_source_root"
