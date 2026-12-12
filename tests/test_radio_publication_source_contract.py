@@ -33,7 +33,7 @@ class RadioPublicationSourceContract(unittest.TestCase):
             "radio_subscription_disposition_candidate.sql",
             "radio_subscription_recipient_candidate.sql",
             "radio_operator_workspace_candidate.sql",
-            "radio_publication_circulation_candidate.sql",
+            "radio_publication_circulation_component.sql",
         )
         package = (chr(10) * 2).join(
             f"-- Extracted source component {index}: {name}" + chr(10)
