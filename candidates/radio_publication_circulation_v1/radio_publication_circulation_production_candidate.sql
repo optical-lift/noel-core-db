@@ -2006,13 +2006,16 @@ DECLARE authz jsonb; actor uuid; relation_id uuid; op_name text;
  prior titus.radio_distribution_rights_v1%ROWTYPE;
  parent titus.radio_distribution_rights_v1%ROWTYPE; new_id uuid; label text;
 BEGIN
- IF p_operation IS NULL OR p_evidence_sha256 IS NULL OR p_valid_from IS NULL OR p_valid_until IS NOT NULL AND p_valid_until<=p_valid_from OR p_operation NOT IN ('admit','supersede','revoke') OR p_request_id IS NULL
+ IF p_operation IS NULL OR p_evidence_sha256 IS NULL OR p_operation NOT IN ('admit','supersede','revoke') OR p_request_id IS NULL
+  OR (p_operation<>'revoke' AND p_valid_from IS NULL)
+  OR (p_operation='revoke' AND (p_valid_from IS NOT NULL OR p_valid_until IS NOT NULL))
+  OR (p_valid_until IS NOT NULL AND p_valid_until<=p_valid_from)
   OR p_ledger_id IS NULL OR p_work_id IS NULL OR p_expression_id IS NULL
   OR p_manifestation_id IS NULL OR p_rights_component_id IS NULL
   OR p_evidence_locator IS NULL OR btrim(p_evidence_locator)=''
   OR p_evidence_locator<>btrim(p_evidence_locator)
   OR p_evidence_locator~'[[:cntrl:]]'
-  OR p_evidence_sha256 !~ '^[0-9a-f]{64}$'
+  OR p_evidence_sha256 !~ '^[0-9a-f]{64}
   OR p_permitted_operations IS NULL
   OR p_permitted_operations <@ ARRAY['private_catalog','private_stream','private_read']::text[]
   OR cardinality(p_permitted_operations)<>cardinality(ARRAY(
