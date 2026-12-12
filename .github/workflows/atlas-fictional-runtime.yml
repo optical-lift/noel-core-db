@@ -7,6 +7,8 @@ on:
       - 'scripts/atlas_fictional_browser_test.mjs'
       - 'scripts/atlas-fictional-schema-restore.sh'
       - 'scripts/test_atlas-fictional-runtime-contract.py'
+      - 'scripts/atlas-fictional-request-parser.py'
+      - 'scripts/test_atlas-fictional-request-parser.py'
   issues:
     types: [opened, edited, reopened]
 permissions:
@@ -26,7 +28,8 @@ jobs:
       - name: Verify fictional runtime source contract
         run: |
           set -euo pipefail
-          python3 -m py_compile scripts/atlas_fictional_runtime.py scripts/test_atlas-fictional-runtime-contract.py
+          python3 -m py_compile scripts/atlas_fictional_runtime.py scripts/test_atlas-fictional-runtime-contract.py scripts/atlas-fictional-request-parser.py scripts/test_atlas-fictional-request-parser.py
+          python3 -m unittest -v scripts/test_atlas-fictional-request-parser.py
           python3 scripts/test_atlas-fictional-runtime-contract.py
           node --check scripts/atlas_fictional_browser_test.mjs
           bash -n scripts/atlas-fictional-schema-restore.sh
@@ -49,16 +52,8 @@ jobs:
           ISSUE_BODY: ${{ github.event.issue.body }}
         run: |
           set -euo pipefail
-          python3 - <<'PY'
-          import os,re
-          expected={"contract":"atlas_fictional_runtime_v1","atlas_sha":"a18118e0d475bc26d0d2bc18285cd84ad75869df","diagnostic_scope":"atlas_fictional_home_runtime_clone_only_v1","release_lane":"atlas","production_target":"zirqkouammpwxlqfbsvf"}
-          found={}
-          for line in os.environ["ISSUE_BODY"].splitlines():
-            m=re.fullmatch(r"([a-z_]+):\\s*([^\\s]+)\\s*",line)
-            if m: found[m.group(1)]=m.group(2)
-          if found != expected: raise SystemExit(f"request fields must exactly equal reviewed contract: {found}")
-          open(os.environ["GITHUB_OUTPUT"],"a").write("atlas_sha="+expected["atlas_sha"]+"\\n")
-          PY
+          printf '%s' "$ISSUE_BODY" > "$RUNNER_TEMP/runtime-request.body"
+          python3 scripts/atlas-fictional-request-parser.py --body "$RUNNER_TEMP/runtime-request.body" --output "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with: {ref: main, persist-credentials: false}
       - name: Install pinned Supabase CLI and authenticate image registry
