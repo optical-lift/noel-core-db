@@ -86,7 +86,10 @@ class RadioPublicationSourceContract(unittest.TestCase):
     def test_extraction_does_not_import_unrelated_course_candidate(self):
         self.assertNotRegex(self.sql, r"CREATE\s+TABLE\s+titus\.(?:course_|curriculum_)")
         self.assertNotIn("person_first_candidate", self.sql)
-        self.assertNotRegex(self.sql, r"CREATE\\s+TABLE\\s+(?:wnph\\.historical_works|transcript_core\\.delivery_package_artifacts|ledger\\.ledgers|reality\\.entities)")
+        self.assertNotIn("CREATE TABLE wnph.historical_works", self.sql)
+        self.assertNotIn("CREATE TABLE transcript_core.delivery_package_artifacts", self.sql)
+        self.assertNotIn("CREATE TABLE ledger.ledgers", self.sql)
+        self.assertNotIn("CREATE TABLE reality.entities", self.sql)
 
     def test_no_release_migration_or_live_execution_added(self):
         self.assertFalse(any(ROOT.glob("supabase/migrations/*_radio_publication_circulation_v1.sql")) )
