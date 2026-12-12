@@ -6,7 +6,7 @@ from pglast import parse_sql
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CANDIDATE = ROOT / "candidates/radio_publication_circulation_v1/radio_publication_circulation_candidate.sql"
+CANDIDATE = ROOT / "candidates/radio_publication_circulation_v1/radio_publication_circulation_production_candidate.sql"
 OPERATOR = ROOT / "candidates/radio_publication_circulation_v1/radio_station_establishment_offer_candidate.sql"
 POSTCONDITIONS = ROOT / "candidates/radio_publication_circulation_v1/radio_publication_circulation_postconditions.sql"
 
@@ -35,12 +35,92 @@ class RadioPublicationSourceContract(unittest.TestCase):
             "radio_operator_workspace_candidate.sql",
             "radio_publication_circulation_component.sql",
         )
-        package = (chr(10) * 2).join(
-            f"-- Extracted source component {index}: {name}" + chr(10)
-            + (ROOT / "candidates/radio_publication_circulation_v1" / name).read_text(encoding="utf-8")
+        extension = (ROOT / "candidates/radio_publication_circulation_v1/radio_governed_rights_admission_candidate.sql").read_text(encoding="utf-8")
+        package = "-- Canonical production-source prerequisites, independently checked." + chr(10) + (ROOT / "candidates/radio_publication_circulation_v1/radio_canonical_prerequisites_candidate.sql").read_text(encoding="utf-8") + (chr(10) * 2) + (chr(10) * 2).join(
+            f"-- Promoted source component {index}: {name}" + chr(10)
+            + self.promote_held_component((ROOT / "candidates/radio_publication_circulation_v1" / name).read_text(encoding="utf-8"))
             for index, name in enumerate(component_names, start=1)
-        )
+        ) + (chr(10) * 2) + extension
         self.assertEqual(self.sql, package)
+
+    @staticmethod
+    def promote_held_component(source):
+        source = source.replace("-- Execute ONLY with app.shared_course_clone='approved' on network-isolated PG17.\n", "")
+        source = source.replace('-- personal / institution account CONTEXTS. Clone-only source, NOT a migration.', '-- personal / institution account CONTEXTS; production promotion source.')
+        source = source.replace('-- Only isolated synthetic schema clone; NOT a migration or production issuer.', '-- Historical clone-only execution authorization is removed at promotion; security checks remain.')
+        source = source.replace("'generated-renders'", "'transcript-core-generated-renders'")
+        pattern = re.compile(r"IF\s+current_setting\('app\.shared_course_clone',true\)\s+IS\s+DISTINCT\s+FROM\s+'approved'\s+OR\s+(.*?)\s+THEN\s+RAISE EXCEPTION\s+'([^']*)'\s+USING ERRCODE='42501';\s+END IF;", re.S | re.I)
+        def replace_gate(match):
+            conditions = re.split(r'\s+OR\s+', match.group(1).strip(), flags=re.I)
+            checks = []
+            for condition in conditions:
+                label = re.search(r"to_reg(?:procedure|class|namespace)\('([^']+)'\)", condition, re.I)
+                label = label.group(1) if label else condition.strip()
+                checks.append(" IF " + condition.strip() + " THEN\n  RAISE EXCEPTION 'Radio source prerequisite missing: " + label.replace("'", "''") + "' USING ERRCODE='42501';\n END IF;")
+            return "\n".join(checks)
+        result, count = pattern.subn(replace_gate, source)
+        if "app.shared_course_clone" in result:
+            raise AssertionError("promoted migration must not use clone-only approval setting")
+        return result
+
+    def test_promoted_package_excludes_historical_clone_authorization(self):
+        self.assertNotIn("app.shared_course_clone", self.sql)
+        self.assertNotIn("Execute ONLY with", self.sql)
+        for held in (ROOT / "candidates/radio_publication_circulation_v1").glob("*_candidate.sql"):
+            if held.name != "radio_publication_circulation_production_candidate.sql":
+                text = held.read_text(encoding="utf-8")
+                if "current_setting('app.shared_course_clone'" in text:
+                    self.assertIn("current_setting('app.shared_course_clone'", text)
+        self.assertIn("Radio source prerequisite missing: atlas.current_person_for_private_course_v1()", self.sql)
+        self.assertIn("Radio source prerequisite missing: ledger.ledgers", self.sql)
+        self.assertIn("Radio source prerequisite missing: reality.entities", self.sql)
+
+
+    def test_production_preflight_names_canonical_prerequisites_individually(self):
+        required = (
+            "atlas.current_person_for_private_course_v1()",
+            "reality.entities", "reality.auth_person_bindings", "reality.responsibility_relations",
+            "ledger.ledgers", "wnph.historical_works", "wnph.expressions",
+            "wnph.manifestations", "wnph.expression_manifestations", "wnph.rights_components",
+            "transcript_core.assets", "transcript_core.productions", "transcript_core.delivery_packages",
+            "transcript_core.delivery_package_artifacts", "auth.sessions", "storage.objects",
+            "public.transcript_core_path_workspace(text)",
+            "transcript_core.bind_verified_listening_delivery_artifact_v1",
+        )
+        for value in required:
+            self.assertIn(value, self.sql)
+        self.assertNotIn("current_setting('app.shared_course_clone'", self.sql)
+        self.assertIn("Radio prerequisite missing: WNPH rights components", self.sql)
+        self.assertIn("Radio prerequisite missing: WNPH rights determinations", self.sql)
+        self.assertIn("Radio prerequisite missing: Transcript Core productions", self.sql)
+        preflight = self.sql.split("$radio_canonical_prerequisites$;", 1)[0]
+        self.assertNotRegex(preflight, r"IF to_reg(?:class|procedure|namespace)\([^\n]+\) IS NULL OR")
+
+    def test_governed_rights_writer_has_independent_authority_and_exact_evidence(self):
+        for required in (
+            "institution_distribution_rights_management",
+            "'admit_distribution_rights','supersede_distribution_rights','revoke_distribution_rights'",
+            "reality.resolve_responsibility_relation_v1",
+            "wnph.expression_manifestations",
+            "d.overall_status='cleared'",
+            "evidence_locator",
+            "evidence_sha256",
+            "institution_ledger_id",
+            "authority_relation_id",
+            "operation_request_id",
+            "admission_operation",
+            "revocation_reason",
+        ):
+            self.assertIn(required, self.sql)
+        self.assertIn("public.titus_radio_distribution_rights_self_api_v1", self.sql)
+        self.assertIn("conflicting rights operation replay", self.sql)
+        self.assertIn("current same-institution exact rights predecessor required", self.sql)
+
+    def test_rights_revocation_is_an_immutable_zero_operation_successor(self):
+        self.assertIn("admission_operation='revoke'", self.sql)
+        self.assertIn("cardinality(permitted_operations)=0 AND btrim(coalesce(revocation_reason,''))<>''", self.sql)
+        self.assertIn("supersedes_right_id IS NOT NULL", self.sql)
+        self.assertIn("BEFORE UPDATE OR DELETE ON titus.radio_distribution_rights_v1", self.sql)
 
     def test_reuses_canonical_wnph_identity_without_new_work_or_edition_registry(self):
         for relation in (
@@ -64,6 +144,15 @@ class RadioPublicationSourceContract(unittest.TestCase):
             "titus.radio_verified_artifact_admissions_v1",
         ):
             self.assertIn(required, self.sql)
+
+
+    def test_private_delivery_matches_released_transcript_core_bucket(self):
+        core = (ROOT / "supabase/migrations/20261119235547_shared_listening_delivery_artifact_v1.sql").read_text(encoding="utf-8")
+        completion = (ROOT / "supabase/migrations/20261122021443_shared_native_private_listening_completion_v1.sql").read_text(encoding="utf-8")
+        self.assertIn("artifact_role text not null check (artifact_role = 'listening_mp3')", core)
+        self.assertIn("transcript-core-generated-renders", completion)
+        self.assertIn("asset.storage_bucket='transcript-core-generated-renders'", self.sql)
+        self.assertNotIn("asset.storage_bucket='generated-renders'", self.sql)
 
     def test_staging_is_not_publication_and_publish_is_atomic_receipt(self):
         self.assertIn("titus.radio_publication_staging_v1", self.sql)
@@ -96,7 +185,7 @@ class RadioPublicationSourceContract(unittest.TestCase):
             "PRIMARY KEY(person_id,edition_id)",
             "edition_key:=(e->>'editionId')::uuid",
             "WHERE person_id=actor AND edition_id=edition_key",
-            "asset.storage_bucket='generated-renders'",
+            "asset.storage_bucket='transcript-core-generated-renders'",
             "asset.content_hash=a.artifact_sha256",
         ):
             self.assertIn(required, self.sql)
