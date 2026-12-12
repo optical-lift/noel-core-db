@@ -35,7 +35,12 @@ class RadioPublicationSourceContract(unittest.TestCase):
             "radio_operator_workspace_candidate.sql",
             "radio_publication_circulation_component.sql",
         )
-        extension = (ROOT / "candidates/radio_publication_circulation_v1/radio_governed_rights_admission_candidate.sql").read_text(encoding="utf-8")
+        extensions = [
+            "radio_governed_rights_admission_candidate.sql",
+            "radio_signed_artifact_admission_candidate.sql",
+            "radio_audio_artifact_callback_candidate.sql",
+        ]
+        extension = (chr(10) * 2).join((ROOT / "candidates/radio_publication_circulation_v1" / name).read_text(encoding="utf-8") for name in extensions)
         package = "-- Canonical production-source prerequisites, independently checked." + chr(10) + (ROOT / "candidates/radio_publication_circulation_v1/radio_canonical_prerequisites_candidate.sql").read_text(encoding="utf-8") + (chr(10) * 2) + (chr(10) * 2).join(
             f"-- Promoted source component {index}: {name}" + chr(10)
             + self.promote_held_component((ROOT / "candidates/radio_publication_circulation_v1" / name).read_text(encoding="utf-8"))
@@ -86,6 +91,10 @@ class RadioPublicationSourceContract(unittest.TestCase):
             "transcript_core.delivery_package_artifacts", "auth.sessions", "storage.objects",
             "public.transcript_core_path_workspace(text)",
             "transcript_core.bind_verified_listening_delivery_artifact_v1",
+            "complete_verified_listening_with_job_internal_v1",
+            "require_outbound_assignment_revision_v1",
+            "transcript_core.processing_jobs",
+            "transcript_core.outbound_worker_assignments_v1",
         )
         for value in required:
             self.assertIn(value, self.sql)
@@ -115,6 +124,19 @@ class RadioPublicationSourceContract(unittest.TestCase):
         self.assertIn("public.titus_radio_distribution_rights_self_api_v1", self.sql)
         self.assertIn("conflicting rights operation replay", self.sql)
         self.assertIn("current same-institution exact rights predecessor required", self.sql)
+
+    def test_assignment_fenced_audio_admission_uses_native_completion_and_private_receipt(self):
+        for required in (
+            "transcript_core_callback_v1.private_complete_and_admit_radio_audio_v1",
+            "transcript_core.require_outbound_assignment_revision_v1",
+            "complete_verified_listening_with_job_internal_v1",
+            "outbound_completed_lease_sha256",
+            "source_assignment_revision",
+            "completion_receipt_sha256",
+            "conflicting or revoked completed-artifact replay",
+        ):
+            self.assertIn(required, self.sql)
+        self.assertNotIn("GRANT EXECUTE ON FUNCTION transcript_core_callback_v1.private_complete_and_admit_radio_audio_v1", self.sql.split(" TO authenticated", 1)[0])
 
     def test_rights_revocation_is_an_immutable_zero_operation_successor(self):
         self.assertIn("admission_operation='revoke'", self.sql)
