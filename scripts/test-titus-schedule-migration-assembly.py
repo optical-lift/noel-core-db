@@ -18,7 +18,7 @@ WORKFLOW = ROOT / ".github/workflows/production-schema-clone-validation.yml"
 source = WORKFLOW.read_text(encoding="utf-8")
 marker = '# Exact scheduled Offering acceptance package, admitted only through'
 start = source.index(marker)
-compose = source.index('              printf', start)
+compose = source.index('              printf \'%s\\n\' "SET app.shared_course_clone', start)
 block_start = source.rfind('            {', start, compose)
 block_end_marker = '            } > "$candidate_migration"'
 block_end = source.index(block_end_marker, compose) + len(block_end_marker)

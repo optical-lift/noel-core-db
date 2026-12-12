@@ -35,7 +35,7 @@ SCHEDULE_WITH_RECURRENCE = [
 
 def extract(marker: str) -> str:
     start = source.index(marker)
-    compose = source.index("              printf", start)
+    compose = source.index("              printf '%s\\n' \"SET app.shared_course_clone", start)
     block_start = source.rfind("            {", start, compose)
     block_end_marker = '            } > "$candidate_migration"'
     block_end = source.index(block_end_marker, compose) + len(block_end_marker)

@@ -981,6 +981,10 @@ jobs:
           RELEASE_LANE: ${{ steps.request.outputs.release_lane }}
         run: |
           set -euo pipefail
+          if [[ "$MIGRATION_VERSION" == "held-titus-offering-capacity" ]]; then
+            capacity_progress="$RUNNER_TEMP/titus-capacity-package-progress.txt"
+            printf '%s\n' 'phase_one_composition_verified=false' 'capacity_overlay_reached=false' 'local_harness_executed=false' > "$capacity_progress"
+          fi
           if [[ "$RELEASE_LANE" == "shared" && "$MIGRATION_VERSION" == "held-titus-institutional-classroom-matrix" ]]; then
             # Allocate one uniquely named run-owned directory and publish its
             # cleanup coordinate before any source pin, provenance, or setup can fail.
@@ -1137,14 +1141,15 @@ jobs:
             test "$(git hash-object "$overlay/candidates/shared-titus-institution-delivery-rights-v1/signed_institution_setup.mjs")" = a96dff6c1bb5932abbb66a89c5d6cb76be470307
             test "$(git hash-object "$overlay/scripts/titus-schedule-class-outline.mjs")" = 795dbf7d72ac7cf9e64e047cab2bf3e4eebbb0ef
             test "$(git hash-object "$overlay/scripts/validate-atlas-c1-signed-http.py")" = 1b82e698705e473280f1fc55b0e762bce243effb
-            if [[ "$MIGRATION_VERSION" == "held-titus-scheduled-offering-delivery-subject-correspondence" ]]; then
+            if [[ "$MIGRATION_VERSION" == "held-titus-scheduled-offering-delivery-subject-correspondence" || "$MIGRATION_VERSION" == "held-titus-offering-capacity" ]]; then
               test "$(git hash-object "$overlay/candidates/shared-teaching-offering-occurrence-v1/signed_schedule_probe.mjs")" = 3b8376caccfb55d49c0809778c128a74c3674854
               test "$(git hash-object "$overlay/candidates/shared-titus-institution-delivery-rights-v1/run_institution_scenario.mjs")" = 599454f91fd083275ecf2b5f8362965a3044cd12
               test "$(git hash-object "$overlay/candidates/shared-titus-institution-delivery-rights-v1/validate-titus-institution-signed-local.py")" = 5c41e016672461f175d8383ef6570571f85fcbe0
-            else
+            elif [[ "$MIGRATION_VERSION" == "held-titus-scheduled-offering-delivery" ]]; then
               test "$(git hash-object "$overlay/candidates/shared-titus-institution-delivery-rights-v1/run_institution_scenario.mjs")" = 650e590489d6a5e2a7b81be654cde96b05fb486d
             fi
             if [[ "$MIGRATION_VERSION" == "held-titus-offering-capacity" ]]; then
+              printf '%s\n' 'phase_one_overlay_verified=true' >> "$capacity_progress"
               test "$(git -C capacity-source rev-parse HEAD)" = e88be2239590ec3096f8c1f27d638e7526e03dc4
               cap="capacity-source/candidates/shared-titus-institution-offering-capacity-v1"
               test "$(git hash-object "$cap/capacity.sql")" = aa81cda8c550892041f566b8caecf58bcaf75d7a
@@ -1164,6 +1169,7 @@ jobs:
               test "$(git hash-object "$overlay/candidates/shared-titus-institution-delivery-rights-v1/signed_participation_probe.mjs")" = 7308cf4f97d963d0c4de25538ce80049ba72e539
               test "$(git hash-object "$overlay/candidates/shared-teaching-offering-occurrence-v1/signed_schedule_probe.mjs")" = 66c919981be177f02495960ec569bd9a85aeb85c
               test "$(git hash-object scripts/test-titus-offering-capacity-connected.mjs)" = 9d8e70bfa3588b2bf632bcacfbd324691bc4c9f3
+              printf '%s\n' 'capacity_overlay_reached=true' >> "$capacity_progress"
               node scripts/test-titus-offering-capacity-connected.mjs --overlay-root "$overlay" --capacity-root "$cap"
             fi
             migration_name="shared_titus_scheduled_offering_delivery_clone_only_v1"
@@ -1199,6 +1205,9 @@ jobs:
             if [[ "$MIGRATION_VERSION" == "held-titus-scheduled-offering-delivery-subject-correspondence" || "$MIGRATION_VERSION" == "held-titus-offering-capacity" ]]; then
               # Historical pre-correction composition retained for provenance: d81fafd42e4165104f393226d24c3ed4825fe323
               test "$(git hash-object "$candidate_migration")" = 90a7489ff0b032db091581b473b159d32e0881f9
+              if [[ "$MIGRATION_VERSION" == "held-titus-offering-capacity" ]]; then
+                printf '%s\n' 'phase_one_composition_verified=true' >> "$capacity_progress"
+              fi
             else
               test "$(git hash-object "$candidate_migration")" = 965dbecfcc3010e4e0c933b229fefbae25b2fee1
             fi
@@ -3067,7 +3076,8 @@ jobs:
           steps.migration.outcome == 'failure' &&
           steps.validation.outcome == 'skipped' &&
           (steps.request.outputs.migration_version == 'held-titus-scheduled-offering-delivery' ||
-           steps.request.outputs.migration_version == 'held-titus-scheduled-offering-delivery-subject-correspondence')
+           steps.request.outputs.migration_version == 'held-titus-scheduled-offering-delivery-subject-correspondence' ||
+           steps.request.outputs.migration_version == 'held-titus-offering-capacity')
         shell: bash
         env:
           REQUEST_ISSUE: ${{ github.event.issue.number }}
@@ -3079,6 +3089,34 @@ jobs:
           mkdir -p "$artifacts"
           summary="$artifacts/summary.md"
           if [[ -s "$summary" ]]; then
+            exit 0
+          fi
+          if [[ "$MIGRATION_VERSION" == "held-titus-offering-capacity" ]]; then
+            progress="$RUNNER_TEMP/titus-capacity-package-progress.txt"
+            phase_one_overlay=false
+            capacity_overlay=false
+            phase_one_composition=false
+            if [[ -f "$progress" ]]; then
+              grep -qx 'phase_one_overlay_verified=true' "$progress" && phase_one_overlay=true || true
+              grep -qx 'capacity_overlay_reached=true' "$progress" && capacity_overlay=true || true
+              grep -qx 'phase_one_composition_verified=true' "$progress" && phase_one_composition=true || true
+            fi
+            cat > "$summary" <<EOF
+          # Protected capacity validation stopped before the harness
+
+          - Result: capacity package resolution failed.
+          - Phase: package_resolution.
+          - Request issue: #$REQUEST_ISSUE.
+          - Workflow run: $WORKFLOW_RUN.
+          - Diagnostic scope: shared_titus_offering_capacity_clone_only_v1.
+          - Held capacity candidate: e88be2239590ec3096f8c1f27d638e7526e03dc4.
+          - Accepted scheduling foundation: 90a7489ff0b032db091581b473b159d32e0881f9.
+          - Phase-one scheduling overlay verified: $phase_one_overlay.
+          - Capacity overlay reached: $capacity_overlay.
+          - Phase-one composition verified: $phase_one_composition.
+          - Local harness executed: no.
+          - Signed acceptance: not established.
+          EOF
             exit 0
           fi
           cat > "$summary" <<EOF
