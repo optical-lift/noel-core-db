@@ -21,39 +21,90 @@ function assertLoopbackDatabase(dbUrl){
   assert.match(dbUrl,/^postgres(?:ql)?:\/\/[^@]+@127\.0\.0\.1:[0-9]+\/postgres$/,
     "capacity clone must use loopback Postgres only");
 }
-async function waitForCapacityRpcs(apiUrl,apiKey,fixture,{attempts=24,delayMs=500,fetchImpl=fetch,pause=ms=>new Promise(resolve=>setTimeout(resolve,ms))}={}){
+const CAPACITY_ENDPOINTS={
+  set:"shared_teaching_institution_offering_capacity_set_self_api_v1",
+  read:"shared_teaching_institution_offering_capacity_read_self_api_v1",
+  admit:"shared_teaching_institution_participant_admit_self_api_v1",
+  release:"shared_teaching_institution_participant_release_seat_self_api_v1"
+};
+const readinessClass=(status,body)=>{
+  const code=typeof body?.code==="string"&&/^(?:[A-Z0-9]{5,8}|PGRST[0-9]{3})$/.test(body.code)?body.code:"none";
+  if(code==="PGRST202")return {code,classification:"schema_cache_not_ready"};
+  if(status===401||code==="JWT"||code==="PGRST301")return {code,classification:"authentication_failure"};
+  if(status===403&&code==="42501")return {code,classification:"unexpected_authority_response"};
+  if(status>=200&&status<300)return {code,classification:"unexpected_success"};
+  if(status===0)return {code,classification:"transport_failure"};
+  return {code,classification:"database_error"};
+};
+async function authenticatedCapacityReadiness({rpc,fixture,readHistory,report=()=>{},deadlineMs=30000,
+  requestTimeoutMs=2000,now=()=>Date.now(),pause=ms=>new Promise(resolve=>setTimeout(resolve,ms))}={}){
+  const admin=fixture.administrator,outsider=fixture.outsider;
+  assert(admin?.accessToken&&outsider?.accessToken,"signed administrator and outsider sessions required for readiness");
+  const historyBefore=await readHistory([fixture.offering,fixture.otherOffering]);
+  const releaseProbe="00000000-0000-4000-8000-000000000009";
   const endpoints=[
-    ["shared_teaching_institution_offering_capacity_set_self_api_v1",{
-      p_offering:fixture.offering,p_learner_capacity:20,p_request:"00000000-0000-4000-8000-000000000001"}],
-    ["shared_teaching_institution_offering_capacity_read_self_api_v1",{p_offering:fixture.offering}],
-    ["shared_teaching_institution_participant_admit_self_api_v1",{
-      p_offering:fixture.offering,p_teacher_offer:fixture.teacherOfferId,
-      p_learner_offer:fixture.learnerOfferId,p_request:"00000000-0000-4000-8000-000000000002"}],
-    ["shared_teaching_institution_participant_release_seat_self_api_v1",{
-      p_offering:fixture.offering,p_admission_event:fixture.admissionEventId,
-      p_request:"00000000-0000-4000-8000-000000000003"}]
+    ["set",CAPACITY_ENDPOINTS.set,{p_offering:fixture.offering,p_learner_capacity:20,p_request:"00000000-0000-4000-8000-000000000007"}],
+    ["read",CAPACITY_ENDPOINTS.read,{p_offering:fixture.offering}],
+    ["admit",CAPACITY_ENDPOINTS.admit,{p_offering:fixture.offering,p_teacher_offer:fixture.teacherOfferId,
+      p_learner_offer:fixture.learnerOfferId,p_request:"00000000-0000-4000-8000-000000000008"}],
+    ["release",CAPACITY_ENDPOINTS.release,{p_offering:fixture.offering,p_admission_event:releaseProbe,
+      p_request:"00000000-0000-4000-8000-00000000000a"}]
   ];
-  let last="not attempted";
-  for(let attempt=0;attempt<attempts;attempt++){
-    let ready=true;
-    for(const [name,args] of endpoints){
-      try{
-        const response=await fetchImpl(`${apiUrl}/rest/v1/rpc/${name}`,{
-          method:"POST",headers:{apikey:apiKey,authorization:`Bearer ${apiKey}`,
-            "content-type":"application/json",accept:"application/json"},body:JSON.stringify(args)
-        });
-        const body=await response.json().catch(()=>({}));
-        if(response.status===404||body.code==="PGRST202"){
-          ready=false;last=`${name}: schema cache not ready`;
-        }else if(!([401,403].includes(response.status)&&body.code==="42501")){
-          ready=false;last=`${name}: endpoint has not produced the exact expected unauthenticated authority response`;
+  assert(!JSON.stringify(historyBefore).includes(releaseProbe),"readiness release probe UUID must be absent from fictional history");
+  let attempt=0,ready=false,last={endpoint:CAPACITY_ENDPOINTS.read,actor_role:"administrator",http_status:0,code:"none",classification:"timeout"};
+  const boundedCall=async(actor,name,args)=>Promise.race([
+    rpc(actor,name,args),new Promise((_,reject)=>setTimeout(()=>reject(Object.assign(new Error("timeout"),{readinessTimeout:true})),requestTimeoutMs))
+  ]);
+  const until=now()+deadlineMs;
+  while(now()<until){
+    attempt++;
+    try{
+      const res=await boundedCall(admin,CAPACITY_ENDPOINTS.read,{p_offering:fixture.offering});
+      if(res?.status===200){
+        const d=res.data;
+        if(!(d&&d.offeringId===fixture.offering&&d.learnerCapacity===null&&d.occupiedLearners===0&&
+          d.remainingPlaces===null&&d.occupancyStatus==="known")){
+          last={endpoint:CAPACITY_ENDPOINTS.read,actor_role:"administrator",http_status:200,code:"none",classification:"invalid_response"};report(last,attempt);
+          throw Object.assign(new Error("capacity read returned an invalid readiness shape"),{readiness:last});
         }
-      }catch(error){ready=false;last=`${name}: ${error.message}`;}
+        ready=true;break;
+      }
+      const c=readinessClass(res?.status??0,res?.data);
+      last={endpoint:CAPACITY_ENDPOINTS.read,actor_role:"administrator",http_status:res?.status??0,...c};
+      report(last,attempt);
+      if(c.classification!=="schema_cache_not_ready")throw Object.assign(new Error("capacity RPC readiness rejected"),{readiness:last});
+    }catch(error){
+      if(error?.readiness)throw error;
+      if(error?.readinessTimeout){last={endpoint:CAPACITY_ENDPOINTS.read,actor_role:"administrator",http_status:0,code:"none",classification:"timeout"};report(last,attempt);}
+      else {last={endpoint:CAPACITY_ENDPOINTS.read,actor_role:"administrator",http_status:0,code:"none",classification:"transport_failure"};report(last,attempt);}
     }
-    if(ready)return;
-    await pause(delayMs);
+    if(now()<until)await pause(Math.min(250,Math.max(0,until-now())));
   }
-  throw new Error(`capacity RPC schema readiness failed after bounded retries: ${last}`);
+  if(!ready){
+    const diagnostic={...last,classification:last.classification==="schema_cache_not_ready"?"timeout":last.classification};
+    if(diagnostic.classification==="timeout")report(diagnostic,attempt);
+    throw Object.assign(new Error("capacity signed readiness timed out"),{readiness:diagnostic});
+  }
+  for(const [role,name,args] of endpoints){
+    attempt++;
+    let res;
+    try{res=await boundedCall(outsider,name,args);}catch(error){
+      const diagnostic={endpoint:name,actor_role:"outsider",attempt,http_status:0,code:"none",classification:error?.readinessTimeout?"timeout":"transport_failure"};
+      report(diagnostic,attempt);throw Object.assign(new Error("capacity outsider readiness transport failed"),{readiness:diagnostic});
+    }
+    const code=typeof res?.data?.code==="string"&&/^[A-Z0-9]{5,8}$/.test(res.data.code)?res.data.code:"none";
+    if(res?.status!==403||code!=="42501"){
+      const c=readinessClass(res?.status??0,res?.data);
+      const diagnostic={endpoint:name,actor_role:"outsider",attempt,http_status:res?.status??0,code,
+        classification:res?.status>=200&&res.status<300?"unexpected_success":c.classification};
+      report(diagnostic,attempt);throw Object.assign(new Error("capacity outsider denial readiness failed"),{readiness:diagnostic});
+    }
+  }
+  const final=await boundedCall(admin,CAPACITY_ENDPOINTS.read,{p_offering:fixture.offering});
+  assert.equal(final.status,200,"administrator capacity read remains available after outsider denials");
+  assert.deepEqual(final.data,{...final.data,offeringId:fixture.offering,learnerCapacity:null,occupiedLearners:0,remainingPlaces:null,occupancyStatus:"known"});
+  const historyAfter=await readHistory([fixture.offering,fixture.otherOffering]);
+  assert.deepEqual(historyAfter,historyBefore,"readiness does not create capacity, admission, or release history");
 }
 
 export async function runTwoPhaseSignedCapacityClone({
@@ -61,7 +112,7 @@ export async function runTwoPhaseSignedCapacityClone({
   postconditionsSqlPath,expectedPostconditionsSqlSha256,
   rpc,fixture,createSignedLocalLearner,assertLocalLoopback,restoreFixtureCalendarBindings,
   readHistory,readOriginalEditions,assertHistoryMutationDenied,verifyPersonalTeachingCompatibility,command=execFileSync,readBytes=readFileSync,
-  fetchImpl=fetch,pause,capacityProbe=verifyOfferingCapacity
+  fetchImpl=fetch,pause,capacityProbe=verifyOfferingCapacity,onStage=()=>{},onPhaseComplete=()=>{},onReadinessDiagnostic=()=>{},readinessOptions={}
 }){
   assertLoopbackDatabase(dbUrl);
   assert.equal(typeof assertLocalLoopback,"function","harness loopback assertion is required");
@@ -140,25 +191,34 @@ export async function runTwoPhaseSignedCapacityClone({
 
   // Phase 2: apply only the exact candidate bytes to the guarded clone.
   assert.equal(await assertLocalLoopback(),true,"clone identity is rechecked before capacity DDL");
+  onStage("capacity-install");
   command("psql",[dbUrl,"-X","-v","ON_ERROR_STOP=1","-f",sqlPath],{
     cwd:projectDir,encoding:"utf8",stdio:["ignore","pipe","pipe"]
   });
+  onPhaseComplete("capacity-install");
+  onStage("capacity-catalog");
+  command("psql",[dbUrl,"-X","-v","ON_ERROR_STOP=1","-f",postPath],{
+    cwd:projectDir,encoding:"utf8",stdio:["ignore","pipe","pipe"]
+  });
+  onPhaseComplete("capacity-catalog");
+  onStage("capacity-schema-reload");
   command("psql",[dbUrl,"-X","-v","ON_ERROR_STOP=1","-c","NOTIFY pgrst, 'reload schema'"],{
     cwd:projectDir,encoding:"utf8",stdio:["ignore","pipe","pipe"]
   });
+  onPhaseComplete("capacity-schema-reload");
   const volatility=command("psql",[dbUrl,"-X","-At","-v","ON_ERROR_STOP=1","-c",
     "SELECT p.provolatile FROM pg_proc p WHERE p.oid = 'public.shared_teaching_scheduled_class_discovery_self_api_v1(uuid,uuid,uuid)'::regprocedure"],
     {cwd:projectDir,encoding:"utf8",stdio:["ignore","pipe","pipe"]}).trim();
   assert.equal(volatility,"v","capacity overlay must preserve Track C scheduled discovery as VOLATILE");
-  assert(status.ANON_KEY,"local Supabase status must expose its local anon key for bounded schema readiness");
-  await waitForCapacityRpcs(api,status.ANON_KEY,{offering,teacherOfferId,
-    learnerOfferId:fixture.learnerOfferId??"00000000-0000-4000-8000-000000000004",
-    admissionEventId:"00000000-0000-4000-8000-000000000005"},{fetchImpl,...(pause?{pause}:{})});
-  command("psql",[dbUrl,"-X","-v","ON_ERROR_STOP=1","-f",postPath],{
-    cwd:projectDir,encoding:"utf8",stdio:["ignore","pipe","pipe"]
-  });
+  assert.equal(typeof rpc,"function","genuine signed public RPC transport required for readiness");
+  assert.equal(typeof readHistory,"function","private fictional history witness required for readiness");
+  onStage("capacity-readiness");
+  await authenticatedCapacityReadiness({rpc,fixture:{...fixture,learnerOfferId:participants[0]?.learnerOfferId},readHistory,
+    report:(diagnostic,attempt)=>onReadinessDiagnostic({...diagnostic,attempt}),...(pause?{pause}:{}),...readinessOptions});
+  onPhaseComplete("capacity-readiness");
   assert.equal(await assertLocalLoopback(),true,"clone identity is rechecked before signed behavior");
 
+  onStage("capacity-signed");
   const result=await capacityProbe({
     rpc,fixture:{manager,administrator,teacher,author,outsider,deliveryRightId},offering,teacherOffer:teacherOfferId,participants,
     otherOffering,otherTeacherOffer,otherParticipant,sealedUnit,
@@ -173,6 +233,7 @@ export async function runTwoPhaseSignedCapacityClone({
       institutionAccountAdmissionTermination:true,teacherAppointmentTermination:true,deliveryRightRevocation:true,
       finalRowStateWitness:true}))
     assert.equal(result?.[key],value,`exact signed capacity acceptance receipt missing ${key}`);
+  onPhaseComplete("capacity-signed");
   return {
     contractVersion:"shared_titus_offering_capacity_two_phase_clone_v1",
     sourceSha256:actualSqlSha256,

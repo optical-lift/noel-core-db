@@ -139,11 +139,30 @@ test("two-phase disposable clone runner guards identity, pins bytes, and orders 
   assert(phaseOne>0&&preInvite>phaseOne&&apply>preInvite&&probe>apply,
     "signed fixture/invitations precede the capacity overlay, and signed proof follows it");
   assert.match(runner,/NOTIFY pgrst, 'reload schema'/);
-  assert.match(runner,/waitForCapacityRpcs\(/);
+  assert.match(runner,/authenticatedCapacityReadiness\(/);
+  assert.match(runner,/boundedCall\(admin,CAPACITY_ENDPOINTS\.read/);
+  assert.match(runner,/boundedCall\(outsider,name,args\)/);
+  assert.match(runner,/learnerCapacity===null&&d\.occupiedLearners===0/);
+  assert.match(runner,/status!==403\|\|code!=="42501"/);
+  assert.doesNotMatch(runner,/authorization:`Bearer \$\{apiKey\}`/);
+  assert(runner.indexOf('"-f",postPath')<runner.indexOf("NOTIFY pgrst, 'reload schema'"),
+    "pinned catalog postconditions follow SQL application and precede PostgREST schema reload");
+  assert.match(runner,/onStage\("capacity-catalog"\)/);
+  assert.match(runner,/onStage\("capacity-readiness"\)/);
   assert.match(runner,/capacity acceptance receipt missing/);
   assert.match(runner,/capacity SQL bytes must match their admitted pin/);
   assert.match(runner,/readOriginalEditions/);
   assert.match(runner,/preserves the original fictional Course and sealed Class edition rows/);
+});
+
+test("signed readiness uses exact capacity endpoints, statuses, actors, and bounded classifications",()=>{
+  for(const endpoint of ["set","read","admit","release"])assert.match(runner,new RegExp(`${endpoint}:"shared_teaching_`));
+  for(const classification of ["schema_cache_not_ready","authentication_failure","unexpected_authority_response",
+    "unexpected_success","database_error","invalid_response","transport_failure","timeout"])
+    assert.match(runner,new RegExp(classification));
+  assert.match(runner,/requestTimeoutMs=2000/);
+  assert.match(runner,/deadlineMs=30000/);
+  assert.match(runner,/historyAfter,historyBefore/);
 });
 
 test("schedule discovery also requires current capacity admission",()=>{

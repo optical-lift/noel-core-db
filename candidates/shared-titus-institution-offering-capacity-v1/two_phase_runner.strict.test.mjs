@@ -12,15 +12,41 @@ const postDigest=createHash("sha256").update(post).digest("hex");
 const uid=n=>`00000000-0000-4000-8000-${String(n).padStart(12,"0")}`;
 const actor=n=>({sub:`persisted-auth-${n}`,accessToken:`real-local-session-${n}`,personId:uid(n)});
 
-function harness({failOverlay=false,receipt=true,inboxMode="normal"}={}){
+function harness({failOverlay=false,receipt=true,inboxMode="normal",readinessMode="normal"}={}){
   const manager=actor(1),administrator=actor(2),teacher=actor(3),outsider=actor(4),author=actor(6);
   const offering=uid(500),teacherOfferId=uid(501),unit=uid(502),otherOffering=uid(503),otherTeacherOffer=uid(504);
   const otherParticipant={actor:actor(5),learnerOfferId:uid(505),teacherOfferId:otherTeacherOffer,accepted:true};
   const expectedSessions=Array.from({length:15},(_,i)=>({occurrenceId:uid(600+i)}));
   const commands=[],readiness=[],requests=[],invitationRecords=[],calendarRestores=[];
+  let firstLearnerOffer;
   let editionReads=0;
   const rpc=async(a,name,args={})=>{
     requests.push({actor:a.sub,name,args});
+    if(name.startsWith("shared_teaching_institution_offering_capacity_")||name.startsWith("shared_teaching_institution_participant_")){
+      readiness.push({actor:a.sub,name,args});
+      assert.equal(a.accessToken.startsWith("real-local-session-"),true,"readiness actor must have persisted signed local session");
+      if(a===outsider){
+        const exact={
+          shared_teaching_institution_offering_capacity_set_self_api_v1:{p_offering:offering,p_learner_capacity:20,p_request:"00000000-0000-4000-8000-000000000007"},
+          shared_teaching_institution_offering_capacity_read_self_api_v1:{p_offering:offering},
+          shared_teaching_institution_participant_admit_self_api_v1:{p_offering:offering,p_teacher_offer:teacherOfferId,p_learner_offer:firstLearnerOffer,p_request:"00000000-0000-4000-8000-000000000008"},
+          shared_teaching_institution_participant_release_seat_self_api_v1:{p_offering:offering,p_admission_event:uid(9),p_request:"00000000-0000-4000-8000-00000000000a"}
+        };
+        assert.deepEqual(args,exact[name],"outsider readiness request uses exact valid fixture identities and parameter names");
+        return readinessMode==="outsider-success"?{status:200,data:{}}:{status:403,data:{code:"42501"}};
+      }
+      assert.equal(a,administrator,"only the exact independently signed administrator may read capacity during readiness");
+      assert.deepEqual(args,{p_offering:offering});
+      if(readinessMode==="pgrst202-once"&&readiness.filter(x=>x.actor===administrator.sub).length===1)return {status:404,data:{code:"PGRST202"}};
+      if(readinessMode==="invalid-shape")return {status:200,data:{offeringId:offering,learnerCapacity:5,occupiedLearners:0,remainingPlaces:5,occupancyStatus:"known"}};
+      if(readinessMode==="invalid-token")return {status:401,data:{code:"PGRST301"}};
+      if(readinessMode==="sql-error")return {status:400,data:{code:"22023"}};
+      if(readinessMode==="wrong-profile")return {status:404,data:{code:"PGRST202"}};
+      if(readinessMode==="persistent-pgrst202")return {status:404,data:{code:"PGRST202"}};
+      if(readinessMode==="transport-failure")throw new TypeError("fictional transport unavailable");
+      if(readinessMode==="timeout")return new Promise(()=>{});
+      return {status:200,data:{offeringId:offering,learnerCapacity:null,occupiedLearners:0,remainingPlaces:null,occupancyStatus:"known"}};
+    }
     if(name==="titus_institution_account_invite_self_api_v1"){
       const invitationId=uid(1000+invitationRecords.length);
       invitationRecords.push({person:a.personId,invitationId});
@@ -28,7 +54,10 @@ function harness({failOverlay=false,receipt=true,inboxMode="normal"}={}){
     }
     if(name==="titus_institution_account_accept_self_api_v1")return {status:200,data:{admissionId:uid(1100)}};
     if(name==="titus_account_context_check_self_api_v1")return {status:200,data:{context:{personId:a.personId}}};
-    if(name==="shared_teaching_institution_participation_self_api_v1")return {status:200,data:{}};
+    if(name==="shared_teaching_institution_participation_self_api_v1"){
+      if(args.p_action==="offer"&&a===teacher&&!firstLearnerOffer)firstLearnerOffer=args.p_request;
+      return {status:200,data:{}};
+    }
     if(name==="shared_teaching_institution_unit_issue_self_api_v1")return {status:200,data:{
       invitationId:uid(1200+requests.length),snapshotId:uid(1300),eventSequence:requests.length
     }};
@@ -70,16 +99,11 @@ function harness({failOverlay=false,receipt=true,inboxMode="normal"}={}){
       return "";
     }
     if(name==="psql"&&args.at(-1)==="/pinned/postconditions.sql"){
-      assert.equal(readiness.length,4,"postconditions run only after the new RPC schema is ready");
       return "";
     }
     if(name==="psql"&&args.includes("NOTIFY pgrst"))return "";
     if(name==="psql")return "v\n";
     throw new Error("unexpected command " + name);
-  };
-  const fetchImpl=async(url,init)=>{
-    readiness.push({url,init});
-    return {status:403,json:async()=>({code:"42501"})};
   };
   const fixture={manager,administrator,teacher,author,outsider,deliveryRightId:uid(5051),canonicalLedgerId:uid(700),offering,teacherOfferId,
     sealedUnit:unit,sealedClass:{revisionId:uid(701),activityId:uid(702),body:"fixture"},
@@ -90,7 +114,7 @@ function harness({failOverlay=false,receipt=true,inboxMode="normal"}={}){
       "capacity SQL has been applied in phase two");
     assert(commands.some(x=>x.name==="psql"&&x.args.at(-1)==="/pinned/postconditions.sql"),
       "pinned database postconditions have completed before signed acceptance");
-    assert.equal(readiness.length,4,"all capacity RPCs resolved through PostgREST before signed acceptance");
+    assert.equal(readiness.filter(x=>x.actor===outsider.sub).length,4,"all four outsider denials precede signed acceptance");
     assert.equal(requests.filter(x=>x.name==="shared_teaching_institution_unit_issue_self_api_v1").length,21,
       "pre-capacity material preparation precedes the signed capacity matrix");
     assert.equal(args.participants.length,21);
@@ -104,15 +128,15 @@ function harness({failOverlay=false,receipt=true,inboxMode="normal"}={}){
       institutionAccountAdmissionTermination:true,teacherAppointmentTermination:true,deliveryRightRevocation:true,finalRowStateWitness:true}:{};
   };
   fixture.sealedClasses=[{unitId:unit,revisionId:uid(701),activityId:uid(702),body:"fixture"}];
-  return {fixture,commands,readiness,requests,rpc,command,fetchImpl,createSignedLocalLearner,capacityProbe,calendarRestores,get editionReads(){return editionReads;},
+  return {fixture,commands,readiness,requests,rpc,command,createSignedLocalLearner,capacityProbe,calendarRestores,get editionReads(){return editionReads;},
     async execute(){return runTwoPhaseSignedCapacityClone({projectDir:"/allocated/clone",dbUrl:db,
       capacitySqlPath:"/pinned/capacity.sql",expectedCapacitySqlSha256:digest,
       postconditionsSqlPath:"/pinned/postconditions.sql",expectedPostconditionsSqlSha256:postDigest,rpc,fixture,
       createSignedLocalLearner,assertLocalLoopback:async()=>true,
-      restoreFixtureCalendarBindings:async()=>{calendarRestores.push(true);return true;},readHistory:async()=>({}),
+      restoreFixtureCalendarBindings:async()=>{calendarRestores.push(true);return true;},readHistory:async()=>readinessMode==="history-mutation"&&readiness.length?{admissions:[uid(999)]}:{admissions:[],capacity:[],releases:[]},
       assertHistoryMutationDenied:async()=>{},command,readBytes:p=>p.endsWith("postconditions.sql")?post:sql,
       readOriginalEditions:async()=>{editionReads++;return {course:{id:uid(901)},sealed:[{snapshotId:uid(902),unit:unit}]};},
-      verifyPersonalTeachingCompatibility:async()=>{},fetchImpl,pause:async()=>{},capacityProbe});}};
+      verifyPersonalTeachingCompatibility:async()=>{},pause:async()=>{},readinessOptions:{deadlineMs:10,requestTimeoutMs:2},capacityProbe});}};
 }
 
 test("two-phase runner applies only after pre-capacity material, readiness, and exact receipt",async()=>{
@@ -123,11 +147,12 @@ test("two-phase runner applies only after pre-capacity material, readiness, and 
   assert.equal(result.phaseTwo.offeringCapacity,20);
   assert.equal(h.editionReads,2,"original Course and sealed edition are witnessed before and after all capacity scenarios");
   assert.equal(h.commands.filter(x=>x.name==="psql"&&x.args.includes("-f")).length,2);
-  assert.deepEqual(h.readiness.map(x=>x.url.split("/rpc/")[1]),[
+  assert.deepEqual(h.readiness.filter(x=>x.actor===h.fixture.outsider.sub).map(x=>x.name),[
     "shared_teaching_institution_offering_capacity_set_self_api_v1",
     "shared_teaching_institution_offering_capacity_read_self_api_v1",
     "shared_teaching_institution_participant_admit_self_api_v1",
     "shared_teaching_institution_participant_release_seat_self_api_v1"]);
+  assert(h.commands.findIndex(x=>x.args.at(-1)==="/pinned/postconditions.sql")<h.commands.findIndex(x=>x.args.some(a=>String(a).includes("NOTIFY pgrst"))));
 });
 
 test("two-phase runner stops before signed acceptance after overlay failure",async()=>{
@@ -152,4 +177,25 @@ test("institution inbox rejects repeated continuation cursors",async()=>{
   const h=harness({inboxMode:"repeated-cursor"});
   await assert.rejects(h.execute(),/cursor must not repeat/);
   assert.equal(h.commands.filter(x=>x.name==="psql"&&x.args.at(-1)==="/pinned/capacity.sql").length,0);
+});
+
+for(const mode of ["invalid-token","wrong-profile","sql-error","outsider-success","invalid-shape"]){
+ test(`readiness fails closed for ${mode}`,async()=>{
+  const h=harness({readinessMode:mode}); await assert.rejects(h.execute());
+  assert(h.commands.some(x=>x.args.at(-1)==="/pinned/postconditions.sql"));
+  assert(h.commands.some(x=>x.args.some(a=>String(a).includes("NOTIFY pgrst"))));
+  assert.equal(h.requests.some(x=>x.name==="shared_teaching_institution_offering_capacity_set_self_api_v1"&&x.actor===h.fixture.administrator.sub),false);
+ });
+}
+for(const mode of ["persistent-pgrst202","transport-failure","timeout","history-mutation"]){
+ test(`readiness stops before acceptance for ${mode}`,async()=>{
+  const h=harness({readinessMode:mode});await assert.rejects(h.execute());
+  assert.equal(h.commands.some(x=>x.args.at(-1)==="/pinned/postconditions.sql"),true);
+  assert.equal(h.commands.some(x=>x.args.some(a=>String(a).includes("NOTIFY pgrst"))),true);
+  assert.equal(h.readiness.some(x=>x.actor===h.fixture.outsider.sub),mode==="history-mutation","history mutation is detected only after all four independent denials");
+ });
+}
+test("one exact PGRST202 schema-cache miss retries to signed readiness",async()=>{
+ const h=harness({readinessMode:"pgrst202-once"});const result=await h.execute();
+ assert.equal(result.phaseTwo.offeringCapacity,20);assert.equal(h.readiness.filter(x=>x.actor===h.fixture.administrator.sub).length,3);
 });
