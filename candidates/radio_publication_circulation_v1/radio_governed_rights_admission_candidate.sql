@@ -13,6 +13,10 @@ END
 $radio_rights_writer_preflight$;
 
 ALTER TABLE titus.radio_distribution_rights_v1
+ DROP CONSTRAINT radio_distribution_rights_v1_permitted_operations_check,
+ ADD CONSTRAINT radio_distribution_rights_operations_v1 CHECK (
+  ((cardinality(permitted_operations)>0) AND permitted_operations <@ ARRAY['private_catalog','private_stream','private_read']::text[])
+  OR (cardinality(permitted_operations)=0 AND supersedes_right_id IS NOT NULL)),
  ADD COLUMN institution_ledger_id uuid NOT NULL REFERENCES ledger.ledgers(id) ON DELETE RESTRICT,
  ADD COLUMN authorized_by_person_id uuid NOT NULL REFERENCES reality.entities(id) ON DELETE RESTRICT,
  ADD COLUMN authority_relation_id uuid NOT NULL REFERENCES reality.responsibility_relations(id) ON DELETE RESTRICT,
@@ -85,7 +89,7 @@ DECLARE authz jsonb; actor uuid; relation_id uuid; op_name text;
  prior titus.radio_distribution_rights_v1%ROWTYPE;
  parent titus.radio_distribution_rights_v1%ROWTYPE; new_id uuid; label text;
 BEGIN
- IF p_operation NOT IN ('admit','supersede','revoke') OR p_request_id IS NULL
+ IF p_operation IS NULL OR p_evidence_sha256 IS NULL OR p_valid_from IS NULL OR p_valid_until IS NOT NULL AND p_valid_until<=p_valid_from OR p_operation NOT IN ('admit','supersede','revoke') OR p_request_id IS NULL
   OR p_ledger_id IS NULL OR p_work_id IS NULL OR p_expression_id IS NULL
   OR p_manifestation_id IS NULL OR p_rights_component_id IS NULL
   OR p_evidence_locator IS NULL OR btrim(p_evidence_locator)=''
