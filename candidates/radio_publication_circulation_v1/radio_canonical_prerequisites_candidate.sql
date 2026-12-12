@@ -59,7 +59,22 @@ BEGIN
  IF to_regclass('transcript_core.delivery_package_artifacts') IS NULL THEN
   RAISE EXCEPTION 'Radio prerequisite missing: Transcript Core verified delivery-artifact binding';
  END IF;
- IF to_regclass('auth.users') IS NULL THEN
+ IF to_regprocedure('transcript_core.complete_verified_listening_with_job_internal_v1(uuid,uuid,integer,uuid,text,jsonb,jsonb,jsonb,uuid,integer,uuid)') IS NULL THEN
+  RAISE EXCEPTION 'Radio prerequisite missing: assignment-fenced Transcript Core completion';
+ END IF;
+ IF to_regprocedure('transcript_core.require_outbound_assignment_revision_v1(uuid,uuid,uuid)') IS NULL THEN
+  RAISE EXCEPTION 'Radio prerequisite missing: current outbound assignment fence';
+ END IF;
+ IF to_regclass('transcript_core.processing_jobs') IS NULL THEN
+  RAISE EXCEPTION 'Radio prerequisite missing: assigned outbound jobs';
+ END IF;
+ IF to_regclass('transcript_core.outbound_worker_assignments_v1') IS NULL THEN
+  RAISE EXCEPTION 'Radio prerequisite missing: outbound worker assignments';
+ END IF;
+ IF to_regclass('transcript_core.outbound_worker_principals_v1') IS NULL THEN
+  RAISE EXCEPTION 'Radio prerequisite missing: outbound worker principals';
+ END IF;
+ IF to_regclass('auth.users') IS NULL
   RAISE EXCEPTION 'Radio prerequisite missing: Auth users';
  END IF;
  IF to_regclass('auth.sessions') IS NULL THEN
