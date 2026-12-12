@@ -35,7 +35,7 @@ class RadioPublicationSourceContract(unittest.TestCase):
             "radio_operator_workspace_candidate.sql",
             "radio_publication_circulation_component.sql",
         )
-        package = (chr(10) * 2).join(
+        package = "-- Canonical production-source prerequisites, independently checked." + chr(10) + (ROOT / "candidates/radio_publication_circulation_v1/radio_canonical_prerequisites_candidate.sql").read_text(encoding="utf-8") + (chr(10) * 2) + (chr(10) * 2).join(
             f"-- Promoted source component {index}: {name}" + chr(10)
             + self.promote_held_component((ROOT / "candidates/radio_publication_circulation_v1" / name).read_text(encoding="utf-8"))
             for index, name in enumerate(component_names, start=1)
@@ -73,6 +73,27 @@ class RadioPublicationSourceContract(unittest.TestCase):
         self.assertIn("Radio source prerequisite missing: atlas.current_person_for_private_course_v1()", self.sql)
         self.assertIn("Radio source prerequisite missing: ledger.ledgers", self.sql)
         self.assertIn("Radio source prerequisite missing: reality.entities", self.sql)
+
+
+    def test_production_preflight_names_canonical_prerequisites_individually(self):
+        required = (
+            "atlas.current_person_for_private_course_v1()",
+            "reality.entities", "reality.auth_person_bindings", "reality.responsibility_relations",
+            "ledger.ledgers", "wnph.historical_works", "wnph.expressions",
+            "wnph.manifestations", "wnph.expression_manifestations", "wnph.rights_components",
+            "transcript_core.assets", "transcript_core.productions", "transcript_core.delivery_packages",
+            "transcript_core.delivery_package_artifacts", "auth.sessions", "storage.objects",
+            "public.transcript_core_path_workspace(text)",
+            "transcript_core.bind_verified_listening_delivery_artifact_v1",
+        )
+        for value in required:
+            self.assertIn(value, self.sql)
+        self.assertNotIn("current_setting('app.shared_course_clone'", self.sql)
+        self.assertIn("Radio prerequisite missing: WNPH rights components", self.sql)
+        self.assertIn("Radio prerequisite missing: WNPH rights determinations", self.sql)
+        self.assertIn("Radio prerequisite missing: Transcript Core productions", self.sql)
+        preflight = self.sql.split("$radio_canonical_prerequisites$;", 1)[0]
+        self.assertNotRegex(preflight, r"IF to_reg(?:class|procedure|namespace)\([^\n]+\) IS NULL OR")
 
     def test_reuses_canonical_wnph_identity_without_new_work_or_edition_registry(self):
         for relation in (
