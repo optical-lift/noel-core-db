@@ -45,6 +45,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 55
     steps:
+      - uses: actions/checkout@v4
+        with: {ref: main, persist-credentials: false}
       - name: Parse exact reviewed request
         id: request
         shell: bash
@@ -54,8 +56,6 @@ jobs:
           set -euo pipefail
           printf '%s' "$ISSUE_BODY" > "$RUNNER_TEMP/runtime-request.body"
           python3 scripts/atlas-fictional-request-parser.py --body "$RUNNER_TEMP/runtime-request.body" --output "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
-        with: {ref: main, persist-credentials: false}
       - name: Install pinned Supabase CLI and authenticate image registry
         shell: bash
         env:
