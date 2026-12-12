@@ -1443,6 +1443,24 @@ if [[ "$(basename "$candidate_migration")" = "20261210220000_atlas_person_capaci
   existing_person_capacity_guard_composed_probe=true
 fi
 
+
+# Exact held production-installation candidate for the previously accepted composed Person capacity source.
+if [[ "$(basename "$candidate_migration")" = "20261212162000_atlas_person_capacity_extraction_lifecycle_v1.sql" ]]; then
+  if [ "$lane" != atlas ] || [ -z "$candidate_fixture" ] || [ -n "$candidate_validation" ] ||
+     [ "$(git -C candidate rev-parse HEAD)" != "bc4cfa9251b0df4dcec4ef08c37f40a7dabe093c" ] ||
+     [ "$(git hash-object "$candidate_migration")" != "7ac152da410c650fc4b30d73fb1620ff921d004f" ] ||
+     [ "$(git hash-object "$candidate_fixture")" != "78a163e06573a85fbdaf7c4e62dfbd0dfe4ccd5d" ] ||
+     [ "$(git hash-object "$guard_correction_proof")" != "823887cd2002aeca839dced7070d94a49f13e708" ] ||
+     [ "$(git hash-object "$repo_root/scripts/validate-atlas-c1-signed-http.py")" != "1b82e698705e473280f1fc55b0e762bce243effb" ] ||
+     [ "$(git hash-object "$repo_root/scripts/validate-atlas-work-prerequisite-signed-http.py")" != "eb3bbfb45848a7fca90cc503e153f1451d8d7471" ] ||
+     [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ]; then
+    echo 'REFUSE unpinned or privileged composed Person capacity installation-candidate clone proof' >&2
+    exit 2
+  fi
+  existing_person_capacity_guard_composed_probe=true
+fi
+
+
 # Exact native plan transition, held scratch candidate only.
 native_plan_transition_proof="$repo_root/candidates/atlas/atlas_personal_connected_task_creation_v1/validate_signed_native_plan_transition.py"
 if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_atlas_native_plan_transition_(baseline|consolidated)_clone_only_v1[.]sql$ ]]; then
