@@ -35,8 +35,8 @@ class RadioPublicationSourceContract(unittest.TestCase):
             "radio_operator_workspace_candidate.sql",
             "radio_publication_circulation_candidate.sql",
         )
-        package = "\\n\\n".join(
-            f"-- Extracted source component {index}: {name}\\n"
+        package = (chr(10) * 2).join(
+            f"-- Extracted source component {index}: {name}" + chr(10)
             + (ROOT / "candidates/radio_publication_circulation_v1" / name).read_text(encoding="utf-8")
             for index, name in enumerate(component_names, start=1)
         )
