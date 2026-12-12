@@ -2,6 +2,7 @@ import Foundation
 import AppKit
 import CoreGraphics
 import CoreText
+import Darwin
 
 struct WrittenUnit: Decodable {
     let sequence: Int
@@ -67,7 +68,7 @@ func render(_ edition: WrittenEdition) throws -> Data {
     let mutablePDF = NSMutableData()
     var mediaBox = CGRect(x: 0, y: 0, width: 612, height: 792)
     guard let consumer = CGDataConsumer(data: mutablePDF as CFMutableData),
-          let context = CGContext(consumer: consumer, mediaBox: &mediaBox, nil) else {
+          let context = CGContext(consumer: consumer, mediaBox: &mediaBox, auxiliaryInfo: metadata) else {
         throw NSError(domain: "WrittenPDF", code: 2, userInfo: [NSLocalizedDescriptionKey: "PDF context unavailable"])
     }
     let subject = "Work \(edition.workId); Expression \(edition.expressionId); Edition \(edition.manifestationId); Revision \(edition.manuscriptRevisionId)"
@@ -79,7 +80,7 @@ func render(_ edition: WrittenEdition) throws -> Data {
     let framesetter = CTFramesetterCreateWithAttributedString(attributed)
     var offset = 0
     while offset < attributed.length {
-        context.beginPDFPage(metadata)
+        context.beginPDFPage(nil)
         let rect = CGRect(x: 54, y: 54, width: 504, height: 684)
         let path = CGPath(rect: rect, transform: nil)
         let frame = CTFramesetterCreateFrame(framesetter, CFRange(location: offset, length: 0), path, nil)
