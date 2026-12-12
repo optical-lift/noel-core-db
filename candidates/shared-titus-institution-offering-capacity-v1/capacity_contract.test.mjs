@@ -86,6 +86,11 @@ test("catalog signatures normalize oidvector order and failures expose bounded S
   assert.match(pgTest,/obsolete truncated release identifier/);
   assert.match(pgTest,/missing authenticated grant/);
   assert.match(pgTest,/unauthorized anonymous grant/);
+  assert.match(runner,/function parseCapacityCatalogFailure/);
+  assert.match(runner,/onCatalogFailure\(failure\)/);
+  assert.match(runner,/capacity catalog postconditions failed/);
+  assert.match(strictRunnerTest,/catalog SQLSTATE failure is allowlisted/);
+  assert.match(strictRunnerTest,/before reload/);
 });
 test("admission revalidates exact consent/appointment and serializes on Offering row",()=>{
   assert.match(sql,/SELECT \* INTO o FROM atlas\.teaching_course_offerings WHERE id=p_offering FOR UPDATE/);

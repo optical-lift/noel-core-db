@@ -17,7 +17,7 @@ function harness({failOverlay=false,receipt=true,inboxMode="normal",readinessMod
   const offering=uid(500),teacherOfferId=uid(501),unit=uid(502),otherOffering=uid(503),otherTeacherOffer=uid(504);
   const otherParticipant={actor:actor(5),learnerOfferId:uid(505),teacherOfferId:otherTeacherOffer,accepted:true};
   const expectedSessions=Array.from({length:15},(_,i)=>({occurrenceId:uid(600+i)}));
-  const commands=[],readiness=[],requests=[],invitationRecords=[],calendarRestores=[],stages=[],completedPhases=[],diagnostics=[],catalogWitnesses=[];
+  const commands=[],readiness=[],requests=[],invitationRecords=[],calendarRestores=[],stages=[],completedPhases=[],diagnostics=[],catalogWitnesses=[],catalogFailures=[];
   let firstLearnerOffer;
   let editionReads=0;
   const rpc=async(a,name,args={})=>{
@@ -99,6 +99,11 @@ function harness({failOverlay=false,receipt=true,inboxMode="normal",readinessMod
       return "";
     }
     if(name==="psql"&&args.at(-1)==="/pinned/postconditions.sql"){
+      if(catalogMode==="failure"){
+        const error=new Error("psql failed");
+        error.stderr="psql:postconditions.sql:59: ERROR:  P0001: TITUS_CAPACITY_CATALOG_ASSERTION assertion=rpc_exact_signature operation=shared_teaching_institution_offering_capacity_set_self_api_v1 sqlstate=P0001\\n";
+        throw error;
+      }
       return catalogMode==="wrong-name"
         ?"PASS capacity RPC identifier catalog witness max_identifier_length=63 rpc_count=3 seat_release_name_bytes=61\n"
         :"PASS capacity RPC identifier catalog witness max_identifier_length=63 rpc_count=4 seat_release_name_bytes=61\n";
@@ -130,7 +135,7 @@ function harness({failOverlay=false,receipt=true,inboxMode="normal",readinessMod
       institutionAccountAdmissionTermination:true,teacherAppointmentTermination:true,deliveryRightRevocation:true,finalRowStateWitness:true}:{};
   };
   fixture.sealedClasses=[{unitId:unit,revisionId:uid(701),activityId:uid(702),body:"fixture"}];
-  return {fixture,commands,readiness,requests,stages,completedPhases,diagnostics,catalogWitnesses,rpc,command,createSignedLocalLearner,capacityProbe,calendarRestores,get editionReads(){return editionReads;},
+  return {fixture,commands,readiness,requests,stages,completedPhases,diagnostics,catalogWitnesses,catalogFailures,rpc,command,createSignedLocalLearner,capacityProbe,calendarRestores,get editionReads(){return editionReads;},
     async execute(){return runTwoPhaseSignedCapacityClone({projectDir:"/allocated/clone",dbUrl:db,
       capacitySqlPath:"/pinned/capacity.sql",expectedCapacitySqlSha256:digest,
       postconditionsSqlPath:"/pinned/postconditions.sql",expectedPostconditionsSqlSha256:postDigest,rpc,fixture,
@@ -141,7 +146,8 @@ function harness({failOverlay=false,receipt=true,inboxMode="normal",readinessMod
       verifyPersonalTeachingCompatibility:async()=>{},pause:async()=>{},readinessOptions:{deadlineMs:10,requestTimeoutMs:2},
       onStage:stage=>stages.push(stage),onPhaseComplete:stage=>completedPhases.push(stage),
       onReadinessDiagnostic:diagnostic=>diagnostics.push(diagnostic),
-      onCatalogWitness:witness=>catalogWitnesses.push(witness),capacityProbe});}};
+      onCatalogWitness:witness=>catalogWitnesses.push(witness),
+      onCatalogFailure:failure=>catalogFailures.push(failure),capacityProbe});}};
 }
 
 test("two-phase runner applies only after pre-capacity material, readiness, and exact receipt",async()=>{
@@ -174,6 +180,19 @@ test("two-phase runner stops before signed acceptance after overlay failure",asy
 test("incorrect exact-name catalog witness prevents reload and all signed readiness",async()=>{
   const h=harness({catalogMode:"wrong-name"});
   await assert.rejects(h.execute(),/exact capacity RPC catalog identifier witness required/);
+  assert.deepEqual(h.completedPhases,["capacity-install"]);
+  assert.equal(h.commands.some(x=>x.args.some(a=>String(a).includes("NOTIFY pgrst"))),false);
+  assert.equal(h.readiness.length,0);
+});
+
+test("catalog SQLSTATE failure is allowlisted, preserved, and stops before reload",async()=>{
+  const h=harness({catalogMode:"failure"});
+  await assert.rejects(h.execute(),/capacity catalog postconditions failed/);
+  assert.deepEqual(h.catalogFailures,[{
+    assertion:"rpc_exact_signature",
+    operation:"shared_teaching_institution_offering_capacity_set_self_api_v1",
+    sqlstate:"P0001"
+  }]);
   assert.deepEqual(h.completedPhases,["capacity-install"]);
   assert.equal(h.commands.some(x=>x.args.some(a=>String(a).includes("NOTIFY pgrst"))),false);
   assert.equal(h.readiness.length,0);

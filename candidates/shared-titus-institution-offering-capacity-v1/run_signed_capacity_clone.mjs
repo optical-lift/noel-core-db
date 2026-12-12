@@ -27,6 +27,63 @@ const CAPACITY_ENDPOINTS={
   admit:"shared_teaching_institution_participant_admit_self_api_v1",
   release:"shared_teaching_institution_offering_seat_release_self_api_v1"
 };
+const CATALOG_ASSERTION_OPERATIONS={
+  capacity_column:["none"],capacity_constraint:["none"],
+  rpc_identifier_length:[
+    "shared_teaching_institution_offering_capacity_set_self_api_v1",
+    "shared_teaching_institution_offering_capacity_read_self_api_v1",
+    "shared_teaching_institution_participant_admit_self_api_v1",
+    "shared_teaching_institution_offering_seat_release_self_api_v1"
+  ],
+  rpc_exact_signature:[
+    "shared_teaching_institution_offering_capacity_set_self_api_v1",
+    "shared_teaching_institution_offering_capacity_read_self_api_v1",
+    "shared_teaching_institution_participant_admit_self_api_v1",
+    "shared_teaching_institution_offering_seat_release_self_api_v1"
+  ],
+  obsolete_release_identifier:["shared_teaching_institution_offering_seat_release_self_api_v1"],
+  authenticated_execute:[
+    "shared_teaching_institution_offering_capacity_set_self_api_v1(uuid,integer,uuid)",
+    "shared_teaching_institution_offering_capacity_read_self_api_v1(uuid)",
+    "shared_teaching_institution_participant_admit_self_api_v1(uuid,uuid,uuid,uuid)",
+    "shared_teaching_institution_offering_seat_release_self_api_v1(uuid,uuid,uuid)"
+  ],
+  anonymous_nonexecution:[
+    "shared_teaching_institution_offering_capacity_set_self_api_v1(uuid,integer,uuid)",
+    "shared_teaching_institution_offering_capacity_read_self_api_v1(uuid)",
+    "shared_teaching_institution_participant_admit_self_api_v1(uuid,uuid,uuid,uuid)",
+    "shared_teaching_institution_offering_seat_release_self_api_v1(uuid,uuid,uuid)"
+  ],
+  function_volatility:[
+    "shared_teaching_scheduled_class_discovery_self_api_v1",
+    "shared_teaching_institution_offering_capacity_read_self_api_v1"
+  ],
+  history_rls:[
+    "atlas.teaching_course_offering_capacity_events_v1",
+    "atlas.teaching_course_offering_admission_events_v1",
+    "atlas.teaching_course_offering_seat_release_events_v1"
+  ],
+  history_acl:[
+    "atlas.teaching_course_offering_capacity_events_v1",
+    "atlas.teaching_course_offering_admission_events_v1",
+    "atlas.teaching_course_offering_seat_release_events_v1"
+  ],
+  append_only_trigger:[
+    "atlas.teaching_course_offering_capacity_events_v1",
+    "atlas.teaching_course_offering_admission_events_v1",
+    "atlas.teaching_course_offering_seat_release_events_v1"
+  ],
+  foreign_key_integrity:["seat_release_admission","admission_learner_offer"],
+  occupancy_index:["offering_learner_person"],
+  historical_person_re_admission:["occupancy_index"]
+};
+function parseCapacityCatalogFailure(stderr){
+  const matches=[...String(stderr??"").matchAll(/ERROR:\s+([0-9A-Z]{5}):\s+TITUS_CAPACITY_CATALOG_ASSERTION assertion=([a-z_]+) operation=([a-z0-9_.(),]+) sqlstate=([0-9A-Z]{5})/g)];
+  if(matches.length!==1)return null;
+  const [,actualSqlstate,assertion,operation,messageSqlstate]=matches[0];
+  if(actualSqlstate!==messageSqlstate||!CATALOG_ASSERTION_OPERATIONS[assertion]?.includes(operation))return null;
+  return {assertion,operation,sqlstate:actualSqlstate};
+}
 const readinessClass=(status,body)=>{
   const code=typeof body?.code==="string"&&/^(?:[A-Z0-9]{5,8}|PGRST[0-9]{3})$/.test(body.code)?body.code:"none";
   if(code==="PGRST202")return {code,classification:"schema_cache_not_ready"};
@@ -126,7 +183,8 @@ export async function runTwoPhaseSignedCapacityClone({
   postconditionsSqlPath,expectedPostconditionsSqlSha256,
   rpc,fixture,createSignedLocalLearner,assertLocalLoopback,restoreFixtureCalendarBindings,
   readHistory,readOriginalEditions,assertHistoryMutationDenied,verifyPersonalTeachingCompatibility,command=execFileSync,readBytes=readFileSync,
-  fetchImpl=fetch,pause,capacityProbe=verifyOfferingCapacity,onStage=()=>{},onPhaseComplete=()=>{},onCatalogWitness=()=>{},onReadinessDiagnostic=()=>{},readinessOptions={}
+  fetchImpl=fetch,pause,capacityProbe=verifyOfferingCapacity,onStage=()=>{},onPhaseComplete=()=>{},onCatalogWitness=()=>{},
+  onCatalogFailure=()=>{},onReadinessDiagnostic=()=>{},readinessOptions={}
 }){
   assertLoopbackDatabase(dbUrl);
   assert.equal(typeof assertLocalLoopback,"function","harness loopback assertion is required");
@@ -211,9 +269,17 @@ export async function runTwoPhaseSignedCapacityClone({
   });
   onPhaseComplete("capacity-install");
   onStage("capacity-catalog");
-  const catalogWitness=String(command("psql",[dbUrl,"-X","-qAt","-v","ON_ERROR_STOP=1","-f",postPath],{
-    cwd:projectDir,encoding:"utf8",stdio:["ignore","pipe","pipe"]
-  })).trim();
+  let catalogOutput;
+  try{
+    catalogOutput=command("psql",[dbUrl,"-X","-qAt","-v","ON_ERROR_STOP=1","-f",postPath],{
+      cwd:projectDir,encoding:"utf8",stdio:["ignore","pipe","pipe"]
+    });
+  }catch(error){
+    const failure=parseCapacityCatalogFailure(error?.stderr);
+    if(failure)onCatalogFailure(failure);
+    throw new Error("capacity catalog postconditions failed");
+  }
+  const catalogWitness=String(catalogOutput).trim();
   const catalogMatch=/^PASS capacity RPC identifier catalog witness max_identifier_length=([1-9][0-9]{0,2}) rpc_count=4 seat_release_name_bytes=61$/.exec(catalogWitness);
   assert(catalogMatch&&Number(catalogMatch[1])>=61,
     "exact capacity RPC catalog identifier witness required before PostgREST reload");
