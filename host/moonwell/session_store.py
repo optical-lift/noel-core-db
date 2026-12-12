@@ -116,5 +116,8 @@ class MacLoginKeychain:
     def revoke_producer_session(self, session_id: str) -> None:
         self.delete(f"producer-session:{session_id}")
 
+    def get_worker_credential(self) -> bytes:
+        return self.get("worker-runtime-credential")
+
     def get_callback_credential(self) -> bytes:
         return self.get("callback-runtime-credential")
