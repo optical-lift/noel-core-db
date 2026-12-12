@@ -191,10 +191,12 @@ INSERT INTO titus.radio_stations_v1(station_id,ledger_id,title,established_at)
  VALUES('f6000000-0000-4000-8000-000000000002','88888888-8888-4888-8888-888888888888','Second fictional institution',clock_timestamp()-interval '1 day');
 INSERT INTO titus.radio_programs_v1(program_id,station_id,title,established_at) VALUES
  ('f7000000-0000-4000-8000-000000000001','f3000000-0000-4000-8000-000000000001','Fictional audio program',clock_timestamp()-interval '1 day'),
- ('f7000000-0000-4000-8000-000000000002','f6000000-0000-4000-8000-000000000002','Fictional written program',clock_timestamp()-interval '1 day');
+ ('f7000000-0000-4000-8000-000000000002','f6000000-0000-4000-8000-000000000002','Fictional written program',clock_timestamp()-interval '1 day'),
+ ('f7000000-0000-4000-8000-000000000003','f3000000-0000-4000-8000-000000000001','Fictional alternate audio program',clock_timestamp()-interval '1 day');
 INSERT INTO titus.radio_subscriptions_v1(subscription_id,station_id,ledger_id,program_id,person_id,issuer_person_id,source_receipt,accepted_at) VALUES
  ('f7000000-0000-4000-8000-000000000011','f3000000-0000-4000-8000-000000000001','77777777-7777-4777-8777-777777777777','f7000000-0000-4000-8000-000000000001','dddddddd-dddd-4ddd-8ddd-dddddddddddd','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','fictional-audio-subscription',clock_timestamp()-interval '1 hour'),
- ('f7000000-0000-4000-8000-000000000012','f6000000-0000-4000-8000-000000000002','88888888-8888-4888-8888-888888888888','f7000000-0000-4000-8000-000000000002','dddddddd-dddd-4ddd-8ddd-dddddddddddd','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee','fictional-written-subscription',clock_timestamp()-interval '1 hour');
+ ('f7000000-0000-4000-8000-000000000012','f6000000-0000-4000-8000-000000000002','88888888-8888-4888-8888-888888888888','f7000000-0000-4000-8000-000000000002','dddddddd-dddd-4ddd-8ddd-dddddddddddd','eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee','fictional-written-subscription',clock_timestamp()-interval '1 hour'),
+ ('f7000000-0000-4000-8000-000000000013','f3000000-0000-4000-8000-000000000001','77777777-7777-4777-8777-777777777777','f7000000-0000-4000-8000-000000000003','dddddddd-dddd-4ddd-8ddd-dddddddddddd','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','fictional-second-audio-program-subscription',clock_timestamp()-interval '1 hour');
 INSERT INTO wnph.historical_works(id,canonical_key,canonical_label) VALUES
  ('f9000000-0000-4000-8000-000000000001','fictional-audio-work','Fictional audio Work'),
  ('f9000000-0000-4000-8000-000000000002','fictional-written-work','Fictional written Work');
@@ -237,6 +239,7 @@ BEGIN
  OR a->>'personId' IS DISTINCT FROM 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
  THEN RAISE EXCEPTION 'first publisher workspace did not return exact audio candidate: %',a; END IF;
  PERFORM public.titus_radio_stage_edition_self_api_v1('77777777-7777-4777-8777-777777777777','f7000000-0000-4000-8000-000000000001','f9000000-0000-4000-8000-000000000001','f9000000-0000-4000-8000-000000000011','f9000000-0000-4000-8000-000000000021','f9000000-0000-4000-8000-000000000091','f9000000-0000-4000-8000-000000000061','f9000000-0000-4000-8000-000000000101');
+ PERFORM public.titus_radio_stage_edition_self_api_v1('77777777-7777-4777-8777-777777777777','f7000000-0000-4000-8000-000000000003','f9000000-0000-4000-8000-000000000001','f9000000-0000-4000-8000-000000000011','f9000000-0000-4000-8000-000000000021','f9000000-0000-4000-8000-000000000091','f9000000-0000-4000-8000-000000000061','f9000000-0000-4000-8000-000000000103');
 END $publisher_workspace_a$;
 SET LOCAL request.jwt.claims='{"sub":"eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee","session_id":"5eeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"}';
 DO $publisher_workspace_b$
@@ -258,17 +261,23 @@ DECLARE r jsonb;
 BEGIN
  r:=public.titus_radio_publish_edition_self_api_v1('77777777-7777-4777-8777-777777777777','f7000000-0000-4000-8000-000000000001','f9000000-0000-4000-8000-000000000001','f9000000-0000-4000-8000-000000000011','f9000000-0000-4000-8000-000000000021','f9000000-0000-4000-8000-000000000091','f9000000-0000-4000-8000-000000000061','f9000000-0000-4000-8000-000000000111');
  IF r->>'published' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'explicit audio Publish failed'; END IF;
+ r:=public.titus_radio_publish_edition_self_api_v1('77777777-7777-4777-8777-777777777777','f7000000-0000-4000-8000-000000000003','f9000000-0000-4000-8000-000000000001','f9000000-0000-4000-8000-000000000011','f9000000-0000-4000-8000-000000000021','f9000000-0000-4000-8000-000000000091','f9000000-0000-4000-8000-000000000061','f9000000-0000-4000-8000-000000000113');
+ IF r->>'published' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'second publication of same Edition failed'; END IF;
 END $publish_audio$;
 SET LOCAL request.jwt.claims='{"sub":"cccccccc-cccc-4ccc-8ccc-cccccccccccc","session_id":"5ccccccc-cccc-4ccc-8ccc-cccccccccccc"}';
 DO $audio_listener$
 DECLARE r jsonb;cursor_state jsonb;
 BEGIN
  r:=public.titus_radio_catalog_self_api_v1(NULL);
- IF jsonb_array_length(r->'publications')<>1 OR r->'publications'->0->>'artifactRole'<>'listening_mp3' THEN RAISE EXCEPTION 'published audio did not enter authorized catalog'; END IF;
- r:=public.titus_radio_authorize_playback_self_api_v1((r->'publications'->0->>'publicationId')::uuid);
+ IF jsonb_array_length(r->'publications')<>2 OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements(r->'publications') q WHERE q->>'artifactRole'='listening_mp3' AND q->>'programId'='f7000000-0000-4000-8000-000000000003') THEN RAISE EXCEPTION 'same Edition publication missing from authorized catalog'; END IF;
+ SELECT x INTO r FROM jsonb_array_elements(r->'publications') x WHERE x->>'programId'='f7000000-0000-4000-8000-000000000001';
+ r:=public.titus_radio_authorize_playback_self_api_v1((r->>'publicationId')::uuid);
  IF r->>'mimeType'<>'audio/mpeg' OR r->>'storageBucket'<>'generated-renders' THEN RAISE EXCEPTION 'subscriber playback permit missing'; END IF;
  cursor_state:=public.titus_radio_listening_cursor_self_api_v1((r->>'publicationId')::uuid,42.125);
- IF cursor_state->>'positionSeconds'<>'42.125' OR cursor_state->>'isPlaybackEvidence'<>'false' THEN RAISE EXCEPTION 'canonical cursor failed'; END IF;
+ IF cursor_state->>'positionSeconds'<>'42.125' OR cursor_state->>'isPlaybackEvidence'<>'false' OR cursor_state->>'editionId'<>'f9000000-0000-4000-8000-000000000021' THEN RAISE EXCEPTION 'canonical Edition cursor failed'; END IF;
+ SELECT x INTO r FROM jsonb_array_elements(public.titus_radio_catalog_self_api_v1(NULL)->'publications') x WHERE x->>'programId'='f7000000-0000-4000-8000-000000000003';
+ cursor_state:=public.titus_radio_listening_cursor_self_api_v1((r->>'publicationId')::uuid,NULL);
+ IF cursor_state->>'positionSeconds'<>'42.125' OR cursor_state->>'editionId'<>'f9000000-0000-4000-8000-000000000021' OR cursor_state->>'isPlaybackEvidence'<>'false' THEN RAISE EXCEPTION 'cursor did not continue across publications of one Edition'; END IF;
  IF NOT public.titus_radio_private_artifact_storage_access_self_v1('generated-renders','fictional/audio.mp3') THEN RAISE EXCEPTION 'private audio Storage authorization denied'; END IF;
 END $audio_listener$;
 SET LOCAL request.jwt.claims='{"sub":"eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee","session_id":"5eeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"}';
@@ -283,7 +292,7 @@ DO $written_listener$
 DECLARE r jsonb;
 BEGIN
  r:=public.titus_radio_catalog_self_api_v1(NULL);
- IF jsonb_array_length(r->'publications')<>2 OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements(r->'publications') x WHERE x->>'artifactRole'='written_pdf') THEN RAISE EXCEPTION 'written publication missing from subscriber catalog'; END IF;
+ IF jsonb_array_length(r->'publications')<>3 OR NOT EXISTS(SELECT 1 FROM jsonb_array_elements(r->'publications') x WHERE x->>'artifactRole'='written_pdf') THEN RAISE EXCEPTION 'written publication missing from subscriber catalog'; END IF;
  SELECT x INTO r FROM jsonb_array_elements(r->'publications') x WHERE x->>'artifactRole'='written_pdf';
  r:=public.titus_radio_authorize_written_read_self_api_v1((r->>'publicationId')::uuid);
  IF r->>'mimeType'<>'application/pdf' OR NOT public.titus_radio_private_artifact_storage_access_self_v1('generated-renders','fictional/written.pdf')
