@@ -1,0 +1,9 @@
+# Prospective registration — historical date-only evidence correction
+
+Scope: Noel private human observation only. This candidate replaces one predicate in the existing packet guard installed by migration 20261211155749. No data changes, new privileges, new tables or diagnostic operations.
+
+Previously every observation with NULL observed_at blocked every future prospective packet for that study/subject. An exact clock time is not necessary when the observation is a locked retrospective transcript explicitly linked to a preserved prior-day source packet. The correction exempts only such earlier-day observations: exact source packet ID, same study and subject, same timezone, same declared date, matching non-null testimony, retrospective provenance, admitted source kind and fidelity, locked nonfixture status. All unknown or inconsistent links remain blocking. A target-day packet or timestamp still blocks. Existing recording-time, backdating, consent, scope, append-only and parent-kind rules remain unchanged.
+
+This is a day-level provenance check, not independent verification that a reported event happened or a certification of experimental blinding. It does not invent observed_at or retrospectively promote prior readings. Unlinked observations remain conservatively blocking until an explicitly governed provenance resolution exists. No new concurrency guarantee is claimed.
+
+Validation: rerun the released private-human proof unchanged, followed by a disposable synthetic prior-day NULL-time success case and negative cases (missing/malformed link, mismatched date, body and subject, exact target-day timestamp, target-day outcome). All proof records roll back; no participant data enters source or tests. The existing protected production-schema clone and exact owner release procedures apply.
