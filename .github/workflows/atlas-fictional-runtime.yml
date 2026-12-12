@@ -9,6 +9,21 @@ concurrency:
   group: atlas-fictional-runtime
   cancel-in-progress: false
 jobs:
+  source-contract:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify fictional runtime source contract
+        run: |
+          set -euo pipefail
+          python3 -m py_compile scripts/atlas_fictional_runtime.py scripts/test_atlas-fictional-runtime-contract.py
+          python3 scripts/test_atlas-fictional-runtime-contract.py
+          node --check scripts/atlas_fictional_browser_test.mjs
+          bash -n scripts/atlas-fictional-schema-restore.sh
+
   runtime:
     if: >-
       github.event_name == 'issues' &&
