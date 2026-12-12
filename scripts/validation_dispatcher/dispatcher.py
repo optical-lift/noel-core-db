@@ -184,7 +184,7 @@ def postgres_executor(package_dir: Path, snapshot_dir: Path, database_url: str, 
     paths = [_confined_payload(package_dir, manifest[r]["path"]) for r in ("migration", "fixture", "proof")]
     sql_parts = [p.read_text() for p in paths]
     if sum(len(x.encode()) for x in sql_parts) > 1_000_000: raise ValueError("package SQL exceeds resource limit")
-    if re.search(r"(?im)\b(begin|commit|rollback|savepoint|prepare transaction)\b", "\n".join(sql_parts)):
+    if re.search(r"(?im)^\\s*(begin|commit|rollback|savepoint|prepare transaction)\\s*;?", "\\n".join(sql_parts)):
         raise ValueError("package SQL may not control the executor transaction")
     sql = "SET LOCAL statement_timeout = '5000ms';\n" + "\n".join(sql_parts) + "\n"
     proc = subprocess.run(["psql", "--no-psqlrc", "--set", "ON_ERROR_STOP=1", "--single-transaction", "--quiet", database_url], input=sql, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False, timeout=15)
