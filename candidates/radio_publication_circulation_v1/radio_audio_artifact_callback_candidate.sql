@@ -25,7 +25,7 @@ CREATE FUNCTION transcript_core_callback_v1.private_complete_and_admit_radio_aud
  p_job_id uuid,p_attempt integer,p_lease_id uuid,p_ledger_id uuid,
  p_work_id uuid,p_expression_id uuid,p_manifestation_id uuid,
  p_master_ordinal integer,p_delivery_profile_id uuid,p_profile_rule_version text,
- p_profile_configuration jsonb,p_timeline_manifest jsonb,p_evidence jsonb
+ p_profile_configuration jsonb,p_timeline_manifest jsonb,p_evidence jsonb,p_output jsonb
 ) RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER
 SET search_path TO pg_catalog AS $radio_audio_admission$
 DECLARE worker_id uuid; job transcript_core.processing_jobs%ROWTYPE;
@@ -42,6 +42,7 @@ BEGIN
   OR p_lease_id IS NULL OR p_ledger_id IS NULL OR p_work_id IS NULL
   OR p_expression_id IS NULL OR p_manifestation_id IS NULL OR
   p_master_ordinal IS DISTINCT FROM 1 OR p_delivery_profile_id IS NULL
+  OR jsonb_typeof(p_output) IS DISTINCT FROM 'object'
  THEN RAISE EXCEPTION 'exact leased Radio audio completion required' USING ERRCODE='22023'; END IF;
 
  SELECT c.worker_id INTO worker_id FROM transcript_core.outbound_callback_principals_v1 c
@@ -95,13 +96,14 @@ BEGIN
  THEN RAISE EXCEPTION 'current outbound job lease required' USING ERRCODE='42501'; END IF;
  IF job.outbound_revision_id IS DISTINCT FROM (p_evidence->>'manuscriptRevisionId')::uuid
   OR job.outbound_profile_id IS DISTINCT FROM p_delivery_profile_id
-  OR job.outbound_input_sha256 IS DISTINCT FROM p_evidence->>'export_id'
+  OR job.outbound_input_sha256 IS DISTINCT FROM p_output->>'inputSha256'
+  OR p_output->>'exportId' IS DISTINCT FROM p_evidence->>'export_id'
  THEN RAISE EXCEPTION 'completion evidence does not match assigned source job' USING ERRCODE='23514'; END IF;
 
- native_receipt:=transcript_core.complete_verified_listening_with_job_internal_v1(
+ native_receipt:=transcript_core_callback_v1.private_complete_outbound_listening_v1(
   job.outbound_production_id,job.outbound_revision_id,p_master_ordinal,
   p_delivery_profile_id,p_profile_rule_version,p_profile_configuration,
-  p_timeline_manifest,p_evidence,p_job_id,p_attempt,p_lease_id);
+  p_timeline_manifest,p_evidence,p_job_id,p_attempt,p_lease_id,p_output);
  receipt_sha:=encode(sha256(convert_to(native_receipt::text,'UTF8')),'hex');
  package_id:=(native_receipt#>>'{binding,delivery_package_id}')::uuid;
  asset_id:=(native_receipt#>>'{binding,asset_id}')::uuid;
@@ -146,7 +148,7 @@ END
 $radio_audio_admission$;
 
 REVOKE ALL ON FUNCTION transcript_core_callback_v1.private_complete_and_admit_radio_audio_v1(
- uuid,integer,uuid,uuid,uuid,uuid,uuid,integer,uuid,text,jsonb,jsonb,jsonb)
+ uuid,integer,uuid,uuid,uuid,uuid,uuid,integer,uuid,text,jsonb,jsonb,jsonb,jsonb)
  FROM PUBLIC,anon,authenticated,service_role,transcript_core_private_callback_runtime_v1,
  transcript_core_moonwell_job_runtime_v1;
 GRANT EXECUTE ON FUNCTION transcript_core_callback_v1.private_complete_and_admit_radio_audio_v1(
