@@ -1,0 +1,26 @@
+name: Canonical-main Radio publication source contract
+
+on:
+  pull_request:
+    paths:
+      - 'candidates/radio_publication_circulation_v1/**'
+      - 'tests/test_radio_publication_source_contract.py'
+      - '.github/workflows/radio-publication-canonical-source.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  source-contract:
+    if: github.repository == 'optical-lift/noel-core-db'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check pglast==8.7
+      - run: python -m unittest discover -s tests -p test_radio_publication_source_contract.py -v
