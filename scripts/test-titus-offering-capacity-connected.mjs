@@ -41,7 +41,7 @@ const fetch=async(url,options={})=>{
  const capacityEndpoints=new Set(['shared_teaching_institution_offering_capacity_set_self_api_v1',
   'shared_teaching_institution_offering_capacity_read_self_api_v1',
   'shared_teaching_institution_participant_admit_self_api_v1',
-  'shared_teaching_institution_participant_release_seat_self_api_v1']);
+  'shared_teaching_institution_offering_seat_release_self_api_v1']);
  if(capacityEndpoints.has(name)&&!readinessComplete){
   globalThis.__CAPACITY_LAST_READINESS__={name,actor:actor.sub,args};
   assert(schemaReloaded,'signed capacity readiness follows schema reload');
@@ -60,7 +60,7 @@ const fetch=async(url,options={})=>{
     shared_teaching_institution_offering_capacity_set_self_api_v1:{p_offering:fixture.offering,p_learner_capacity:20,p_request:'00000000-0000-4000-8000-000000000007'},
     shared_teaching_institution_offering_capacity_read_self_api_v1:{p_offering:fixture.offering},
     shared_teaching_institution_participant_admit_self_api_v1:{p_offering:fixture.offering,p_teacher_offer:fixture.teacherOffer,p_learner_offer:firstOffer,p_request:'00000000-0000-4000-8000-000000000008'},
-    shared_teaching_institution_participant_release_seat_self_api_v1:{p_offering:fixture.offering,p_admission_event:'00000000-0000-4000-8000-000000000009',p_request:'00000000-0000-4000-8000-00000000000a'}
+    shared_teaching_institution_offering_seat_release_self_api_v1:{p_offering:fixture.offering,p_admission_event:'00000000-0000-4000-8000-000000000009',p_request:'00000000-0000-4000-8000-00000000000a'}
    };
    assert.deepEqual(args,expected[name],'outsider readiness uses exact valid fictional Offering and participation identities');
   }
@@ -115,7 +115,8 @@ const execFileSync=(bin,args,options={})=>{
   }
   if(file.endsWith('/postconditions.sql')){assert(sqlApplied,'catalog postconditions follow SQL installation');
    assert.equal(schemaReloaded,false,'catalog postconditions precede PostgREST reload');
-   assert.equal(readinessSeen.length,0,'no public readiness call precedes catalog verification and schema reload');postconditions=true;}
+   assert.equal(readinessSeen.length,0,'no public readiness call precedes catalog verification and schema reload');postconditions=true;
+   return 'PASS capacity RPC identifier catalog witness max_identifier_length=63 rpc_count=4 seat_release_name_bytes=61\\n';}
   return '';
  }
  if(joined.includes("NOTIFY pgrst, 'reload schema'")){assert(sqlApplied&&postconditions);schemaReloaded=true;return '';}
@@ -184,6 +185,8 @@ globalThis.__TITUS_CAPACITY_REGRESSION_DEPS__={
   verifyPersonalTeachingCompatibility({rpc,fixture:scenario,institutionInvitations}),
 };
 `);
+const preloadSyntax=spawnSync('node',['--check',preload],{encoding:'utf8'});
+assert.equal(preloadSyntax.status,0,preloadSyntax.stderr);
 try{
  const driver=path.join(overlay,'candidates/shared-titus-institution-delivery-rights-v1/run_institution_scenario.mjs');
  const originalCwd=process.cwd(),originalLog=console.log,originalError=console.error;
@@ -193,8 +196,8 @@ try{
   process.on('uncaughtException',error=>{process.stderr.write(String(error?.stack??error)+'\n');});
   await import(pathToFileURL(preload).href+'?race='+raceWinner);
   process.chdir(overlay);
-  const receipts=[],phaseReceipts=[];console.log=(...values)=>receipts.push(values.join(' '));
-  console.error=(...values)=>phaseReceipts.push(values.join(' '));
+  const receipts=[],phaseReceipts=[],catalogWitnesses=[];console.log=(...values)=>receipts.push(values.join(' '));
+  console.error=(...values)=>{const line=values.join(' ');if(line.startsWith('TITUS_CAPACITY_CATALOG_WITNESS '))catalogWitnesses.push(line);else phaseReceipts.push(line);};
   try{await import(pathToFileURL(driver).href+'?run='+raceWinner);}
   finally{console.log=originalLog;console.error=originalError;process.chdir(originalCwd);}
   assert.deepEqual(receipts,[
@@ -210,6 +213,9 @@ try{
    'TITUS_CAPACITY_PHASE stage=capacity-readiness result=passed',
    'TITUS_CAPACITY_PHASE stage=capacity-signed result=passed'
   ],'actual runner emits all five ordered phase receipts only after each operation succeeds');
+  assert.deepEqual(catalogWitnesses,[
+   'TITUS_CAPACITY_CATALOG_WITNESS max_identifier_length=63 rpc_count=4 seat_release_name_bytes=61'
+  ],'actual PostgreSQL catalog output produces one bounded exact-identifier witness');
   assert.deepEqual(globalThis.__CAPACITY_READINESS_SEEN__.filter(x=>x.actor===globalThis.__CAPACITY_FIXTURE__.administrator.sub).map(x=>x.name),[
    'shared_teaching_institution_offering_capacity_read_self_api_v1',
    'shared_teaching_institution_offering_capacity_read_self_api_v1'],
@@ -218,7 +224,7 @@ try{
    'shared_teaching_institution_offering_capacity_set_self_api_v1',
    'shared_teaching_institution_offering_capacity_read_self_api_v1',
    'shared_teaching_institution_participant_admit_self_api_v1',
-   'shared_teaching_institution_participant_release_seat_self_api_v1'],
+   'shared_teaching_institution_offering_seat_release_self_api_v1'],
    'all four new capacity endpoints produce independent signed outsider denials');
   assert(globalThis.__CAPACITY_READ_HISTORY_CALLS__>=2,'readiness compares fictional capacity history before and after denied calls');
  }
@@ -265,6 +271,11 @@ assert mod.validate_capacity_readiness_diagnostics(readiness)==[readiness]
 for invalid in [readiness+" token=secret",readiness.replace("attempt=4","attempt=1000"),readiness.replace("http_status=403","http_status=999"),"TITUS_CAPACITY_READINESS_DIAGNOSTIC raw=secret"]:
  assert mod.validate_capacity_readiness_diagnostics(invalid)==[],"unsafe readiness diagnostic must be dropped"
 print("PASS capacity phase and readiness diagnostics: exact ordered success markers and bounded classifications validated")
+catalog="TITUS_CAPACITY_CATALOG_WITNESS max_identifier_length=63 rpc_count=4 seat_release_name_bytes=61"
+assert mod.validate_capacity_catalog_witness(catalog)==[catalog]
+for invalid in [catalog.replace("rpc_count=4","rpc_count=3"),catalog+" identifier=secret",catalog.replace("max_identifier_length=63","max_identifier_length=60"),"TITUS_CAPACITY_CATALOG_WITNESS raw=secret"]:
+ assert mod.validate_capacity_catalog_witness(invalid)==[],"invalid catalog witness must be discarded"
+print("PASS bounded catalog identifier witness parser: exact runtime limit and four RPC identity proof required")
 `,path.join(overlay,'candidates/shared-titus-institution-delivery-rights-v1/validate-titus-institution-signed-local.py')],{encoding:'utf8'});
  assert.equal(receiptCases.status,0,receiptCases.stderr||receiptCases.stdout);
  console.log(receiptCases.stdout.trim());

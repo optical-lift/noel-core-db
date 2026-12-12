@@ -39,21 +39,21 @@ def main() -> None:
 
     request_fields = {
         "phase_one_composition": "90a7489ff0b032db091581b473b159d32e0881f9",
-        "capacity_candidate_sha": "0159815eab44dcafb6cdeafaac3bf247ead102b2",
-        "capacity_sql_blob": "aa81cda8c550892041f566b8caecf58bcaf75d7a",
-        "capacity_sql_sha256": "76520bb8643985c76d0ba32ddd5c552b467dea3a975d1d8b818baba03d60b867",
-        "capacity_postconditions_blob": "e7cb76810d1f84fecaa1163bc785429196f0f5ee",
-        "capacity_postconditions_sha256": "31cde623796e4350deffd078b3892760316cd6ce9587373cdab8da145be9339f",
-        "capacity_probe_blob": "5d4b8f2a2fe253151f20f10cb74190b3bea92d4d",
+        "capacity_candidate_sha": "34479c7d467162634f8e1bcd46924ae2f4ab8bfc",
+        "capacity_sql_blob": "369c71ae8500b7674a9699e3fa713a54c12a1467",
+        "capacity_sql_sha256": "c27dc4211395fe81c4e075d649fc99e93143a3448d91be29d55235a1ced10ad3",
+        "capacity_postconditions_blob": "48a173fb05ba337637ac51f1bd3c4ed01fac0e8e",
+        "capacity_postconditions_sha256": "a426fc9f8a050dcfb78f54e8eddf32ce0b4294ebb24cd9104070c5ea75fbab58",
+        "capacity_probe_blob": "53b68a43f529eddd977564805995a098810d34e8",
         "capacity_preparer_blob": "5e38d6dec68bf4bf8546eadcd6c338045db52707",
-        "capacity_runner_blob": "9e32ec92a46991d8008ee113d07735c25dc8dd3e",
-        "capacity_contract_blob": "80ae3eeebfcf915021722ae3267e2687a95c3ee2",
+        "capacity_runner_blob": "dc7766b68fba18a0d3d1e99749e6871ae730dcee",
+        "capacity_contract_blob": "98e098d24385021ec5facf8de28f157bd831d7da",
         "capacity_strict_probe_blob": "1354b6f109a2d73d4e12e64568ff61931850b5e6",
-        "capacity_strict_fixture_blob": "e3b23e2841f17eefc3c2fa5f33968873fb903683",
-        "capacity_connected_regression_blob": "c08448d5495fd40917d466d2a92f05c945f7e982",
-        "capacity_strict_runner_blob": "d7c9381138b19eeb0de893ebcac95e98b00a9a88",
-        "derived_validator_blob": "f176344772e69233675391e9f1c2d7582fc18f2d",
-        "derived_runner_blob": "4a6cc2eb9c4a9b226f4f0ff2cc85267b26c37c17",
+        "capacity_strict_fixture_blob": "dc2de903d9f62bcb5f5536008deb96f47198ec4e",
+        "capacity_connected_regression_blob": "3f92219467f48378dc64b8bb84a279141a9a1286",
+        "capacity_strict_runner_blob": "bf58cd14a8c738aa0202ca5b81c8632c15e2ad85",
+        "derived_validator_blob": "de96288e1d322ac0a1ef3d1140989251d0d60178",
+        "derived_runner_blob": "f692ec903b67d9e2d5ee1f7ca4f086148e1ad204",
         "derived_schedule_probe_blob": "66c919981be177f02495960ec569bd9a85aeb85c",
         "capacity_derived_participation_blob": "7308cf4f97d963d0c4de25538ce80049ba72e539",
     }
@@ -140,6 +140,19 @@ def main() -> None:
                         "signed_capacity_probe.strict.fixture.mjs", "two_phase_runner.strict.test.mjs"):
             require_once(overlay, rf"'{re.escape(filename)}':'([0-9a-f]{{40}})'", value,
                          f"overlay source map {filename}")
+    renamed_rpc = "shared_teaching_institution_offering_seat_release_self_api_v1"
+    obsolete_rpc = "shared_teaching_institution_participant_release_seat_self_api_v1"
+    consumers = [
+        capacity / "capacity.sql", capacity / "signed_capacity_probe.mjs",
+        capacity / "run_signed_capacity_clone.mjs", capacity / "signed_capacity_probe.strict.fixture.mjs",
+        capacity / "two_phase_runner.strict.test.mjs",
+        ROOT / "scripts/prepare-titus-offering-capacity-overlay.py",
+        ROOT / "scripts/test-titus-offering-capacity-connected.mjs",
+    ]
+    for source_path in consumers:
+        text = source_path.read_text()
+        if renamed_rpc not in text or obsolete_rpc in text:
+            raise SystemExit(f"FAIL capacity RPC consumer identifier mismatch: {source_path.name}")
     for filename, value in {
         "run_institution_scenario.mjs": request_fields["derived_runner_blob"],
         "validate-titus-institution-signed-local.py": request_fields["derived_validator_blob"],

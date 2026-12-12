@@ -808,8 +808,8 @@ if [[ "$candidate_migration_name" =~ ^[0-9]{14}_shared_titus_scheduled_offering_
     expected_schedule_probe=3b8376caccfb55d49c0809778c128a74c3674854
   fi
   if [ "$titus_offering_capacity_probe" = true ]; then
-    expected_overlay_validator=f176344772e69233675391e9f1c2d7582fc18f2d
-    expected_overlay_runner=4a6cc2eb9c4a9b226f4f0ff2cc85267b26c37c17
+    expected_overlay_validator=de96288e1d322ac0a1ef3d1140989251d0d60178
+    expected_overlay_runner=f692ec903b67d9e2d5ee1f7ca4f086148e1ad204
     expected_overlay_participation=7308cf4f97d963d0c4de25538ce80049ba72e539
     expected_schedule_probe=66c919981be177f02495960ec569bd9a85aeb85c
   fi
@@ -853,20 +853,20 @@ if [[ "$candidate_migration_name" =~ ^[0-9]{14}_shared_titus_scheduled_offering_
     if [ "$universal_recurrence_proof" != true ] ||
        [ "$(git hash-object "$candidate_migration")" != 90a7489ff0b032db091581b473b159d32e0881f9 ] ||
        [ ! -d "$capacity_source" ] ||
-       [ "$(git hash-object "$capacity_source/capacity.sql")" != aa81cda8c550892041f566b8caecf58bcaf75d7a ] ||
-       [ "$(git hash-object "$capacity_source/postconditions.sql")" != e7cb76810d1f84fecaa1163bc785429196f0f5ee ] ||
-       [ "$(sha256sum "$capacity_source/capacity.sql" | cut -d' ' -f1)" != 76520bb8643985c76d0ba32ddd5c552b467dea3a975d1d8b818baba03d60b867 ] ||
-       [ "$(sha256sum "$capacity_source/postconditions.sql" | cut -d' ' -f1)" != 31cde623796e4350deffd078b3892760316cd6ce9587373cdab8da145be9339f ] ||
-       [ "$(git hash-object "$capacity_source/signed_capacity_probe.mjs")" != 5d4b8f2a2fe253151f20f10cb74190b3bea92d4d ] ||
-       [ "$(git hash-object "$capacity_source/run_signed_capacity_clone.mjs")" != 9e32ec92a46991d8008ee113d07735c25dc8dd3e ] ||
+       [ "$(git hash-object "$capacity_source/capacity.sql")" != 369c71ae8500b7674a9699e3fa713a54c12a1467 ] ||
+       [ "$(git hash-object "$capacity_source/postconditions.sql")" != 48a173fb05ba337637ac51f1bd3c4ed01fac0e8e ] ||
+       [ "$(sha256sum "$capacity_source/capacity.sql" | cut -d' ' -f1)" != c27dc4211395fe81c4e075d649fc99e93143a3448d91be29d55235a1ced10ad3 ] ||
+       [ "$(sha256sum "$capacity_source/postconditions.sql" | cut -d' ' -f1)" != a426fc9f8a050dcfb78f54e8eddf32ce0b4294ebb24cd9104070c5ea75fbab58 ] ||
+       [ "$(git hash-object "$capacity_source/signed_capacity_probe.mjs")" != 53b68a43f529eddd977564805995a098810d34e8 ] ||
+       [ "$(git hash-object "$capacity_source/run_signed_capacity_clone.mjs")" != dc7766b68fba18a0d3d1e99749e6871ae730dcee ] ||
        [ "$(git hash-object "$capacity_source/prepare_signed_capacity_learners.mjs")" != 5e38d6dec68bf4bf8546eadcd6c338045db52707 ] ||
-       [ "$(git hash-object "$capacity_source/capacity_contract.test.mjs")" != 80ae3eeebfcf915021722ae3267e2687a95c3ee2 ] ||
+       [ "$(git hash-object "$capacity_source/capacity_contract.test.mjs")" != 98e098d24385021ec5facf8de28f157bd831d7da ] ||
        [ "$(git hash-object "$capacity_source/signed_capacity_probe.strict.test.mjs")" != 1354b6f109a2d73d4e12e64568ff61931850b5e6 ] ||
-       [ "$(git hash-object "$capacity_source/signed_capacity_probe.strict.fixture.mjs")" != e3b23e2841f17eefc3c2fa5f33968873fb903683 ] ||
-       [ "$(git hash-object "$repo_root/scripts/test-titus-offering-capacity-connected.mjs")" != c08448d5495fd40917d466d2a92f05c945f7e982 ] ||
-       [ "$(git hash-object "$capacity_source/two_phase_runner.strict.test.mjs")" != d7c9381138b19eeb0de893ebcac95e98b00a9a88 ] ||
-       [ "$(git hash-object "$runtime_root/shared-titus-institution-delivery-rights-v1/run_institution_scenario.mjs")" != 4a6cc2eb9c4a9b226f4f0ff2cc85267b26c37c17 ] ||
-       [ "$(git hash-object "$runtime_root/shared-titus-institution-delivery-rights-v1/validate-titus-institution-signed-local.py")" != f176344772e69233675391e9f1c2d7582fc18f2d ] ||
+       [ "$(git hash-object "$capacity_source/signed_capacity_probe.strict.fixture.mjs")" != dc2de903d9f62bcb5f5536008deb96f47198ec4e ] ||
+       [ "$(git hash-object "$repo_root/scripts/test-titus-offering-capacity-connected.mjs")" != 3f92219467f48378dc64b8bb84a279141a9a1286 ] ||
+       [ "$(git hash-object "$capacity_source/two_phase_runner.strict.test.mjs")" != bf58cd14a8c738aa0202ca5b81c8632c15e2ad85 ] ||
+       [ "$(git hash-object "$runtime_root/shared-titus-institution-delivery-rights-v1/run_institution_scenario.mjs")" != f692ec903b67d9e2d5ee1f7ca4f086148e1ad204 ] ||
+       [ "$(git hash-object "$runtime_root/shared-titus-institution-delivery-rights-v1/validate-titus-institution-signed-local.py")" != de96288e1d322ac0a1ef3d1140989251d0d60178 ] ||
        [ "$(git hash-object "$runtime_root/shared-titus-institution-delivery-rights-v1/signed_participation_probe.mjs")" != 7308cf4f97d963d0c4de25538ce80049ba72e539 ] ||
        [ "$(git hash-object "$runtime_root/shared-teaching-offering-occurrence-v1/signed_schedule_probe.mjs")" != 66c919981be177f02495960ec569bd9a85aeb85c ]; then
       echo 'Refuse capacity proof without exact two-phase source pins and accepted Track C composition.' >&2
@@ -2913,6 +2913,13 @@ if [ "$signed_titus_institutional_classroom_matrix" = true ]; then
       >"$artifacts_dir/titus-scheduled-offering-local.log" 2>&1)
     fi
     if [ "$titus_offering_capacity_probe" = true ]; then
+      python3 - "$artifacts_dir/titus-offering-capacity-catalog-witness.txt" <<'PY'
+import re,sys
+line=open(sys.argv[1],encoding="utf-8").read().strip()
+match=re.fullmatch(r"TITUS_CAPACITY_CATALOG_WITNESS max_identifier_length=([1-9][0-9]{0,2}) rpc_count=4 seat_release_name_bytes=61",line)
+if not match or int(match.group(1))<61: raise SystemExit("exact bounded runtime capacity RPC catalog witness missing")
+print("PASS exact runtime capacity RPC identifier catalog witness")
+PY
       test "$(cat "$artifacts_dir/titus-signed-schedule-fixture-receipt.txt")" = 'PASS signed schedule fixture: authorized recurrence creation and materialization, exact 15-session associations, sealed-Class disclosure, cross-Offering denial, and inactive-binding denial'
       test "$(cat "$artifacts_dir/titus-signed-recurrence-concurrency-receipt.txt")" = 'PASS signed recurrence concurrency, replay, calendar privacy, recurrence discovery, and unauthorized materialization denial'
       test "$(cat "$artifacts_dir/titus-scheduled-offering-receipt.txt")" = 'PASS capacity phase-one: 21 independently authenticated and consented learners, pre-capacity invitations, sealed Classes, active calendar bindings, Offering/Class associations, and positive Class/schedule disclosure'
