@@ -59,10 +59,34 @@ test("public capacity RPC identifiers fit PostgreSQL storage and match every HTT
   assert.match(post,/octet_length\(convert_to\(expected\.rpc_name,'UTF8'\)\)>max_identifier_length/);
   assert.match(post,/p\.proname::text=expected\.rpc_name/);
   assert.match(post,/p\.proargnames\[1:cardinality\(expected\.arg_names\)\]=expected\.arg_names/);
-  assert.match(post,/obsolete or truncated capacity seat-release RPC remains active/);
+  assert.match(post,/assertion=obsolete_release_identifier/);
   assert.match(post,/SELECT 'PASS capacity RPC identifier catalog witness/);
 });
 
+test("catalog signatures normalize oidvector order and failures expose bounded SQLSTATE diagnostics",()=>{
+  const post=readFileSync(new URL("./postconditions.sql",import.meta.url),"utf8");
+  assert.equal(post.split("ARRAY(SELECT a.type_oid FROM unnest(p.proargtypes::oid[])").length-1,3,
+    "both exact public signature checks and obsolete-name check use ordered oidvector normalization");
+  assert.equal((post.match(/WITH ORDINALITY/g)||[]).length,3);
+  assert.doesNotMatch(post,/p\\.proargtypes::oid\\[\\]\\s*=/,
+    "zero-based oidvector is never compared directly with a one-based expected array");
+  for(const assertion of ["capacity_column","capacity_constraint","rpc_identifier_length","rpc_exact_signature",
+    "obsolete_release_identifier","authenticated_execute","anonymous_nonexecution","function_volatility",
+    "history_rls","history_acl","append_only_trigger","foreign_key_integrity","occupancy_index"])
+    assert(post.includes("assertion="+assertion),"stable allowlisted catalog diagnostic "+assertion);
+  assert.match(post,/ERRCODE='P0001'/);
+  assert.match(post,/sqlstate=P0001/);
+  const pgTest=readFileSync(new URL("./postconditions.pg17.test.py",import.meta.url),"utf8");
+  assert(pgTest.includes("array_lower(p.proargtypes::oid[],1)"));
+  assert(pgTest.includes("row==['0','1','f','t']"));
+  assert.match(pgTest,/missing expected function/);
+  assert.match(pgTest,/incorrect argument type/);
+  assert.match(pgTest,/incorrect argument order/);
+  assert.match(pgTest,/incorrect argument name/);
+  assert.match(pgTest,/obsolete truncated release identifier/);
+  assert.match(pgTest,/missing authenticated grant/);
+  assert.match(pgTest,/unauthorized anonymous grant/);
+});
 test("admission revalidates exact consent/appointment and serializes on Offering row",()=>{
   assert.match(sql,/SELECT \* INTO o FROM atlas\.teaching_course_offerings WHERE id=p_offering FOR UPDATE/);
   assert.match(sql,/atlas\.require_titus_delivery_ledger_self_v1/);

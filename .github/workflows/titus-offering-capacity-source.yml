@@ -10,6 +10,18 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: disposable-catalog-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -22,3 +34,7 @@ jobs:
           node --check candidates/shared-titus-institution-offering-capacity-v1/signed_capacity_probe.mjs
           node --check candidates/shared-titus-institution-offering-capacity-v1/run_signed_capacity_clone.mjs
           node --test candidates/shared-titus-institution-offering-capacity-v1/capacity_contract.test.mjs candidates/shared-titus-institution-offering-capacity-v1/signed_capacity_probe.strict.test.mjs candidates/shared-titus-institution-offering-capacity-v1/two_phase_runner.strict.test.mjs
+      - name: Execute actual capacity catalog postconditions on disposable PostgreSQL 17
+        env:
+          CAPACITY_CATALOG_TEST_DATABASE_URL: postgresql://postgres:disposable-catalog-only@127.0.0.1:5432/postgres
+        run: python3 candidates/shared-titus-institution-offering-capacity-v1/postconditions.pg17.test.py
