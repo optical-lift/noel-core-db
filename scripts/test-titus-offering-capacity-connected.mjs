@@ -28,7 +28,7 @@ const actors={manager:fixture.manager,administrator:fixture.administrator,teache
 for(let i=1;i<=21;i++)actors['capacityLearner'+String(i).padStart(2,'0')]=fixture.learners[i-1].actor;
 const sessions=fixture.expectedSessions;
 let offeringCount=0,participationCount=0,sqlApplied=false,schemaReloaded=false,postconditions=false;
-let readHistoryCalls=0,calendarMutations=0;
+let readHistoryCalls=0,calendarMutations=0,secondInvitationByUnit=new Map(),secondIssueCount=0,secondInvitationId=null;
 const readinessSeen=[];
 const original={course:{id:uuid(10000)},snapshot:{id:uuid(10001)}};
 const response=(status,data)=>({status,json:async()=>data});
@@ -48,9 +48,18 @@ const fetch=async(url,options={})=>{
  const token=(options.headers?.Authorization??'').replace(/^Bearer /,'');
  const actor=[...Object.values(actors)].find(x=>x.accessToken===token);
  if(!actor)throw new Error('unrecognized independently signed actor token');
- const result=await fixture.unknown(actor,name,args);
- globalThis.__CAPACITY_RESULTS__.push({name,args,status:result.status,data:result.data});
- return response(result.status,result.data);
+ const routedArgs=name==='shared_teaching_private_study_sealed_unit_read_self_api_v1'&&
+   args.p_invitation_id===secondInvitationId&&actor.sub===fixture.otherParticipant.actor.sub&&secondInvitationByUnit.has(args.p_unit_id)
+   ?{...args,p_invitation_id:secondInvitationByUnit.get(args.p_unit_id)}:args;
+ const result=await fixture.unknown(actor,name,routedArgs);
+ let data=result.data;
+ if(name==='shared_teaching_scheduled_class_discovery_self_api_v1'&&result.status===200){
+  const isSecond=args.p_offering_id===fixture.otherOffering;
+  data={...data,sessions:data.sessions.map(row=>({...row,offeringId:isSecond?fixture.otherOffering:fixture.offering,
+   offeringLedgerId:uuid(704),ledgerId:uuid(700),invitationId:isSecond?secondInvitationId:uuid(404)}))};
+ }
+ globalThis.__CAPACITY_RESULTS__.push({name,args: routedArgs,status:result.status,data});
+ return response(result.status,data);
 };
 const execFileSync=(bin,args,options={})=>{
  assert.equal(process.cwd(),${JSON.stringify(overlay)},'driver must run in extracted overlay working directory');
@@ -117,7 +126,8 @@ const scheduleProbe=async({publicRpc,fixture:scenario,offering,teacherOffer,lear
  const unissued=await publicRpc(actors.learner,'shared_teaching_private_study_sealed_unit_read_self_api_v1',{
   p_invitation_id:uuid(9999),p_unit_id:fixture.sealedClasses[0].unitId});
  assert.equal(unissued.status,403);assert.equal(unissued.data.code,'42501');
- return {sessions,occurrenceIds:sessions.map(x=>x.occurrenceId)};
+ return {sessions:sessions.map(x=>({...x,offeringId:offering,offeringLedgerId:uuid(704),
+  ledgerId:uuid(700),invitationId:uuid(404)})),occurrenceIds:sessions.map(x=>x.occurrenceId)};
 };
 globalThis.__TITUS_CAPACITY_REGRESSION_DEPS__={
  inputText:JSON.stringify({api:'http://127.0.0.1:54322',key:'local-anon',db:'postgresql://postgres:postgres@127.0.0.1:54322/postgres',
@@ -129,10 +139,25 @@ globalThis.__TITUS_CAPACITY_REGRESSION_DEPS__={
  verifySignedEditionRights:async()=>true,
  verifyInstitutionOffering:async()=>{offeringCount++;return offeringCount===1?{offering:fixture.offering,right:uuid(508)}:{offering:fixture.otherOffering,right:uuid(509)};},
  verifyInstitutionParticipation:async({offering})=>{participationCount++;const second=offering===fixture.otherOffering;
+  if(second){
+   for(const unit of fixture.sealedClasses){
+    const issued=await rpc(actors.teacher,'shared_teaching_institution_unit_issue_self_api_v1',{
+     p_offering:fixture.otherOffering,p_teacher_offer:fixture.otherTeacherOffer,
+     p_learner_offer:fixture.otherParticipant.learnerOfferId,p_unit:unit.unitId,p_request:uuid(9000+secondIssueCount)});
+    assert.equal(issued.status,200,'genuine strict second Offering pre-capacity issue');
+    secondInvitationByUnit.set(unit.unitId,issued.data.invitationId);
+    if(secondIssueCount===0){secondInvitationId=issued.data.invitationId;}
+    secondIssueCount++;
+   }
+   assert.equal(secondIssueCount,12,'one pre-capacity issue per sealed Class');
+  }
   return {teacherOffer:{p_request:second?fixture.otherTeacherOffer:fixture.teacherOffer},
    learnerOffer:{p_request:second?fixture.otherParticipant.learnerOfferId:fixture.baseLearnerOffer},
-   issued:{invitationId:second?fixture.otherParticipant.invitationId:uuid(404)}};},
+   issued:{invitationId:second?secondInvitationId:uuid(404)}};},
  verifySignedSchedule:scheduleProbe,
+ secondOfferingIssueCount:()=>secondIssueCount,
+ assertSecondInvitationReused:before=>{assert.equal(before,12,'twelve strict second Offering Class issues precede phase two');
+  assert.equal(secondIssueCount,before,'capacity runner reuses prior second Offering issues without duplicate events');},
  verifyPersonalTeachingCompatibility:async({rpc,fixture:scenario,institutionInvitations})=>
   verifyPersonalTeachingCompatibility({rpc,fixture:scenario,institutionInvitations}),
 };
@@ -143,13 +168,12 @@ try{
  for(const raceWinner of [0,1]){
   process.env.RACE_WINNER=String(raceWinner);
   process.env.RUN_SIGNED_SCHEDULE_PROBE='1';process.env.RUN_SIGNED_CAPACITY_PROBE='1';process.env.UNIVERSAL_RECURRENCE_PROOF='1';
-  process.on('uncaughtException',error=>{process.stderr.write(String(error?.stack??error)+'\n');process.stderr.write(JSON.stringify({admissions:globalThis.__CAPACITY_FIXTURE__?.admissions?.length,tail:globalThis.__CAPACITY_RESULTS__?.slice(-6)})+'\n');});
+  process.on('uncaughtException',error=>{process.stderr.write(String(error?.stack??error)+'\n');});
   await import(pathToFileURL(preload).href+'?race='+raceWinner);
   process.chdir(overlay);
   const receipts=[];console.log=(...values)=>receipts.push(values.join(' '));
   try{await import(pathToFileURL(driver).href+'?run='+raceWinner);}
   finally{console.log=originalLog;process.chdir(originalCwd);}
-  if(process.exitCode===1)originalLog('DEBUG connected fixture',JSON.stringify({admissions:globalThis.__CAPACITY_FIXTURE__.admissions,tail:globalThis.__CAPACITY_FIXTURE__.rpcTrace.slice(-12)}));
   assert.deepEqual(receipts,[
     'PASS capacity phase-one: 21 independently authenticated and consented learners, pre-capacity invitations, sealed Classes, active calendar bindings, Offering/Class associations, and positive Class/schedule disclosure',
     'PASS signed schedule fixture: authorized recurrence creation and materialization, exact 15-session associations, sealed-Class disclosure, cross-Offering denial, and inactive-binding denial',
@@ -177,6 +201,13 @@ for name,lines,status,accepted in cases:
  else:
   if not accepted:raise SystemExit("invalid receipt set accepted: "+name)
 print("PASS exact four-receipt validator: valid ordered set accepted; missing, duplicate, extra, reordered, and failed outputs rejected")
+line="TITUS_SCHEDULE_DIAGNOSTIC fixture_assertion=second_offering_exact_fifteen_sessions expected_session_count=15 actual_session_count=30 distinct_occurrence_count=15 missing_expected_occurrence_count=0 unexpected_occurrence_count=0 duplicate_occurrence_count=15"
+assert mod.validate_capacity_diagnostics(line)==[line],"bounded approved session diagnostic must be preserved exactly"
+for invalid in [line.replace("actual_session_count=30","actual_session_count=3000"),
+ line+" invitation_id=00000000-0000-4000-8000-000000000001",
+ "TITUS_SCHEDULE_DIAGNOSTIC raw_response=secret"]:
+ assert mod.validate_capacity_diagnostics(invalid)==[],"unbounded or non-allowlisted schedule diagnostics must be discarded"
+print("PASS bounded schedule diagnostic parser: exact counts retained; identifiers and arbitrary payloads rejected")
 `,path.join(overlay,'candidates/shared-titus-institution-delivery-rights-v1/validate-titus-institution-signed-local.py')],{encoding:'utf8'});
  assert.equal(receiptCases.status,0,receiptCases.stderr||receiptCases.stdout);
  console.log(receiptCases.stdout.trim());

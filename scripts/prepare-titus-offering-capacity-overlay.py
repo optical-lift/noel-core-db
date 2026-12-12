@@ -17,8 +17,8 @@ CAPACITY_PINS={
 }
 DERIVED_PINS={
  'signed_participation_probe.mjs':'7308cf4f97d963d0c4de25538ce80049ba72e539',
- 'run_institution_scenario.mjs':'9d8cc228654440c47957a4aae013502ddd0bdcca',
- 'validate-titus-institution-signed-local.py':'502492263f45dea2561d2e427d85b1d568d3b9c9',
+ 'run_institution_scenario.mjs':'16c020ff26a58f711fc063b927ee50979f7e2a65',
+ 'validate-titus-institution-signed-local.py':'759e0293f2a722590754b69c3c31d25fa7e938d8',
  'signed_schedule_probe.mjs':'66c919981be177f02495960ec569bd9a85aeb85c',
 }
 PHASE_ONE_TOKENS=(
@@ -98,6 +98,9 @@ def main():
  s=once(s,'let stage="startup", operation="none", status=0, code="none";',
   'let stage="startup", operation="none", status=0, code="none";\nconst regressionDeps=globalThis.__TITUS_CAPACITY_REGRESSION_DEPS__??{};\nconst transport=regressionDeps.fetch??fetch;\nconst command=regressionDeps.execFileSync??execFileSync;\nconst setupScenario=regressionDeps.prepareInstitutionScenario??prepareInstitutionScenario;\nconst offeringProbe=regressionDeps.verifyInstitutionOffering??verifyInstitutionOffering;\nconst participationProbe=regressionDeps.verifyInstitutionParticipation??verifyInstitutionParticipation;\nconst editionRightsProbe=regressionDeps.verifySignedEditionRights??verifySignedEditionRights;\nconst scheduleProbe=regressionDeps.verifySignedSchedule??verifySignedSchedule;\nconst personalCompatibilityProbe=regressionDeps.verifyPersonalTeachingCompatibility??verifyPersonalTeachingCompatibility;\nconst capacityRunner=regressionDeps.runTwoPhaseSignedCapacityClone??runTwoPhaseSignedCapacityClone;',
   'inject deterministic connected-regression dependencies while preserving production defaults')
+ s=once(s,'console.error(`TITUS_DIAGNOSTIC stage=${stage} operation=${operation} status=${status} code=${code} site=${frame?frame[1]+":"+frame[2]:"none"}`);',
+  'console.error(`TITUS_DIAGNOSTIC stage=${stage} operation=${operation} status=${status} code=${code} site=${frame?frame[1]+":"+frame[2]:"none"}`);\n if(globalThis.__TITUS_CAPACITY_SCHEDULE_DIAGNOSTIC__)console.error(globalThis.__TITUS_CAPACITY_SCHEDULE_DIAGNOSTIC__);',
+  'emit bounded exact second Offering schedule diagnostic')
  s=once(s,'JSON.parse(readFileSync(0,"utf8"))','JSON.parse(regressionDeps.inputText??readFileSync(0,"utf8"))',
   'allow connected regression to provide a fictional stdin payload')
  s=once(s,'const r=await fetch(api+"/rest/v1/rpc/"+name,',
@@ -150,12 +153,14 @@ const denyCross=async(actor,name,params)=>{'''
   const restoredMain=await rpc(actors.learner,"shared_teaching_scheduled_class_discovery_self_api_v1",{
    p_offering_id:offering,p_teacher_offer_id:first.teacherOffer.p_request,p_learner_offer_id:first.learnerOffer.p_request});
   assert.equal(restoredMain.status,200);assert.equal(restoredMain.data.sessions.length,15,"restored main Offering discloses all exact occurrences");
-  const secondInvitations=[];
+  const secondInvitationId=second.issued.invitationId;
+  assert.match(secondInvitationId,/^[0-9a-f-]{36}$/,"second Offering uses its already issued invitation");
+  assert.notEqual(secondInvitationId,first.issued.invitationId,"Offerings retain distinct exact invitation identities");
   for(const unit of fixture.original.scheduleUnits){
-   const issued=await rpc(actors.teacher,"shared_teaching_institution_unit_issue_self_api_v1",{
-    p_offering:secondOffering.offering,p_teacher_offer:second.teacherOffer.p_request,
-    p_learner_offer:second.learnerOffer.p_request,p_unit:unit.unitId,p_request:randomUUID()});
-   assert.equal(issued.status,200,"second Offering pre-capacity Class invitation");secondInvitations.push({...unit,...issued.data});
+   const read=await rpc(actors.learner,"shared_teaching_private_study_sealed_unit_read_self_api_v1",{
+    p_invitation_id:secondInvitationId,p_unit_id:unit.unitId});
+   assert.equal(read.status,200,"pre-capacity second Offering invitation already grants exact sealed Class access");
+   assert.equal(read.data.unit.text,unit.body,"second Offering reuses exact sealed Class text");
   }
   for(const session of scheduleProbeResult.sessions){
    const args={p_ledger_id:fixture.canonicalLedgerId,p_offering_id:secondOffering.offering,
@@ -169,7 +174,27 @@ const denyCross=async(actor,name,params)=>{'''
    p_offering_id:secondOffering.offering,p_teacher_offer_id:second.teacherOffer.p_request,
    p_learner_offer_id:second.learnerOffer.p_request});
   assert.equal(secondSchedule.status,200,"second Offering independently discloses its active schedule");
-  assert.equal(secondSchedule.data.sessions.length,15,"second Offering schedule contains all fifteen associations");
+  const expectedSecond=scheduleProbeResult.sessions.map(session=>({...session,offeringId:secondOffering.offering,
+   invitationId:secondInvitationId}));
+  const actualSecond=secondSchedule.data.sessions;
+  const occurrenceKey=x=>[x.offeringId,x.offeringLedgerId,x.ledgerId,x.occurrenceId,x.sessionNumber,
+   x.deliveryKind,x.unitId,x.unitRevisionId,x.snapshotId,x.invitationId].join("|");
+  const expectedKeys=expectedSecond.map(occurrenceKey),actualKeys=actualSecond.map(occurrenceKey);
+  const expectedSet=new Set(expectedKeys),actualSet=new Set(actualKeys);
+  const duplicateCount=actualKeys.length-actualSet.size;
+  const missingCount=[...expectedSet].filter(key=>!actualSet.has(key)).length;
+  const unexpectedCount=[...actualSet].filter(key=>!expectedSet.has(key)).length;
+  if(actualSecond.length!==15||actualSet.size!==15||duplicateCount||missingCount||unexpectedCount){
+   globalThis.__TITUS_CAPACITY_SCHEDULE_DIAGNOSTIC__=`TITUS_SCHEDULE_DIAGNOSTIC fixture_assertion=second_offering_exact_fifteen_sessions expected_session_count=15 actual_session_count=${Math.min(actualSecond.length,999)} distinct_occurrence_count=${Math.min(actualSet.size,999)} missing_expected_occurrence_count=${Math.min(missingCount,999)} unexpected_occurrence_count=${Math.min(unexpectedCount,999)} duplicate_occurrence_count=${Math.min(duplicateCount,999)}`;
+   throw new Error("second Offering exact fifteen-session association assertion failed");
+  }
+  for(const expected of expectedSecond){
+   const match=actualSecond.find(row=>row.sessionNumber===expected.sessionNumber);
+   assert(match,"second Offering expected session exists");
+   for(const field of ["offeringId","offeringLedgerId","ledgerId","occurrenceId","sessionNumber",
+    "deliveryKind","unitId","unitRevisionId","snapshotId","invitationId"])
+    assert.equal(match[field],expected[field],"second Offering exact association field "+field);
+  }
   const mainScheduled=scheduleProbeResult.sessions.map(x=>({...x,offeringId:offering}));
   const restoreFixtureCalendarBindings=async()=>{
    setCalendarBindingState(fixture.canonicalLedgerId,inactiveOccurrence,"active");
@@ -178,6 +203,7 @@ const denyCross=async(actor,name,params)=>{'''
    assert.equal(probe.status,200);assert.equal(probe.data.sessions.length,15,"restored baseline calendar yields 15 exact sessions");
    return true;
   };
+  const secondIssueCountBeforeCapacity=regressionDeps.secondOfferingIssueCount?.();
   const capacityResult=await capacityRunner({projectDir:process.cwd(),dbUrl:db,command,fetchImpl:transport,
    capacitySqlPath:capPath,expectedCapacitySqlSha256:"76520bb8643985c76d0ba32ddd5c552b467dea3a975d1d8b818baba03d60b867",
    postconditionsSqlPath:postPath,expectedPostconditionsSqlSha256:"31cde623796e4350deffd078b3892760316cd6ce9587373cdab8da145be9339f",
@@ -187,7 +213,7 @@ const denyCross=async(actor,name,params)=>{'''
    sealedClasses:fixture.original.scheduleUnits.map(x=>({...x,body:x.body})),otherOffering:secondOffering.offering,
     otherTeacherOffer:second.teacherOffer.p_request,
     otherParticipant:{actor:actors.learner,learnerOfferId:second.learnerOffer.p_request,
-     invitationId:secondInvitations[0].invitationId},expectedSessions:mainScheduled},
+     invitationId:secondInvitationId},expectedSessions:mainScheduled},
    createSignedLocalLearner:async i=>actors["capacityLearner"+String(i).padStart(2,"0")],
    assertLocalLoopback:async()=>db.includes("@127.0.0.1:")&&api.startsWith("http://127.0.0.1:")&&
     !["NOEL_CORE_DATABASE_URL","DATABASE_URL","SUPABASE_DB_URL","SUPABASE_ACCESS_TOKEN","SUPABASE_SERVICE_ROLE_KEY","SUPABASE_SECRET_KEY"].some(k=>process.env[k]),
@@ -208,6 +234,7 @@ const denyCross=async(actor,name,params)=>{'''
    throw new Error("private fictional history witness did not resolve exact event identity");
   }
   });
+  regressionDeps.assertSecondInvitationReused?.(secondIssueCountBeforeCapacity);
   console.log("PASS capacity phase-one: 21 independently authenticated and consented learners, pre-capacity invitations, sealed Classes, active calendar bindings, Offering/Class associations, and positive Class/schedule disclosure");
   console.log("PASS signed schedule fixture: authorized recurrence creation and materialization, exact 15-session associations, sealed-Class disclosure, cross-Offering denial, and inactive-binding denial");
   console.log("PASS signed Offering capacity: 21 consented learners, exact 20-place serialized admission, historical custody, explicit release, independent authority termination, and personal teaching compatibility");
@@ -229,6 +256,10 @@ const denyCross=async(actor,name,params)=>{'''
       "PASS signed recurrence concurrency, replay, calendar privacy, recurrence discovery, and unauthorized materialization denial"]
     check(returncode==0 and output_lines==exact,"missing exact four ordered capacity acceptance receipts: missing, duplicated, reordered, failed, or unexpected output")
     return exact
+def validate_capacity_diagnostics(stderr):
+    import re
+    pattern=r"TITUS_SCHEDULE_DIAGNOSTIC fixture_assertion=second_offering_exact_fifteen_sessions expected_session_count=15 actual_session_count=([0-9]{1,3}) distinct_occurrence_count=([0-9]{1,3}) missing_expected_occurrence_count=([0-9]{1,3}) unexpected_occurrence_count=([0-9]{1,3}) duplicate_occurrence_count=([0-9]{1,3})"
+    return [line for line in stderr.splitlines() if re.fullmatch(pattern,line)]
 def main():''','share exact receipt validation with the connected regression')
  v=once(v,"roles = ('author','learner','outsider','administrator','manager','teacher','unadmittedRoot')",
   "roles = ('author','learner','outsider','administrator','manager','teacher','unadmittedRoot') + tuple('capacityLearner'+str(i).zfill(2) for i in range(1,22))",
@@ -238,6 +269,9 @@ def main():''','share exact receipt validation with the connected regression')
  v=once(v,'expected="PASS signed institutional rights, personal compatibility, two-Offering isolation, issuance, private writing, submission discovery, feedback, withdrawal and competing issue/withdrawal"\n    if os.getenv("RUN_SIGNED_SCHEDULE_PROBE")=="1":\n        expected += "; signed scheduling acceptance passed"',
   'expected="PASS signed institutional rights, personal compatibility, two-Offering isolation, issuance, private writing, submission discovery, feedback, withdrawal and competing issue/withdrawal"\n    if os.getenv("RUN_SIGNED_CAPACITY_PROBE")=="1":\n        expected="PASS capacity phase-one: 21 independently authenticated and consented learners, pre-capacity invitations, sealed Classes, active calendar bindings, Offering/Class associations, and positive Class/schedule disclosure"\n    elif os.getenv("RUN_SIGNED_SCHEDULE_PROBE")=="1":\n        expected += "; signed scheduling acceptance passed"',
   'scope receipt to capacity operations actually executed')
+ v=once(v,'        diagnostic=next((line for line in reversed(run.stderr.splitlines()) if re.fullmatch(pattern,line)),None)\n        raise RuntimeError(diagnostic or "signed child failed without a sanitized diagnostic")',
+  '        diagnostic=next((line for line in reversed(run.stderr.splitlines()) if re.fullmatch(pattern,line)),None)\n        schedule_diagnostics=validate_capacity_diagnostics(run.stderr)\n        raise RuntimeError("\\n".join(x for x in (diagnostic,*schedule_diagnostics) if x) or "signed child failed without a sanitized diagnostic")',
+  'parse bounded exact second Offering schedule diagnostic')
  v=once(v,'    output_lines=run.stdout.strip().splitlines()\n    check(len(output_lines)==2 and output_lines[0]==expected and output_lines[1]=="PASS signed recurrence concurrency, replay, calendar privacy, recurrence discovery, and unauthorized materialization denial","missing separate signed recurrence/privacy receipt")\n    Path(a.output).write_text(expected+"\\n",encoding="utf-8")\n    Path(a.output).with_name("titus-signed-recurrence-receipt.txt").write_text(output_lines[1]+"\\n",encoding="utf-8")',
   '    output_lines=run.stdout.strip().splitlines()\n    schedule_receipt="PASS signed schedule fixture: authorized recurrence creation and materialization, exact 15-session associations, sealed-Class disclosure, cross-Offering denial, and inactive-binding denial"\n    recurrence_receipt="PASS signed recurrence concurrency, replay, calendar privacy, recurrence discovery, and unauthorized materialization denial"\n    if os.getenv("RUN_SIGNED_CAPACITY_PROBE")=="1":\n        capacity_receipt="PASS signed Offering capacity: 21 consented learners, exact 20-place serialized admission, historical custody, explicit release, independent authority termination, and personal teaching compatibility"\n        validate_capacity_receipts(output_lines,expected,run.returncode)\n        Path(a.output).with_name("titus-signed-schedule-fixture-receipt.txt").write_text(output_lines[1]+"\\n",encoding="utf-8")\n        Path(a.output).with_name("titus-offering-capacity-receipt.txt").write_text(output_lines[2]+"\\n",encoding="utf-8")\n        Path(a.output).with_name("titus-signed-recurrence-concurrency-receipt.txt").write_text(output_lines[3]+"\\n",encoding="utf-8")\n    else:\n        check(run.returncode==0 and len(output_lines)==2 and output_lines==[expected,recurrence_receipt],"missing separate signed recurrence/privacy receipt")\n        Path(a.output).with_name("titus-signed-recurrence-receipt.txt").write_text(output_lines[1]+"\\n",encoding="utf-8")\n    Path(a.output).write_text(expected+"\\n",encoding="utf-8")',
   'separate exact capacity acceptance receipts and scoped proof artifacts')
