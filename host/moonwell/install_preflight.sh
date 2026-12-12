@@ -16,6 +16,10 @@ if [[ "$uid" -lt 501 ]]; then
   echo "Refusing a system or root UID for the user LaunchAgent." >&2
   exit 2
 fi
+if id -Gn | tr ' ' '\\n' | grep -qx 'admin'; then
+  echo "The Moonwell service account must be a standard, non-admin account." >&2
+  exit 2
+fi
 if ! launchctl print "gui/$uid" >/dev/null 2>&1; then
   echo "No logged-in GUI launchd domain; user LaunchAgent cannot run." >&2
   exit 2
