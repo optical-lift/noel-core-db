@@ -24,6 +24,7 @@ jobs:
       - name: Run real dispatcher integration
         env:
           ATLAS_DISPOSABLE_DATABASE_URL: postgresql://postgres:synthetic-only@127.0.0.1:5432/dispatcher_test
+          ATLAS_DISPOSABLE_DATABASE_NAME: dispatcher_test
         run: |
           python3 -m venv "$RUNNER_TEMP/dispatcher-venv"
           "$RUNNER_TEMP/dispatcher-venv/bin/pip" install --quiet cryptography
