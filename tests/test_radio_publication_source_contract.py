@@ -24,6 +24,24 @@ class RadioPublicationSourceContract(unittest.TestCase):
     def test_clone_postconditions_parse(self):
         self.assertGreater(len(parse_sql(self.postconditions)), 0)
 
+    def test_canonical_candidate_is_exact_component_package(self):
+        component_names = (
+            "titus_account_context_candidate.sql",
+            "titus_institution_account_admission_issuer_candidate.sql",
+            "radio_subscribed_station_collection_candidate.sql",
+            "radio_station_establishment_offer_candidate.sql",
+            "radio_subscription_disposition_candidate.sql",
+            "radio_subscription_recipient_candidate.sql",
+            "radio_operator_workspace_candidate.sql",
+            "radio_publication_circulation_candidate.sql",
+        )
+        package = "\\n\\n".join(
+            f"-- Extracted source component {index}: {name}\\n"
+            + (ROOT / "candidates/radio_publication_circulation_v1" / name).read_text(encoding="utf-8")
+            for index, name in enumerate(component_names, start=1)
+        )
+        self.assertEqual(self.sql, package)
+
     def test_reuses_canonical_wnph_identity_without_new_work_or_edition_registry(self):
         for relation in (
             "wnph.historical_works",
