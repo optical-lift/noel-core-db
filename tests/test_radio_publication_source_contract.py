@@ -205,3 +205,10 @@ class RadioPublicationSourceContract(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_revocation_accepts_no_forward_interval_and_records_successor(self):
+        rights = (ROOT / "candidates/radio_publication_circulation_v1/radio_governed_rights_admission_candidate.sql").read_text(encoding="utf-8")
+        self.assertIn("(p_operation='revoke' AND (p_valid_from IS NOT NULL OR p_valid_until IS NOT NULL))", rights)
+        self.assertIn("CASE WHEN p_operation='revoke' THEN clock_timestamp() ELSE p_valid_from END", rights)
+        self.assertIn("cardinality(p_permitted_operations)<>0 OR p_supersedes_right_id IS NULL", rights)
+        self.assertIn("conflicting rights operation replay", rights)
