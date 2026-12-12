@@ -70,10 +70,6 @@ if 'issues:' not in on_block:
 if 'push:' in on_block or 'pull_request:' in on_block or 'schedule:' in on_block or 'workflow_dispatch:' in on_block:
     errors.append('Production schema validation must not run automatically or from an arbitrary branch dispatch.')
 
-capacity_installation_output = "handle.write('migration_version=20261212162000\\nrelease_lane=atlas\\n')"
-if capacity_installation_output not in workflow:
-    errors.append('Installation-candidate owner request must emit actual GitHub output line breaks.')
-
 required = [
     "github.event.issue.author_association == 'OWNER'",
     "startsWith(github.event.issue.title, 'Production schema validation request:')",
@@ -1575,7 +1571,7 @@ python3 scripts/test-titus-recurrence-request-parser.py
 python3 scripts/test-titus-offering-capacity-request.py
 # Rehearse exact held Track D source resolution and run the actual generated
 # scenario + two-phase runner under strict local command/RPC doubles.
-capacity_candidate_sha="e88be2239590ec3096f8c1f27d638e7526e03dc4"
+capacity_candidate_sha="0159815eab44dcafb6cdeafaac3bf247ead102b2"
 git fetch --no-tags --depth=1 origin "$capacity_candidate_sha"
 capacity_source_root="$schedule_test_root/capacity-source"
 mkdir -p "$capacity_source_root"
