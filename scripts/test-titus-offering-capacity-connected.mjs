@@ -276,6 +276,14 @@ assert mod.validate_capacity_catalog_witness(catalog)==[catalog]
 for invalid in [catalog.replace("rpc_count=4","rpc_count=3"),catalog+" identifier=secret",catalog.replace("max_identifier_length=63","max_identifier_length=60"),"TITUS_CAPACITY_CATALOG_WITNESS raw=secret"]:
  assert mod.validate_capacity_catalog_witness(invalid)==[],"invalid catalog witness must be discarded"
 print("PASS bounded catalog identifier witness parser: exact runtime limit and four RPC identity proof required")
+failure="TITUS_CAPACITY_CATALOG_FAILURE assertion=rpc_exact_signature operation=shared_teaching_institution_offering_capacity_set_self_api_v1 sqlstate=P0001"
+assert mod.validate_capacity_catalog_failures(failure)==[failure],"actual bounded PostgreSQL catalog failure must survive sanitized parsing"
+for invalid in [failure.replace("sqlstate=P0001","sqlstate=42501"),failure+" arbitrary=payload",failure+"\n"+failure,
+ "TITUS_CAPACITY_CATALOG_FAILURE assertion=unknown operation=leak sqlstate=P0001"]:
+ try:mod.validate_capacity_catalog_failures(invalid)
+ except AssertionError:pass
+ else:raise SystemExit("malformed, duplicate or unallowlisted catalog failure accepted")
+print("PASS bounded catalog failure parser: exact allowlisted P0001 preserved; malformed, duplicate and arbitrary diagnostics rejected")
 `,path.join(overlay,'candidates/shared-titus-institution-delivery-rights-v1/validate-titus-institution-signed-local.py')],{encoding:'utf8'});
  assert.equal(receiptCases.status,0,receiptCases.stderr||receiptCases.stdout);
  console.log(receiptCases.stdout.trim());
