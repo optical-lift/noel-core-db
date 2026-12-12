@@ -4281,3 +4281,51 @@ REVOKE ALL ON FUNCTION transcript_core_callback_v1.private_admit_radio_written_p
 GRANT EXECUTE ON FUNCTION transcript_core_callback_v1.private_admit_radio_written_pdf_v1(
  uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,text,text,text,text,bigint,text,jsonb)
  TO transcript_core_private_callback_executor_v1;
+
+-- Fixed callback resolves the current Storage object identity internally. The
+-- credentialed host cannot nominate an unrelated object or version.
+CREATE FUNCTION transcript_core_callback_v1.private_admit_radio_written_pdf_by_path_v1(
+ p_ledger uuid,p_production uuid,p_revision uuid,
+ p_work uuid,p_expression uuid,p_manifestation uuid,p_request_id uuid,
+ p_storage_path text,p_source_revision_sha256 text,p_unit_snapshot_sha256 text,
+ p_pdf_sha256 text,p_pdf_byte_size bigint,p_readback_sha256 text,p_export_receipt jsonb
+) RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER
+SET search_path TO pg_catalog AS $radio_written_path$
+DECLARE object_id uuid; object_version text; receipt jsonb; path_workspace uuid; path_production uuid;
+BEGIN
+ IF session_user<>'transcript_core_private_callback_runtime_v1' THEN
+  RAISE EXCEPTION 'dedicated private callback runtime required' USING ERRCODE='42501'; END IF;
+ IF p_storage_path IS NULL OR p_storage_path !~ (
+  '^[a-f0-9-]{36}/[a-f0-9-]{36}/written/'||p_pdf_sha256||'\.pdf$') THEN
+  RAISE EXCEPTION 'content-addressed written PDF path required' USING ERRCODE='22023'; END IF;
+ path_workspace:=split_part(p_storage_path,'/',1)::uuid;
+ path_production:=split_part(p_storage_path,'/',2)::uuid;
+ IF path_production IS DISTINCT FROM p_production THEN
+  RAISE EXCEPTION 'written PDF production path mismatch' USING ERRCODE='23514'; END IF;
+ SELECT o.id,o.version INTO object_id,object_version
+ FROM storage.objects o
+ WHERE o.bucket_id='transcript-core-generated-renders' AND o.name=p_storage_path
+  AND o.archived_at IS NULL AND coalesce(o.is_delete_marker,false)=false
+  AND public.transcript_core_path_workspace(o.name)=path_workspace
+  AND o.metadata->>'size'=p_pdf_byte_size::text
+  AND o.metadata->>'mimetype'='application/pdf'
+ FOR SHARE;
+ IF object_id IS NULL OR (SELECT count(*) FROM storage.objects o
+   WHERE o.bucket_id='transcript-core-generated-renders' AND o.name=p_storage_path
+    AND o.archived_at IS NULL AND coalesce(o.is_delete_marker,false)=false)<>1 THEN
+  RAISE EXCEPTION 'unique current private written PDF object required' USING ERRCODE='23514'; END IF;
+ receipt:=p_export_receipt||jsonb_build_object('objectId',object_id,'objectVersion',object_version,
+  'pdfSha256',p_pdf_sha256,'byteSize',p_pdf_byte_size::text,'publication_approved',false);
+ RETURN transcript_core_callback_v1.private_admit_radio_written_pdf_v1(
+  p_ledger,p_production,p_revision,p_work,p_expression,p_manifestation,p_request_id,
+  object_id,object_version,p_source_revision_sha256,p_unit_snapshot_sha256,
+  p_pdf_sha256,p_pdf_byte_size,p_readback_sha256,receipt);
+END
+$radio_written_path$;
+REVOKE ALL ON FUNCTION transcript_core_callback_v1.private_admit_radio_written_pdf_by_path_v1(
+ uuid,uuid,uuid,uuid,uuid,uuid,uuid,text,text,text,text,bigint,text,jsonb)
+ FROM PUBLIC,anon,authenticated,service_role,transcript_core_private_callback_runtime_v1;
+GRANT EXECUTE ON FUNCTION transcript_core_callback_v1.private_admit_radio_written_pdf_by_path_v1(
+ uuid,uuid,uuid,uuid,uuid,uuid,uuid,text,text,text,text,bigint,text,jsonb)
+ TO transcript_core_private_callback_executor_v1;
+
