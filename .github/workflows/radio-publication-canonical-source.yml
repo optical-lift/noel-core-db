@@ -5,6 +5,8 @@ on:
     paths:
       - 'candidates/radio_publication_circulation_v1/**'
       - 'tests/test_radio_publication_source_contract.py'
+      - 'tests/test_radio_publication_source_contract.py'
+      - 'tests/test_radio_publication_source_contract.py'
       - '.github/workflows/radio-publication-canonical-source.yml'
 
 permissions:
