@@ -20,7 +20,8 @@ jobs:
       - name: Parse exact reviewed request
         id: request
         shell: bash
-        env: { ISSUE_BODY: ${{ github.event.issue.body }} }
+        env:
+          ISSUE_BODY: ${{ github.event.issue.body }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -33,15 +34,16 @@ jobs:
             raise SystemExit("request must pin the reviewed fictional runtime contract and Atlas SHA")
           open(os.environ["GITHUB_OUTPUT"],"a").write("atlas_sha="+f["atlas_sha"]+"\n")
       - uses: actions/checkout@v4
-        with: {persist-credentials: false}
+        with:
+          persist-credentials: false
       - name: Snapshot schema-only Noel authority
-        env: {NOEL_CORE_DATABASE_URL: ${{ secrets.NOEL_CORE_DATABASE_URL }}
+        env:
+          NOEL_CORE_DATABASE_URL: ${{ secrets.NOEL_CORE_DATABASE_URL }}
         run: |
           set -euo pipefail
           test -n "$NOEL_CORE_DATABASE_URL"
           mkdir -p protected-snapshot
           ./scripts/validate-production-schema-clone.sh --schema-only --output protected-snapshot
-          unset NOEL_CORE_DATABASE_URL
       - name: Checkout exact Atlas source with read-only token
         uses: actions/checkout@v4
         with:
@@ -54,6 +56,10 @@ jobs:
       - name: Build exact Atlas application
         working-directory: atlas-source
         run: npm ci && npm run build
+      - name: Start disposable Supabase services
+        run: |
+          set -euo pipefail
+          npx --yes supabase@2.116.0 start
       - name: Install browser runner
         run: npm install --no-save --prefix /tmp/atlas-browser playwright
       - name: Run isolated fictional runtime
@@ -76,6 +82,9 @@ jobs:
           name: atlas-fictional-runtime-evidence
           path: runtime-evidence
           if-no-files-found: ignore
+      - name: Cleanup disposable services
+        if: always()
+        run: npx --yes supabase@2.116.0 stop --no-backup || true
       - name: Assert no production credential persisted
         if: always()
         run: |
