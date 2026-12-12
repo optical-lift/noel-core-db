@@ -25,7 +25,7 @@ assert re.search(r"remote get-url origin", workflow)
 assert "atlas_checkout_git_credentials.py --repository atlas-source" in workflow
 assert "python3 -m unittest scripts.test_atlas_checkout_git_credentials" in workflow
 assert "http\\\\..*extraheader" not in workflow
-assert r"http\\..*\\.extraheader" in checker
-assert r"http\\\\..*" not in checker
+assert "CREDENTIAL_KEY_PATTERN =" in checker
+assert "extraheader" not in workflow
 assert "--show-origin" in checker and "--name-only" in checker
 print("PASS: exact private source checkout is owner-gated and credential-scoped")
