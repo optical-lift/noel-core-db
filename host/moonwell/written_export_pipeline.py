@@ -206,3 +206,63 @@ def verify_go_true_access_token(project_url: str, publishable_key: str, token: s
         or int(claims.get("exp", 0)) <= __import__("time").time()):
         raise SessionUnavailable("GoTrue user and signed session claims do not match")
     return claims
+
+
+class RestrictedPostgresAdmissionCallback:
+    """Invoke only the fixed written-artifact callback with current GoTrue claims.
+
+    The callback DB password comes from the login Keychain. The connection logs in
+    as the dedicated callback runtime, then assumes only the executor role whose
+    function grant is limited to the immutable written admission operation.
+    """
+    def __init__(self, project_url: str, publishable_key: str, keychain,
+                 database: dict, connect=None):
+        self.project_url = project_url
+        self.publishable_key = publishable_key
+        self.keychain = keychain
+        self.database = dict(database)
+        self._connect = connect
+
+    def admit_written_pdf(self, access_token: str, request: dict) -> dict:
+        claims = verify_go_true_access_token(self.project_url, self.publishable_key, access_token)
+        if self._connect is None:
+            try:
+                import psycopg
+            except ImportError as exc:
+                raise SessionUnavailable("restricted PostgreSQL driver is unavailable") from exc
+            connect = psycopg.connect
+        else:
+            connect = self._connect
+
+        password = self.keychain.get_callback_credential()
+        if not password:
+            raise SessionUnavailable("callback runtime credential unavailable")
+        params = dict(self.database)
+        params.update({"password": password.decode("utf-8"), "sslmode": "require",
+                       "connect_timeout": 10, "application_name": "titus-radio-moonwell-written-admission"})
+        try:
+            with connect(**params) as conn:
+                with conn.cursor() as cur:
+                    cur.execute("SELECT set_config('request.jwt.claims', %s, true)", (json.dumps(claims, separators=(",", ":")),))
+                    cur.execute("SELECT set_config('request.jwt.claim.sub', %s, true)", (claims["sub"],))
+                    cur.execute("SELECT set_config('request.jwt.claim.role', 'authenticated', true)")
+                    cur.execute("SET LOCAL ROLE transcript_core_private_callback_executor_v1")
+                    cur.execute(
+                        "SELECT transcript_core_callback_v1.private_admit_radio_written_pdf_by_path_v1("
+                        "%s::uuid,%s::uuid,%s::uuid,%s::uuid,%s::uuid,%s::uuid,%s::uuid,"
+                        "%s::text,%s::text,%s::text,%s::text,%s::bigint,%s::text,%s::jsonb)",
+                        (request["ledgerId"], request["productionId"], request["manuscriptRevisionId"],
+                         request["workId"], request["expressionId"], request["manifestationId"],
+                         request["requestId"], request["storagePath"], request["sourceRevisionSha256"],
+                         request["unitSnapshotSha256"], request["pdfSha256"], request["byteSize"],
+                         request["readbackSha256"], json.dumps(request["exportReceipt"], separators=(",", ":"))),
+                    )
+                    row = cur.fetchone()
+                    if not row or not isinstance(row[0], dict):
+                        raise SessionUnavailable("written artifact callback returned no admission receipt")
+                    return row[0]
+        except SessionUnavailable:
+            raise
+        except Exception as exc:
+            # Driver errors may contain connection details or SQL parameters.
+            raise SessionUnavailable("restricted written artifact admission failed") from exc
