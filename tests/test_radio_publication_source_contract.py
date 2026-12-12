@@ -8,6 +8,7 @@ from pglast import parse_sql
 ROOT = Path(__file__).resolve().parents[1]
 CANDIDATE = ROOT / "candidates/radio_publication_circulation_v1/radio_publication_circulation_candidate.sql"
 OPERATOR = ROOT / "candidates/radio_publication_circulation_v1/radio_station_establishment_offer_candidate.sql"
+POSTCONDITIONS = ROOT / "candidates/radio_publication_circulation_v1/radio_publication_circulation_postconditions.sql"
 
 
 class RadioPublicationSourceContract(unittest.TestCase):
@@ -15,9 +16,13 @@ class RadioPublicationSourceContract(unittest.TestCase):
     def setUpClass(cls):
         cls.sql = CANDIDATE.read_text(encoding="utf-8")
         cls.operator = OPERATOR.read_text(encoding="utf-8")
+        cls.postconditions = POSTCONDITIONS.read_text(encoding="utf-8")
 
     def test_postgresql_outer_sql_parses(self):
         self.assertGreater(len(parse_sql(self.sql)), 0)
+
+    def test_clone_postconditions_parse(self):
+        self.assertGreater(len(parse_sql(self.postconditions)), 0)
 
     def test_reuses_canonical_wnph_identity_without_new_work_or_edition_registry(self):
         for relation in (
@@ -81,6 +86,7 @@ class RadioPublicationSourceContract(unittest.TestCase):
     def test_extraction_does_not_import_unrelated_course_candidate(self):
         self.assertNotRegex(self.sql, r"CREATE\s+TABLE\s+titus\.(?:course_|curriculum_)")
         self.assertNotIn("person_first_candidate", self.sql)
+        self.assertNotRegex(self.sql, r"CREATE\\s+TABLE\\s+(?:wnph\\.historical_works|transcript_core\\.delivery_package_artifacts|ledger\\.ledgers|reality\\.entities)")
 
     def test_no_release_migration_or_live_execution_added(self):
         self.assertFalse(any(ROOT.glob("supabase/migrations/*_radio_publication_circulation_v1.sql")) )
