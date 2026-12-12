@@ -1,0 +1,72 @@
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+import json
+import unittest
+
+from host.moonwell.session_store import MacLoginKeychain, ProducerSession, SessionUnavailable
+
+
+class FakeRunner:
+    def __init__(self, output=b"", returncode=0):
+        self.output = output
+        self.returncode = returncode
+        self.calls = []
+
+    def __call__(self, argv, **kwargs):
+        self.calls.append((argv, kwargs))
+        class Result:
+            pass
+        result = Result()
+        result.stdout = self.output
+        result.stderr = b""
+        result.returncode = self.returncode
+        return result
+
+
+class MoonwellSessionStoreTests(unittest.TestCase):
+    def test_secret_is_stdin_data_not_command_line_or_environment(self):
+        secret = b"session-token-that-must-not-leak"
+        runner = FakeRunner()
+        store = MacLoginKeychain("/tmp/keychain-helper", run=runner)
+        store.set("worker-credential", secret)
+        argv, options = runner.calls[0]
+        self.assertEqual(options["input"], secret)
+        self.assertNotIn(secret.decode(), " ".join(argv))
+        self.assertNotIn("env", options)
+        self.assertEqual(argv[1:], ["set", "com.titus-radio.moonwell", "worker-credential"])
+
+    def test_session_renewal_state_round_trips_through_private_keychain_interface(self):
+        expiry = datetime.now(timezone.utc) + timedelta(minutes=15)
+        session = ProducerSession("session-1", "access-secret", "refresh-secret", expiry)
+        runner = FakeRunner()
+        store = MacLoginKeychain("/tmp/keychain-helper", run=runner)
+        store.set_producer_session(session)
+        _, options = runner.calls[0]
+        saved = json.loads(options["input"])
+        self.assertEqual(saved["session_id"], "session-1")
+        self.assertEqual(saved["access_token"], "access-secret")
+        self.assertEqual(saved["refresh_token"], "refresh-secret")
+        self.assertIn("producer-session:session-1", runner.calls[0][0])
+
+    def test_expired_session_fails_closed(self):
+        session = ProducerSession(
+            "session-2", "access", "refresh",
+            datetime.now(timezone.utc) - timedelta(seconds=1),
+        )
+        with self.assertRaises(SessionUnavailable):
+            session.current_access_token()
+
+    def test_malformed_or_timezone_free_session_is_rejected(self):
+        with self.assertRaises(SessionUnavailable):
+            ProducerSession.parse(b'{"session_id":"s","access_token":"a","refresh_token":"r","expires_at":"2026-12-12T00:00:00"}')
+
+    def test_keychain_denial_does_not_return_or_log_secret(self):
+        runner = FakeRunner(returncode=1)
+        store = MacLoginKeychain("/tmp/keychain-helper", run=runner)
+        with self.assertRaises(SessionUnavailable) as caught:
+            store.get("producer-session:s")
+        self.assertNotIn("token", str(caught.exception).lower())
+
+
+if __name__ == "__main__":
+    unittest.main()
