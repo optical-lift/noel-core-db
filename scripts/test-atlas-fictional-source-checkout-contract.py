@@ -1,7 +1,6 @@
 """Static guards for Atlas's exact-source checkout boundary."""
 from pathlib import Path
 import re
-
 workflow = Path(".github/workflows/atlas-fictional-source-checkout.yml").read_text()
 checker = Path("scripts/atlas_checkout_git_credentials.py").read_text()
 assert "github.event.issue.author_association == 'OWNER'" in workflow
@@ -18,8 +17,8 @@ assert "path: noel-controller" in trusted
 assert "persist-credentials: false" in trusted
 checkout = workflow.split("      - name: Checkout exact private Atlas source",1)[1].split("      - name:",1)[0]
 assert "repository: optical-lift/atlas" in checkout
-assert "ref: \${{ steps.request.outputs.atlas_sha }}" in checkout
-assert "token: \${{ secrets.ATLAS_SOURCE_READ_TOKEN }}" in checkout
+assert "ref: "+"$"+"{{ steps.request.outputs.atlas_sha }}" in checkout
+assert "token: "+"$"+"{{ secrets.ATLAS_SOURCE_READ_TOKEN }}" in checkout
 assert "environment:" not in workflow
 assert "NOEL_CORE_DATABASE_URL" not in workflow
 assert "SUPABASE_" not in workflow
