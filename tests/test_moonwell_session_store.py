@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import json
 import unittest
+import tempfile
 
 from host.moonwell.session_store import MacLoginKeychain, ProducerSession, SessionUnavailable
 
@@ -24,10 +25,16 @@ class FakeRunner:
 
 
 class MoonwellSessionStoreTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.helper = Path(self.temp.name) / "keychain-helper"
+        self.helper.write_text("test helper placeholder", encoding="utf-8")
+        self.helper.chmod(0o700)
     def test_secret_is_stdin_data_not_command_line_or_environment(self):
         secret = b"session-token-that-must-not-leak"
         runner = FakeRunner()
-        store = MacLoginKeychain("/tmp/keychain-helper", run=runner)
+        store = MacLoginKeychain(self.helper, run=runner)
         store.set("worker-credential", secret)
         argv, options = runner.calls[0]
         self.assertEqual(options["input"], secret)
@@ -35,7 +42,7 @@ class MoonwellSessionStoreTests(unittest.TestCase):
         self.assertNotIn("env", options)
         self.assertEqual(argv[1:], ["set", "com.titus-radio.moonwell", "worker-credential"])
 
-    def test_session_renewal_state_round_trips_through_private_keychain_interface(self):
+    def test_session_renewal_payload_is_written_to_private_keychain_interface(self):
         expiry = datetime.now(timezone.utc) + timedelta(minutes=15)
         session = ProducerSession("session-1", "access-secret", "refresh-secret", expiry)
         runner = FakeRunner()
@@ -47,6 +54,19 @@ class MoonwellSessionStoreTests(unittest.TestCase):
         self.assertEqual(saved["access_token"], "access-secret")
         self.assertEqual(saved["refresh_token"], "refresh-secret")
         self.assertIn("producer-session:session-1", runner.calls[0][0])
+
+    def test_session_can_be_recovered_from_the_keychain_adapter(self):
+        raw = json.dumps({
+            "session_id": "session-3",
+            "access_token": "access-secret",
+            "refresh_token": "refresh-secret",
+            "expires_at": (datetime.now(timezone.utc) + timedelta(minutes=15)).isoformat(),
+        }).encode()
+        runner = FakeRunner(output=raw)
+        store = MacLoginKeychain(self.helper, run=runner)
+        session = store.get_producer_session("session-3")
+        self.assertEqual(session.current_access_token(), "access-secret")
+        self.assertEqual(runner.calls[0][0][-1], "producer-session:session-3")
 
     def test_expired_session_fails_closed(self):
         session = ProducerSession(
