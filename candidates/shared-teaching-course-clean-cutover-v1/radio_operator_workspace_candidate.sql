@@ -18,7 +18,7 @@ BEGIN
  -- Reuse operation-specific checks, never expand one permission into another.
  -- Held narrow working read: an allowed establishment/offer operation allows
  -- basic same-Ledger station/program names, not subscriber data or publications.
- FOREACH op IN ARRAY ARRAY['establish_station','establish_program','offer_subscription'] LOOP
+ FOREACH op IN ARRAY ARRAY['establish_station','establish_program','offer_subscription','stage_edition','publish_edition'] LOOP
   BEGIN
    standing:=titus.require_radio_operator_self_v1(p_ledger_id,op);
    IF (standing->>'personId')::uuid IS DISTINCT FROM actor THEN RAISE EXCEPTION 'actor changed' USING ERRCODE='42501'; END IF;

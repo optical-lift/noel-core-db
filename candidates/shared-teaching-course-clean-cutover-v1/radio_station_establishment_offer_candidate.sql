@@ -14,7 +14,7 @@ SET search_path TO pg_catalog AS $publisher$
 DECLARE v_context jsonb; v_person uuid; v_institution uuid;
  v_admissions uuid[]; v_responsibilities uuid[]; v_resolved uuid;
 BEGIN
- IF p_ledger_id IS NULL OR p_operation IS NULL OR p_operation NOT IN ('establish_station','establish_program','offer_subscription') THEN
+ IF p_ledger_id IS NULL OR p_operation IS NULL OR p_operation NOT IN ('establish_station','establish_program','offer_subscription','stage_edition','publish_edition') THEN
   RAISE EXCEPTION 'exact institutional publishing scope required' USING ERRCODE='42501';
  END IF;
  -- Same native Ledger and current Person context as U1. No supplied actor.
