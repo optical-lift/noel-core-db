@@ -79,7 +79,7 @@ class RadioPublicationSourceContract(unittest.TestCase):
             self.assertIn(required, self.sql)
 
     def test_extraction_does_not_import_unrelated_course_candidate(self):
-        self.assertNotRegex(self.sql, r"CREATE\\s+TABLE\\s+titus\\.(?:course_|curriculum_)")
+        self.assertNotRegex(self.sql, r"CREATE\s+TABLE\s+titus\.(?:course_|curriculum_)")
         self.assertNotIn("person_first_candidate", self.sql)
 
     def test_no_release_migration_or_live_execution_added(self):
