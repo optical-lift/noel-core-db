@@ -121,12 +121,12 @@ jobs:
           ATLAS_HOUSEHOLD_WRITER_URL: http://127.0.0.1:54321/rest/v1/rpc/principal_upsert_household_rhythm_api_v1
           ATLAS_HOME_READBACK_URL: http://127.0.0.1:54321/rest/v1/rpc/personal_setup_self_api_v1
           ATLAS_COMPLIMENTARY_ADMISSION_RPC: admit_existing_verified_person_self_api_v1
-          ATLAS_PERSON_ESTABLISH_RPC: admit_existing_verified_person_self_api_v1
-          ATLAS_HOUSEHOLD_ESTABLISH_RPC: household_identity_invite_accept_self_api_v1
-          ATLAS_HOME_CARE_SELECTOR: '[data-testid="home-care-encounter"]'
-          ATLAS_HOME_CONFIRM_SELECTOR: '[data-testid="home-care-confirm"]'
-          ATLAS_HOME_READBACK_URL: http://127.0.0.1:54321/rest/v1/rpc/atlas_home_identity_self_api_v1
-          ATLAS_NEGATIVE_URL: http://127.0.0.1:54321/rest/v1/rpc/atlas_home_identity_self_api_v1
+          ATLAS_PERSON_VERIFY_RPC: atlas_home_identity_self_api_v1
+          ATLAS_HOUSEHOLD_INVITATION_PREVIEW_RPC: household_identity_invite_preview_self_api_v1
+          ATLAS_HOUSEHOLD_INVITATION_ACCEPT_RPC: household_identity_invite_accept_self_api_v1
+          ATLAS_HOUSEHOLD_INVITATION_TOKEN: ${{ secrets.ATLAS_FICTIONAL_HOUSEHOLD_INVITATION_TOKEN }}
+          ATLAS_HOUSEHOLD_WRITER_URL: http://127.0.0.1:54321/rest/v1/rpc/principal_upsert_household_rhythm_api_v1
+          ATLAS_HOME_READBACK_URL: http://127.0.0.1:54321/rest/v1/rpc/personal_setup_self_api_v1
         run: |
           set -euo pipefail
           test -z "${NOEL_CORE_DATABASE_URL:-}"
