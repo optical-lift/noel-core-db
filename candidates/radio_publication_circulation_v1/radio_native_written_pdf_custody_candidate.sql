@@ -266,3 +266,119 @@ ALTER TABLE titus.radio_verified_artifact_admissions_v1
  ADD CONSTRAINT radio_written_package_fk_v1 FOREIGN KEY(written_delivery_package_id)
   REFERENCES transcript_core.written_delivery_packages_v1(package_id) ON DELETE RESTRICT;
 
+
+-- Radio consumes the native PDF package only after the trusted callback
+-- confirms its independent institutional Work/Expression/Manifestation map.
+CREATE FUNCTION transcript_core_callback_v1.private_admit_radio_written_pdf_v1(
+ p_ledger uuid,p_production uuid,p_revision uuid,
+ p_work uuid,p_expression uuid,p_manifestation uuid,p_request_id uuid,
+ p_object uuid,p_object_version text,p_source_revision_sha256 text,
+ p_unit_snapshot_sha256 text,p_pdf_sha256 text,p_pdf_byte_size bigint,
+ p_readback_sha256 text,p_export_receipt jsonb
+) RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER
+SET search_path TO pg_catalog AS $radio_written_callback$
+DECLARE binding titus.radio_transcript_source_bindings_v1%ROWTYPE;
+ native_receipt jsonb; package_id uuid; asset_id uuid; receipt_sha text;
+ package transcript_core.written_delivery_packages_v1%ROWTYPE;
+ admission titus.radio_verified_artifact_admissions_v1%ROWTYPE; verify_receipt jsonb;
+BEGIN
+ IF session_user<>'transcript_core_private_callback_runtime_v1' THEN
+  RAISE EXCEPTION 'dedicated private callback runtime required' USING ERRCODE='42501'; END IF;
+ IF p_ledger IS NULL OR p_production IS NULL OR p_revision IS NULL
+  OR p_work IS NULL OR p_expression IS NULL OR p_manifestation IS NULL
+  OR p_request_id IS NULL OR p_object IS NULL
+  OR p_source_revision_sha256 !~ '^[0-9a-f]{64}$'
+  OR p_unit_snapshot_sha256 !~ '^[0-9a-f]{64}$'
+  OR p_pdf_sha256 !~ '^[0-9a-f]{64}$'
+  OR p_readback_sha256 IS DISTINCT FROM p_pdf_sha256
+ THEN RAISE EXCEPTION 'exact written Edition export admission required' USING ERRCODE='22023'; END IF;
+
+ SELECT * INTO binding FROM titus.radio_transcript_source_bindings_v1 b
+ WHERE b.ledger_id=p_ledger AND b.production_id=p_production
+  AND b.manuscript_revision_id=p_revision AND b.work_id=p_work
+  AND b.expression_id=p_expression AND b.manifestation_id=p_manifestation
+ FOR SHARE;
+ IF binding.binding_id IS NULL THEN
+  RAISE EXCEPTION 'current institutional WEM source binding required' USING ERRCODE='42501'; END IF;
+ PERFORM 1 FROM wnph.historical_works w
+ JOIN wnph.expressions e ON e.id=p_expression AND e.work_id=w.id
+ JOIN wnph.expression_manifestations em ON em.expression_id=e.id AND em.manifestation_id=p_manifestation
+ JOIN wnph.manifestations m ON m.id=p_manifestation AND m.status='established'
+ WHERE w.id=p_work FOR SHARE OF w,e,em,m;
+ IF NOT FOUND THEN RAISE EXCEPTION 'exact canonical WEM correspondence required' USING ERRCODE='42501'; END IF;
+
+ native_receipt:=transcript_core_callback_v1.private_complete_verified_written_export_v1(
+  p_production,p_revision,p_object,p_object_version,p_source_revision_sha256,
+  p_unit_snapshot_sha256,p_pdf_sha256,p_pdf_byte_size,p_readback_sha256,
+  p_export_receipt,p_request_id);
+ package_id:=(native_receipt->>'packageId')::uuid;
+ asset_id:=(native_receipt->>'assetId')::uuid;
+ IF package_id IS NULL OR asset_id IS NULL THEN
+  RAISE EXCEPTION 'native Transcript Core written package missing' USING ERRCODE='23514'; END IF;
+ SELECT * INTO STRICT package FROM transcript_core.written_delivery_packages_v1 p
+ WHERE p.package_id=package_id AND p.production_id=p_production
+  AND p.manuscript_revision_id=p_revision AND p.asset_id=asset_id
+  AND p.source_revision_sha256=p_source_revision_sha256
+  AND p.unit_snapshot_sha256=p_unit_snapshot_sha256
+  AND p.artifact_sha256=p_pdf_sha256 AND p.readback_sha256=p_pdf_sha256
+  AND p.export_receipt_sha256=native_receipt->>'exportReceiptSha256'
+ FOR SHARE;
+ PERFORM 1 FROM transcript_core.written_delivery_package_artifacts_v1 a
+ JOIN transcript_core.assets x ON x.id=a.asset_id
+ WHERE a.package_id=package_id AND a.asset_id=asset_id
+  AND a.artifact_role='written_pdf' AND a.artifact_sha256=p_pdf_sha256
+  AND a.readback_sha256=p_pdf_sha256 AND a.byte_size=p_pdf_byte_size
+  AND x.workspace_id=package.workspace_id AND x.provenance_class='written_export'
+  AND x.storage_bucket='transcript-core-generated-renders'
+  AND x.content_hash=p_pdf_sha256 AND x.mime_type='application/pdf'
+  AND x.byte_size=p_pdf_byte_size
+ FOR SHARE OF a,x;
+ IF NOT FOUND THEN RAISE EXCEPTION 'native written PDF asset correspondence required' USING ERRCODE='23514'; END IF;
+
+ receipt_sha:=encode(sha256(convert_to(native_receipt::text,'UTF8')),'hex');
+ verify_receipt:=jsonb_build_object('contractVersion','titus_radio_written_artifact_verified_v1',
+  'sourceBindingId',binding.binding_id,'writtenPackageId',package_id,'assetId',asset_id,
+  'workId',p_work,'expressionId',p_expression,'manifestationId',p_manifestation,
+  'sourceRevisionSha256',p_source_revision_sha256,'unitSnapshotSha256',p_unit_snapshot_sha256,
+  'artifactSha256',p_pdf_sha256,'byteSize',p_pdf_byte_size,'readbackSha256',p_readback_sha256,
+  'exportReceiptSha256',package.export_receipt_sha256,'nativeReceiptSha256',receipt_sha,
+  'publication_approved',false);
+ SELECT * INTO admission FROM titus.radio_verified_artifact_admissions_v1 a
+ WHERE a.admission_key='radio-written-request:'||p_request_id::text;
+ IF admission.admission_id IS NOT NULL THEN
+  IF admission.work_id IS DISTINCT FROM p_work
+   OR admission.expression_id IS DISTINCT FROM p_expression
+   OR admission.manifestation_id IS DISTINCT FROM p_manifestation
+   OR admission.written_delivery_package_id IS DISTINCT FROM package_id
+   OR admission.asset_id IS DISTINCT FROM asset_id
+   OR admission.artifact_sha256 IS DISTINCT FROM p_pdf_sha256
+   OR admission.source_revision_sha256 IS DISTINCT FROM p_source_revision_sha256
+   OR admission.export_receipt_sha256 IS DISTINCT FROM package.export_receipt_sha256
+   OR admission.readback_sha256 IS DISTINCT FROM p_readback_sha256
+   OR admission.verification_receipt_sha256 IS DISTINCT FROM encode(sha256(convert_to(verify_receipt::text,'UTF8')),'hex')
+  THEN RAISE EXCEPTION 'conflicting written artifact replay' USING ERRCODE='23505'; END IF;
+  RETURN jsonb_build_object('contractVersion','titus_radio_verified_artifact_admission_v1',
+   'admissionId',admission.admission_id,'alreadyExists',true,'publication_approved',false);
+ END IF;
+ INSERT INTO titus.radio_verified_artifact_admissions_v1(
+  admission_key,work_id,expression_id,manifestation_id,delivery_package_id,
+  written_delivery_package_id,asset_id,artifact_role,artifact_sha256,byte_size,
+  source_master_sha256,source_revision_sha256,export_receipt_sha256,readback_sha256,
+  verification_receipt_sha256,verified_at,source_job_id,source_job_attempt,
+  source_worker_id,source_assignment_revision,completion_receipt_sha256)
+ VALUES('radio-written-request:'||p_request_id::text,p_work,p_expression,p_manifestation,
+  NULL,package_id,asset_id,'written_pdf',p_pdf_sha256,p_pdf_byte_size,NULL,
+  p_source_revision_sha256,package.export_receipt_sha256,p_readback_sha256,
+  encode(sha256(convert_to(verify_receipt::text,'UTF8')),'hex'),clock_timestamp(),
+  NULL,NULL,NULL,NULL,NULL)
+ RETURNING * INTO admission;
+ RETURN jsonb_build_object('contractVersion','titus_radio_verified_artifact_admission_v1',
+  'admissionId',admission.admission_id,'alreadyExists',false,'publication_approved',false);
+END
+$radio_written_callback$;
+REVOKE ALL ON FUNCTION transcript_core_callback_v1.private_admit_radio_written_pdf_v1(
+ uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,text,text,text,text,bigint,text,jsonb)
+ FROM PUBLIC,anon,authenticated,service_role,transcript_core_private_callback_runtime_v1;
+GRANT EXECUTE ON FUNCTION transcript_core_callback_v1.private_admit_radio_written_pdf_v1(
+ uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,text,text,text,text,bigint,text,jsonb)
+ TO transcript_core_private_callback_executor_v1;
