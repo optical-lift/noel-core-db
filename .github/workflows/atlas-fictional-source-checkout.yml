@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - '.github/workflows/atlas-fictional-source-checkout.yml'
+      - 'scripts/atlas_checkout_git_credentials.py'
+      - 'scripts/test_atlas_checkout_git_credentials.py'
       - 'scripts/test-atlas-fictional-source-checkout-contract.py'
   issues:
     types: [opened, edited, reopened]
@@ -25,7 +27,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Check the trusted checkout boundary
-        run: python3 scripts/test-atlas-fictional-source-checkout-contract.py
+        run: |
+          python3 scripts/test-atlas-fictional-source-checkout-contract.py
+          python3 -m unittest scripts.test_atlas_checkout_git_credentials
 
   source-checkout:
     if: >-
@@ -88,10 +92,7 @@ jobs:
           set -euo pipefail
           test "$(git -C atlas-source rev-parse HEAD)" = "$EXPECTED_ATLAS_SHA"
           test "$(git -C atlas-source remote get-url origin)" = "https://github.com/optical-lift/atlas"
-          if git -C atlas-source config --local --get-regexp 'http\\..*extraheader' >/dev/null 2>&1; then
-            echo "Checkout credential remains in local git configuration" >&2
-            exit 1
-          fi
+          python3 scripts/atlas_checkout_git_credentials.py --repository atlas-source
           test -s atlas-source/app/PersonalHomeRhythms.tsx
           test -s atlas-source/app/PersonalResidenceConfirmation.tsx
 
