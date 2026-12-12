@@ -68,11 +68,13 @@ export function strictFixture(raceWinner){
     const main=participationByOffer.get(args.p_learner_offer??args.p_learner_offer_id);
     const other=args.p_learner_offer===otherParticipant.learnerOfferId;
     if(name==="shared_teaching_institution_offering_capacity_read_self_api_v1"){
+      if(actor.sub!==administrator.sub)return forbidden("42501");
       const rightId=args.p_offering===otherOffering?uuid(509):uuid(508);
       if(!deliveryRightCurrent.get(rightId))return forbidden("42501");
       const cap=capacityByOffering.get(args.p_offering);
       const count=args.p_offering===offering?admissions.filter(a=>a.offering===offering&&!a.released).length:occupiedOther;
-      return ok({learnerCapacity:cap,occupiedLearners:count,remainingPlaces:cap===null?null:cap-count,occupancyStatus:"known"});
+      return ok({offeringId:args.p_offering,learnerCapacity:cap,occupiedLearners:count,
+        remainingPlaces:cap===null?null:cap-count,occupancyStatus:"known"});
     }
     if(name==="titus_institution_account_invite_self_api_v1"){
       if(actor.sub!==manager.sub)return forbidden("42501");
