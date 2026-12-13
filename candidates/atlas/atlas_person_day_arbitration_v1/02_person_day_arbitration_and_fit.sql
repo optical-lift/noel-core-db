@@ -1,0 +1,189 @@
+-- HELD SOURCE-ONLY Person/day arbitration and contiguous-window candidate read.
+-- Reuses correspondence and installed Principal capacity sources; no placement.
+BEGIN;
+
+DO $preimage$
+BEGIN
+  IF to_regprocedure('atlas.personal_day_arbitration_and_fit_self_api_v1(date,uuid,integer)') IS NOT NULL
+     OR to_regprocedure('public.personal_day_arbitration_and_fit_self_api_v1(date,uuid,integer)') IS NOT NULL THEN
+    RAISE EXCEPTION 'Existing Person/day arbitration read; reconcile source instead of replacing it';
+  END IF;
+  IF to_regprocedure('atlas.personal_day_commitment_correspondence_self_api_v1(date)') IS NULL THEN
+    RAISE EXCEPTION 'Accepted Person/day correspondence source required';
+  END IF;
+END
+$preimage$;
+
+CREATE FUNCTION atlas.personal_day_arbitration_and_fit_self_api_v1(
+  p_service_date date,
+  p_work_item_id uuid,
+  p_duration_minutes integer DEFAULT NULL
+) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER
+SET search_path TO ''
+AS $function$
+DECLARE
+  v_context jsonb;
+  v_capacity jsonb;
+  v_person uuid;
+  v_principal uuid;
+  v_day_start timestamptz;
+  v_day_end timestamptz;
+  v_duration integer;
+  v_target jsonb;
+  v_occupied tstzmultirange;
+  v_free tstzmultirange;
+  v_windows jsonb := '[]'::jsonb;
+  v_window jsonb;
+  v_row record;
+  v_adjustments integer := 0;
+  v_other_unplaced integer := 0;
+  v_other_on_day integer := 0;
+  v_state text;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Signed-in canonical Person required.' USING ERRCODE='42501';
+  END IF;
+  IF p_service_date IS NULL OR p_work_item_id IS NULL THEN
+    RAISE EXCEPTION 'Exact service date and canonical Work item required.' USING ERRCODE='22023';
+  END IF;
+  IF p_duration_minutes IS NOT NULL AND (p_duration_minutes < 1 OR p_duration_minutes > 1440) THEN
+    RAISE EXCEPTION 'Duration must be a known positive number of minutes no greater than one day.' USING ERRCODE='22023';
+  END IF;
+
+  v_context := atlas.personal_day_commitment_correspondence_self_api_v1(p_service_date);
+  v_person := (v_context->>'personEntityId')::uuid;
+  v_principal := (v_context->>'principalId')::uuid;
+  v_capacity := v_context->'capacity';
+
+  SELECT item INTO v_target
+  FROM jsonb_array_elements(v_context->'activeCanonicalWorkResponsibilities') item
+  WHERE item->>'canonicalWorkItemId'=p_work_item_id::text
+    AND item->>'responsibilityState'='active'
+    AND item->>'workState'='open'
+  LIMIT 1;
+  IF v_target IS NULL THEN
+    RAISE EXCEPTION 'Exact open Work with this signed Person active responsibility required.' USING ERRCODE='42501';
+  END IF;
+
+  IF coalesce((v_capacity->>'capacityKnown')::boolean,false)
+     AND nullif(v_capacity->>'startsAt','') IS NOT NULL
+     AND nullif(v_capacity->>'endsAt','') IS NOT NULL THEN
+    v_day_start := (v_capacity->>'startsAt')::timestamptz;
+    v_day_end := (v_capacity->>'endsAt')::timestamptz;
+
+    SELECT coalesce(range_agg(tstzrange(b.starts_at,b.ends_at,'[)')),'{}'::tstzmultirange)
+      INTO v_occupied
+    FROM (
+      SELECT x.starts_at,x.ends_at
+      FROM atlas.principal_capacity_blocks_v1 x
+      WHERE x.principal_id=v_principal AND x.ends_at>v_day_start AND x.starts_at<v_day_end
+      UNION
+      SELECT e.starts_at,e.ends_at
+      FROM atlas.household_events e
+      JOIN atlas.principals p ON p.active_household_id=e.household_id
+      WHERE p.id=v_principal AND e.fixed AND NOT e.blocks_capacity
+        AND e.ends_at>v_day_start AND e.starts_at<v_day_end
+    ) b;
+
+    v_free := tstzmultirange(tstzrange(v_day_start,v_day_end,'[)')) - v_occupied;
+    FOR v_row IN
+      SELECT lower(piece) AS starts_at,upper(piece) AS ends_at
+      FROM unnest(v_free) AS piece
+      ORDER BY lower(piece)
+    LOOP
+      v_window := jsonb_build_object(
+        'startsAt',v_row.starts_at,'endsAt',v_row.ends_at,
+        'elapsedMinutes',floor(extract(epoch FROM (v_row.ends_at-v_row.starts_at))/60)::integer,
+        'durationFits',CASE WHEN p_duration_minutes IS NULL THEN NULL
+          ELSE extract(epoch FROM (v_row.ends_at-v_row.starts_at))/60 >= p_duration_minutes END,
+        'timeSource','effective_capacity_policy_minus_recorded_fixed_blocks'
+      );
+      v_windows := v_windows || jsonb_build_array(v_window);
+    END LOOP;
+
+    SELECT count(*) INTO v_adjustments
+    FROM atlas.principal_capacity_adjustments a
+    WHERE a.principal_id=v_principal AND a.active
+      AND a.ends_at>v_day_start AND a.starts_at<v_day_end
+      AND a.availability_fraction<1;
+  END IF;
+
+  SELECT count(*) FILTER(WHERE item->>'dayCorrespondence'='placed_on_day'),
+         count(*) FILTER(WHERE item->>'dayCorrespondence' IN
+           ('active_responsibility_without_current_placement','plan_needs_recalculation'))
+    INTO v_other_on_day,v_other_unplaced
+  FROM jsonb_array_elements(v_context->'activeCanonicalWorkResponsibilities') item
+  WHERE item->>'canonicalWorkItemId'<>p_work_item_id::text;
+
+  IF NOT coalesce((v_capacity->>'capacityKnown')::boolean,false)
+     OR v_day_start IS NULL OR v_day_end IS NULL THEN
+    v_state := CASE WHEN v_capacity->>'availabilityState'='confirmed_unavailable'
+      THEN 'known_zero_capacity' ELSE 'capacity_unknown' END;
+  ELSIF p_duration_minutes IS NULL THEN
+    v_state := 'unknown_duration';
+  ELSIF NOT EXISTS (
+    SELECT 1 FROM jsonb_array_elements(v_windows) w
+    WHERE coalesce((w->>'durationFits')::boolean,false)
+  ) THEN
+    v_state := 'no_contiguous_known_window';
+  ELSIF v_adjustments>0 THEN
+    v_state := 'window_candidate_with_adjusted_capacity';
+  ELSIF v_other_on_day>0 OR v_other_unplaced>0 THEN
+    v_state := 'window_candidate_with_unarbitrated_work';
+  ELSE
+    v_state := 'window_candidate_from_recorded_blocks';
+  END IF;
+
+  RETURN jsonb_build_object(
+    'ok',true,
+    'contractVersion','personal_day_arbitration_and_fit_self_api_v1',
+    'personEntityId',v_person,'principalId',v_principal,
+    'serviceDate',p_service_date,'timezone',v_context->>'timezone',
+    'target',v_target,
+    'arbitrationInputs',jsonb_build_object(
+      'fixedHouseholdEvents',v_context->'fixedHouseholdEvents',
+      'activeHouseholdRhythms',v_context->'activeHouseholdRhythms',
+      'inWindowOwnerObligations',v_context->'inWindowOwnerObligations',
+      'activeCanonicalWorkResponsibilities',v_context->'activeCanonicalWorkResponsibilities',
+      'otherPlacedOnDayCount',v_other_on_day,
+      'otherUnplacedOrNeedsReplanCount',v_other_unplaced
+    ),
+    'durationMinutes',p_duration_minutes,
+    'durationState',CASE WHEN p_duration_minutes IS NULL THEN 'unknown' ELSE 'provided_for_this_fit_request' END,
+    'capacity',v_capacity,'contiguousWindowCandidates',v_windows,
+    'fitState',v_state,
+    'sourceCoverage',jsonb_build_object(
+      'externalCalendarCoverageEstablished',false,
+      'dateOnlyPlansAreTimeIntervals',false,
+      'nominalCapacityAdjustmentMinutesAreNotContiguousTime',true,
+      'otherDateOnlyWorkMayCompete',v_other_on_day>0 OR v_other_unplaced>0
+    ),
+    'truthBoundary',jsonb_build_object(
+      'readOnly',true,'usesCanonicalWorkCorrespondence',true,
+      'usesInstalledPrincipalCapacity',true,
+      'knownWindowCandidateIsNotPlacementAuthority',true,
+      'noReservationOrPlanMutation',true,
+      'noClockAdmission',true,'noActualOrResultAssertion',true
+    )
+  );
+END
+$function$;
+
+REVOKE ALL ON FUNCTION atlas.personal_day_arbitration_and_fit_self_api_v1(date,uuid,integer)
+  FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION public.personal_day_arbitration_and_fit_self_api_v1(
+  p_service_date date,p_work_item_id uuid,p_duration_minutes integer DEFAULT NULL
+) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO ''
+AS $function$
+  SELECT atlas.personal_day_arbitration_and_fit_self_api_v1(p_service_date,p_work_item_id,p_duration_minutes);
+$function$;
+
+REVOKE ALL ON FUNCTION public.personal_day_arbitration_and_fit_self_api_v1(date,uuid,integer)
+  FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.personal_day_arbitration_and_fit_self_api_v1(date,uuid,integer)
+  TO authenticated;
+
+COMMIT;
