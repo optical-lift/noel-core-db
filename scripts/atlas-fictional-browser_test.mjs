@@ -153,8 +153,33 @@ try{
  await page.reload({waitUntil:"networkidle"});
  if(await page.getByText(title,{exact:true}).count()!==1)throw new Error("reload presentation failed");
  await page.screenshot({path:root+"/home-desktop.png",fullPage:true});
- const unauthorized=await rpc(outsider.request,outsiderToken,"household_identity_invite_create_self_api_v1",{p_member_id:memberId});
+ const guardedMemberResult=await rpc(page.request,token,"personal_household_upsert_member_self_api_v1",{
+  p_input:{displayName:"Fictional denial target",relationship:"household member",requestKey:crypto.randomUUID()},
+ });
+ if(!guardedMemberResult.response.ok()||guardedMemberResult.data.ok!==true||!guardedMemberResult.data.member?.id)throw new Error("canonical denial-target member creation failed");
+ const guardedMemberId=guardedMemberResult.data.member.id;
+ const guardedInvite=await rpc(page.request,token,"household_identity_invite_create_self_api_v1",{p_member_id:guardedMemberId});
+ const guardedToken=guardedInvite.data?.token;
+ if(!guardedInvite.response.ok()||guardedInvite.data.ok!==true||typeof guardedToken!=="string"||!/^[0-9a-f]{64}$/.test(guardedToken))throw new Error("canonical denial-target invitation creation failed");
+ const invitationBefore=await rpc(outsider.request,outsiderToken,"household_identity_invite_preview_self_api_v1",{p_token:guardedToken});
+ if(!invitationBefore.response.ok()||invitationBefore.data.ok!==true||invitationBefore.data.state!=="pending")throw new Error("pending invitation baseline unavailable");
+ const membersBefore=await rpc(page.request,token,"personal_household_members_self_api_v1",{});
+ if(!membersBefore.response.ok()||membersBefore.data.ok!==true||!Array.isArray(membersBefore.data.members))throw new Error("canonical Household member read failed");
+ const memberBefore=membersBefore.data.members.find(x=>x.id===guardedMemberId);
+ if(!memberBefore||memberBefore.active!==true)throw new Error("denial-target member baseline unavailable");
+ const unauthorized=await rpc(outsider.request,outsiderToken,"household_identity_invite_create_self_api_v1",{p_member_id:guardedMemberId});
  if(unauthorized.response.status()!==403)throw new Error("signed second Person owner-bound Household operation was not denied with 403");
+ const invitationAfter=await rpc(outsider.request,outsiderToken,"household_identity_invite_preview_self_api_v1",{p_token:guardedToken});
+ if(!invitationAfter.response.ok()||JSON.stringify({
+   state:invitationAfter.data.state,invitedName:invitationAfter.data.invitedName,
+   householdOwnerName:invitationAfter.data.householdOwnerName,expiresAt:invitationAfter.data.expiresAt,
+ })!==JSON.stringify({
+   state:invitationBefore.data.state,invitedName:invitationBefore.data.invitedName,
+   householdOwnerName:invitationBefore.data.householdOwnerName,expiresAt:invitationBefore.data.expiresAt,
+ }))throw new Error("signed second Person denial changed the pending invitation state");
+ const membersAfter=await rpc(page.request,token,"personal_household_members_self_api_v1",{});
+ const memberAfter=membersAfter.data?.members?.find(x=>x.id===guardedMemberId);
+ if(!membersAfter.response.ok()||JSON.stringify(memberAfter)!==JSON.stringify(memberBefore))throw new Error("signed second Person denial changed the affected Household member state");
  const after=await read(page.request,token);
  const afterState=after.rhythms.map(x=>({id:x.id,stableKey:x.stableKey})).sort((a,b)=>String(a.id).localeCompare(String(b.id))||String(a.stableKey).localeCompare(String(b.stableKey)));
  if(JSON.stringify(afterState)!==JSON.stringify(beforeState))throw new Error("signed second Person denial changed owner's Household rhythm state");
@@ -168,7 +193,7 @@ try{
   household_invitation:"canonical_identity_only_acceptance",home_encounter:"ordinary Index to Household work",
   writer_contract:"principal_household_rhythm_authoring_v1",rhythm_id:receipt.rhythm.id,
   stable_key:receipt.rhythm.stable_key,canonical_readback:"passed",reload_presentation:"passed",
-  viewports:["desktop","mobile"],signed_permission_negative:"403_owner_bound_household_operation_denied_without_state_change",
+  viewports:["desktop","mobile"],signed_permission_negative:"403_owner_bound_household_operation_denied",denial_invariants:"rhythm_invitation_member_state_unchanged",
   otp_persisted:false,invitation_token_persisted:false
  },null,2));
 }finally{await browser.close()}
