@@ -112,7 +112,7 @@ jobs:
             exit 1
           fi
           test -s "$root/diagnostics/summary.md"
-          printf '%s\n' 'CREATE TABLE atlas.fictional_candidate(id int);' >"$root/candidate.sql"
+          printf '%s\n' 'CREATE TABLE atlas.fictional_candidate(id int);' >"$root/20261213000000_shared_fictional_candidate.sql"
           printf '%s\n' 'INSERT INTO atlas.work_items VALUES (456);' >"$root/fixture.sql"
           cat >"$root/validation.sql" <<'SQL'
           DO $$ BEGIN
@@ -121,20 +121,19 @@ jobs:
             THEN RAISE EXCEPTION 'bad fictional candidate'; END IF;
           END $$;
           SQL
-          c="$(sha256sum "$root/candidate.sql" | cut -d' ' -f1)"
+          c="$(sha256sum "$root/20261213000000_shared_fictional_candidate.sql" | cut -d' ' -f1)"
           f="$(sha256sum "$root/fixture.sql" | cut -d' ' -f1)"
           v="$(sha256sum "$root/validation.sql" | cut -d' ' -f1)"
-          if bash scripts/noel-dev-baseline-test.sh "$root/approved" "$pin" "$root/diagnostics" shared 20261213000000 "$root/candidate.sql" "$f"; then
+          if bash scripts/noel-dev-baseline-test.sh "$root/approved" "$pin" "$root/diagnostics" shared 20261213000000 "$root/20261213000000_shared_fictional_candidate.sql" "$f"; then
             echo 'wrong source digest accepted'; exit 1
           fi
-          if DATABASE_URL=fictional bash scripts/noel-dev-baseline-test.sh "$root/approved" "$pin" "$root/diagnostics" shared 20261213000000 "$root/candidate.sql" "$c"; then
+          if DATABASE_URL=fictional bash scripts/noel-dev-baseline-test.sh "$root/approved" "$pin" "$root/diagnostics" shared 20261213000000 "$root/20261213000000_shared_fictional_candidate.sql" "$c"; then
             echo 'hosted setting accepted'; exit 1
           fi
-          # Actual candidate and postcondition; fixture supported separately by
-          # canonical harness. The CI fixture is incorporated in candidate here.
-          printf '%s\n' 'CREATE TABLE atlas.fictional_candidate(id int); INSERT INTO atlas.fictional_candidate VALUES (123);' >"$root/candidate.sql"
-          c="$(sha256sum "$root/candidate.sql" | cut -d' ' -f1)"
-          if ! bash scripts/noel-dev-baseline-test.sh "$root/approved" "$pin" "$root/diagnostics" shared 20261213000000 "$root/candidate.sql" "$c" "$root/fixture.sql" "$f" "$root/validation.sql" "$v"; then
+          # Exercise actual candidate, independent fixture and postcondition.
+          printf '%s\n' 'CREATE TABLE atlas.fictional_candidate(id int); INSERT INTO atlas.fictional_candidate VALUES (123);' >"$root/20261213000000_shared_fictional_candidate.sql"
+          c="$(sha256sum "$root/20261213000000_shared_fictional_candidate.sql" | cut -d' ' -f1)"
+          if ! bash scripts/noel-dev-baseline-test.sh "$root/approved" "$pin" "$root/diagnostics" shared 20261213000000 "$root/20261213000000_shared_fictional_candidate.sql" "$c" "$root/fixture.sql" "$f" "$root/validation.sql" "$v"; then
             find "$root/diagnostics" -name local-candidate.log -exec tail -n 80 {} \;
             exit 1
           fi

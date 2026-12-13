@@ -15,6 +15,9 @@ for name in NOEL_CORE_DATABASE_URL DATABASE_URL SUPABASE_DB_URL SUPABASE_ACCESS_
   [[ -z "$(printenv "$name" || true)" ]] || { echo "Refusing inherited runtime setting: $name" >&2; exit 1; }
 done
 [[ "$lane" =~ ^(atlas|wnph|titus|noel|shared)$ && "$version" =~ ^[0-9]{14}$ ]]
+# Match the canonical harness versioned migration identity, without renaming
+# reviewed candidates (their basenames can select mandatory signed checks).
+[[ "$(basename "$1")" == "$version"_*.sql ]] || { echo "Candidate filename must begin with $version and underscore" >&2; exit 2; }
 [[ "$(supabase --version | tail -n1)" == 2.116.0 ]]
 command -v psql >/dev/null
 # Unix socket only; operators must use a locally controlled Docker runtime.
