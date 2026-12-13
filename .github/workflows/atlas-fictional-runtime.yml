@@ -171,7 +171,16 @@ jobs:
           <h2>Atlas email verification</h2>
           <p>Your verification code: {{ .Token }}</p>
           ATLAS_TEMPLATE
-          if grep -q '^\\[auth.email.template.confirmation\\]
+          if grep -Fq '[auth.email.template.confirmation]' "$RUNNER_TEMP/atlas-supabase/supabase/config.toml"; then
+            echo 'Disposable Supabase confirmation template section already exists.' >&2
+            exit 1
+          fi
+          cat >> "$RUNNER_TEMP/atlas-supabase/supabase/config.toml" <<'ATLAS_CONFIG'
+          [auth.email.template.confirmation]
+          subject = "Atlas email verification"
+          content_path = "./supabase/templates/confirmation.html"
+          ATLAS_CONFIG
+          (cd "$RUNNER_TEMP/atlas-supabase" && supabase start)
       - name: Restore captured schema into disposable Supabase
         env:
           ATLAS_ROLES_DUMP: ${{ runner.temp }}/atlas-schema-capture/atlas-roles.sql
