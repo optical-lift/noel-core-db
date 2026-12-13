@@ -3,6 +3,15 @@
 -- Principal capacity and Household/Owner sources. It does not fit or place Work.
 BEGIN;
 
+DO $preimage$
+BEGIN
+  IF to_regprocedure('atlas.personal_day_commitment_correspondence_self_api_v1(date)') IS NOT NULL
+     OR to_regprocedure('public.personal_day_commitment_correspondence_self_api_v1(date)') IS NOT NULL THEN
+    RAISE EXCEPTION 'Existing Person/day correspondence reader; reconcile source instead of replacing it';
+  END IF;
+END
+$preimage$;
+
 CREATE OR REPLACE FUNCTION atlas.personal_day_commitment_correspondence_self_api_v1(
   p_service_date date
 ) RETURNS jsonb
@@ -177,7 +186,7 @@ AS $function$
 $function$;
 
 REVOKE ALL ON FUNCTION public.personal_day_commitment_correspondence_self_api_v1(date)
-  FROM PUBLIC,anon;
+  FROM PUBLIC,anon,service_role;
 GRANT EXECUTE ON FUNCTION public.personal_day_commitment_correspondence_self_api_v1(date)
   TO authenticated;
 
