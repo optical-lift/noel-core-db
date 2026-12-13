@@ -17,6 +17,7 @@ import dispatcher
 
 class DispatcherPrototypeTests(unittest.TestCase):
     def setUp(self):
+        self._runtime_database_url = os.environ.pop("ATLAS_DISPOSABLE_DATABASE_URL", None)
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
         self.package = self.root / "package"
@@ -54,6 +55,8 @@ class DispatcherPrototypeTests(unittest.TestCase):
 
     def tearDown(self):
         self.temp.cleanup()
+        if self._runtime_database_url is not None:
+            os.environ["ATLAS_DISPOSABLE_DATABASE_URL"] = self._runtime_database_url
 
     def _sign(self):
         manifest_bytes = dispatcher.canonical(self.manifest)
@@ -137,8 +140,11 @@ class DispatcherPrototypeTests(unittest.TestCase):
         self._sign()
         store = self.root / "pg-store"
         package_hash = dispatcher.admit(self.package, self.key, store)
-        with patch("dispatcher.subprocess.run", return_value=__import__("subprocess").CompletedProcess([], 0, "ok\n", "")) as run:
-            result = dispatcher.postgres_executor(store / package_hash, self.snapshot, "postgresql://fictional", self.key)
+        with patch("dispatcher._database_identity", return_value={"database": "dispatcher_test", "host": "127.0.0.1"}), \
+             patch("dispatcher.subprocess.run", return_value=__import__("subprocess").CompletedProcess([], 0, "ok\n", "")) as run:
+            result = dispatcher.postgres_executor(
+                store / package_hash, self.snapshot,
+                "postgresql://postgres:synthetic-only@127.0.0.1:5432/dispatcher_test", self.key)
         self.assertEqual(result["state"], "executed")
         sql = run.call_args.kwargs["input"]
         self.assertTrue(sql.startswith("SET LOCAL statement_timeout"))
@@ -167,9 +173,12 @@ class DispatcherPrototypeTests(unittest.TestCase):
         )
 
     def test_postgres_executor_surfaces_sql_failure_without_claiming_success(self):
-        with patch("dispatcher.subprocess.run", return_value=__import__("subprocess").CompletedProcess([], 1, "", "syntax error")):
+        with patch("dispatcher._database_identity", return_value={"database": "dispatcher_test", "host": "127.0.0.1"}), \
+             patch("dispatcher.subprocess.run", return_value=__import__("subprocess").CompletedProcess([], 1, "", "syntax error")):
             with self.assertRaisesRegex(RuntimeError, "execution failed"):
-                dispatcher.postgres_executor(self.store / self.package_hash, self.snapshot, "postgresql://fictional", self.key)
+                dispatcher.postgres_executor(
+                    self.store / self.package_hash, self.snapshot,
+                    "postgresql://postgres:synthetic-only@127.0.0.1:5432/dispatcher_test", self.key)
 
 
 if __name__ == "__main__":
