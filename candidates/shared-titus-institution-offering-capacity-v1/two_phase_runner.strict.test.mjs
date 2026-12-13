@@ -12,12 +12,12 @@ const postDigest=createHash("sha256").update(post).digest("hex");
 const uid=n=>`00000000-0000-4000-8000-${String(n).padStart(12,"0")}`;
 const actor=n=>({sub:`persisted-auth-${n}`,accessToken:`real-local-session-${n}`,personId:uid(n)});
 
-function harness({failOverlay=false,receipt=true,inboxMode="normal",readinessMode="normal",catalogMode="normal"}={}){
+function harness({failOverlay=false,receipt=true,inboxMode="normal",readinessMode="normal",catalogMode="normal",signedProbeFailure=false}={}){
   const manager=actor(1),administrator=actor(2),teacher=actor(3),outsider=actor(4),author=actor(6);
   const offering=uid(500),teacherOfferId=uid(501),unit=uid(502),otherOffering=uid(503),otherTeacherOffer=uid(504);
   const otherParticipant={actor:actor(5),learnerOfferId:uid(505),teacherOfferId:otherTeacherOffer,accepted:true};
   const expectedSessions=Array.from({length:15},(_,i)=>({occurrenceId:uid(600+i)}));
-  const commands=[],readiness=[],requests=[],invitationRecords=[],calendarRestores=[],stages=[],completedPhases=[],diagnostics=[],catalogWitnesses=[],catalogFailures=[];
+  const commands=[],readiness=[],requests=[],invitationRecords=[],calendarRestores=[],stages=[],completedPhases=[],diagnostics=[],recovered=[],catalogWitnesses=[],catalogFailures=[];
   const invitationByOffer=new Map();
   let firstLearnerOffer;
   let editionReads=0;
@@ -134,13 +134,14 @@ function harness({failOverlay=false,receipt=true,inboxMode="normal",readinessMod
       "personal compatibility callback must reach the signed acceptance probe");
     assert.equal(args.fixture.author,author,"independent signed author must reach delivery-right revocation proof");
     assert.equal(args.fixture.deliveryRightId,uid(5051),"exact second-Offering right must reach delivery-right revocation proof");
+    if(signedProbeFailure)throw new Error("later private witness failed");
     return receipt?{offeringCapacity:20,admittedBeforeWithdrawal:20,competingFinalPlace:true,
       explicitSeatRelease:true,laterAdmissionIsSeparate:true,oldReplayDenied:true,
       samePersonOccupancy:true,unauthorizedDenied:true,offeringIsolation:true,historicalCustody:true,
       institutionAccountAdmissionTermination:true,teacherAppointmentTermination:true,deliveryRightRevocation:true,finalRowStateWitness:true}:{};
   };
   fixture.sealedClasses=[{unitId:unit,revisionId:uid(701),activityId:uid(702),body:"fixture",snapshotId:uid(704)}];
-  return {fixture,commands,readiness,requests,stages,completedPhases,diagnostics,catalogWitnesses,catalogFailures,rpc,command,createSignedLocalLearner,capacityProbe,calendarRestores,get editionReads(){return editionReads;},
+  return {fixture,commands,readiness,requests,stages,completedPhases,diagnostics,recovered,catalogWitnesses,catalogFailures,rpc,command,createSignedLocalLearner,capacityProbe,calendarRestores,get editionReads(){return editionReads;},
     async execute(){return runTwoPhaseSignedCapacityClone({projectDir:"/allocated/clone",dbUrl:db,
       capacitySqlPath:"/pinned/capacity.sql",expectedCapacitySqlSha256:digest,
       postconditionsSqlPath:"/pinned/postconditions.sql",expectedPostconditionsSqlSha256:postDigest,rpc,fixture,
@@ -151,6 +152,7 @@ function harness({failOverlay=false,receipt=true,inboxMode="normal",readinessMod
       verifyPersonalTeachingCompatibility:async()=>{},pause:async()=>{},readinessOptions:{deadlineMs:10,requestTimeoutMs:2},
       onStage:stage=>stages.push(stage),onPhaseComplete:stage=>completedPhases.push(stage),
       onReadinessDiagnostic:diagnostic=>diagnostics.push(diagnostic),
+      onReadinessRecovered:()=>recovered.push(true),
       onCatalogWitness:witness=>catalogWitnesses.push(witness),
       onCatalogFailure:failure=>catalogFailures.push(failure),capacityProbe});}};
 }
@@ -249,4 +251,13 @@ test("one exact PGRST202 schema-cache miss retries to signed readiness",async()=
  const h=harness({readinessMode:"pgrst202-once"});const result=await h.execute();
  assert.equal(result.phaseTwo.offeringCapacity,20);assert.equal(h.readiness.filter(x=>x.actor===h.fixture.administrator.sub).length,3);
  assert.deepEqual(h.diagnostics.map(x=>x.classification),["schema_cache_not_ready"]);
+ assert.deepEqual(h.recovered,[true],"successful authenticated readiness clears transient terminal-failure state");
+});
+test("recovered PGRST202 remains historical when a later private signed-phase witness fails",async()=>{
+ const h=harness({readinessMode:"pgrst202-once",signedProbeFailure:true});
+ await assert.rejects(h.execute(),/later private witness failed/);
+ assert.deepEqual(h.completedPhases,["capacity-install","capacity-catalog","capacity-schema-reload","capacity-readiness"]);
+ assert.deepEqual(h.diagnostics.map(x=>x.classification),["schema_cache_not_ready"]);
+ assert.deepEqual(h.recovered,[true],"the earlier cache miss is marked recovered before the signed-phase failure");
+ assert.equal(h.stages.at(-1),"capacity-signed");
 });

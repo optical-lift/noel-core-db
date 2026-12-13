@@ -9,6 +9,7 @@ const runner=readFileSync(new URL("./run_signed_capacity_clone.mjs",import.meta.
 const strictProbeTest=readFileSync(new URL("./signed_capacity_probe.strict.test.mjs",import.meta.url),"utf8");
 const strictProbeFixture=readFileSync(new URL("./signed_capacity_probe.strict.fixture.mjs",import.meta.url),"utf8");
 const strictRunnerTest=readFileSync(new URL("./two_phase_runner.strict.test.mjs",import.meta.url),"utf8");
+const pgFixture=readFileSync(new URL("./postconditions.pg17-fixture.sql",import.meta.url),"utf8");
 
 test("capacity belongs to each Teaching Offering and is not a universal default",()=>{
   assert.match(sql,/ADD COLUMN learner_capacity integer NULL/);
@@ -86,6 +87,17 @@ test("catalog signatures normalize oidvector order and failures expose bounded S
   assert.match(pgTest,/obsolete truncated release identifier/);
   assert.match(pgTest,/missing authenticated grant/);
   assert.match(pgTest,/unauthorized anonymous grant/);
+  assert.match(pgTest,/SELECT true/);
+  assert.match(pgTest,/to_jsonb\(true\)/);
+  assert.match(pgTest,/to_jsonb\(EXISTS\(SELECT 1 FROM/);
+  assert.match(pgTest,/ambiguous_event/);
+  assert.match(pgTest,/SET LOCAL ROLE authenticated/);
+  assert.match(pgTest,/TITUS_CAPACITY_MUTATION_SQLSTATE=42501/);
+  assert.match(pgTest,/history-preserved=true/);
+  assert.match(pgFixture,/admission_event_id uuid PRIMARY KEY/);
+  assert.match(pgFixture,/capacity_event_id uuid PRIMARY KEY/);
+  assert.match(pgFixture,/seat_release_event_id uuid PRIMARY KEY/);
+  assert.match(runner,/onReadinessRecovered/);
   assert.match(runner,/function parseCapacityCatalogFailure/);
   assert.match(runner,/onCatalogFailure\(failure\)/);
   assert.match(runner,/capacity catalog postconditions failed/);

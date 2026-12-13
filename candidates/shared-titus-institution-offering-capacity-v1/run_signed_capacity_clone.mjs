@@ -184,7 +184,7 @@ export async function runTwoPhaseSignedCapacityClone({
   rpc,fixture,createSignedLocalLearner,assertLocalLoopback,restoreFixtureCalendarBindings,
   readHistory,readOriginalEditions,assertHistoryMutationDenied,verifyPersonalTeachingCompatibility,command=execFileSync,readBytes=readFileSync,
   fetchImpl=fetch,pause,capacityProbe=verifyOfferingCapacity,onStage=()=>{},onPhaseComplete=()=>{},onCatalogWitness=()=>{},
-  onCatalogFailure=()=>{},onReadinessDiagnostic=()=>{},readinessOptions={}
+  onCatalogFailure=()=>{},onReadinessDiagnostic=()=>{},onReadinessRecovered=()=>{},readinessOptions={}
 }){
   assertLoopbackDatabase(dbUrl);
   assert.equal(typeof assertLocalLoopback,"function","harness loopback assertion is required");
@@ -299,6 +299,7 @@ export async function runTwoPhaseSignedCapacityClone({
   onStage("capacity-readiness");
   await authenticatedCapacityReadiness({rpc,fixture:{...fixture,learnerOfferId:participants[0]?.learnerOfferId},readHistory,
     report:(diagnostic,attempt)=>onReadinessDiagnostic({...diagnostic,attempt}),...(pause?{pause}:{}),...readinessOptions});
+  onReadinessRecovered();
   onPhaseComplete("capacity-readiness");
   assert.equal(await assertLocalLoopback(),true,"clone identity is rechecked before signed behavior");
 

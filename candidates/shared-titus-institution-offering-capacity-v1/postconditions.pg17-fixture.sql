@@ -11,18 +11,22 @@ CREATE TABLE atlas.teaching_course_offerings (
 );
 CREATE TABLE atlas.teaching_institution_learner_offers (id uuid PRIMARY KEY);
 CREATE TABLE atlas.teaching_course_offering_capacity_events_v1 (
-  id uuid PRIMARY KEY, offering_id uuid NOT NULL
+  capacity_event_id uuid PRIMARY KEY, offering_id uuid NOT NULL
 );
 CREATE TABLE atlas.teaching_course_offering_admission_events_v1 (
-  id uuid PRIMARY KEY, offering_id uuid NOT NULL,
+  admission_event_id uuid PRIMARY KEY, offering_id uuid NOT NULL,
   learner_person_id uuid NOT NULL,
-  learner_offer_id uuid NOT NULL REFERENCES atlas.teaching_institution_learner_offers(id)
+  learner_offer_id uuid NOT NULL REFERENCES atlas.teaching_institution_learner_offers(id),
+  UNIQUE (admission_event_id,offering_id)
 );
 CREATE INDEX teaching_course_offering_admission_events_offering_person_idx
   ON atlas.teaching_course_offering_admission_events_v1(offering_id, learner_person_id);
 CREATE TABLE atlas.teaching_course_offering_seat_release_events_v1 (
-  id uuid PRIMARY KEY,
-  admission_event_id uuid NOT NULL REFERENCES atlas.teaching_course_offering_admission_events_v1(id)
+  seat_release_event_id uuid PRIMARY KEY,
+  offering_id uuid NOT NULL,
+  admission_event_id uuid NOT NULL,
+  FOREIGN KEY (admission_event_id,offering_id)
+    REFERENCES atlas.teaching_course_offering_admission_events_v1(admission_event_id,offering_id)
 );
 ALTER TABLE atlas.teaching_course_offering_capacity_events_v1 ENABLE ROW LEVEL SECURITY;
 ALTER TABLE atlas.teaching_course_offering_admission_events_v1 ENABLE ROW LEVEL SECURITY;
@@ -35,6 +39,25 @@ CREATE TRIGGER admission_events_append_only BEFORE UPDATE OR DELETE ON atlas.tea
   FOR EACH ROW EXECUTE FUNCTION atlas.catalog_fixture_append_only();
 CREATE TRIGGER seat_release_events_append_only BEFORE UPDATE OR DELETE ON atlas.teaching_course_offering_seat_release_events_v1
   FOR EACH ROW EXECUTE FUNCTION atlas.catalog_fixture_append_only();
+INSERT INTO atlas.teaching_institution_learner_offers VALUES
+ ('00000000-0000-4000-8000-000000000801');
+INSERT INTO atlas.teaching_course_offering_admission_events_v1
+  (admission_event_id,offering_id,learner_person_id,learner_offer_id)
+VALUES
+ ('00000000-0000-4000-8000-000000000801','00000000-0000-4000-8000-000000000701',
+  '00000000-0000-4000-8000-000000000811','00000000-0000-4000-8000-000000000801'),
+ ('00000000-0000-4000-8000-000000000899','00000000-0000-4000-8000-000000000701',
+  '00000000-0000-4000-8000-000000000812','00000000-0000-4000-8000-000000000801');
+INSERT INTO atlas.teaching_course_offering_capacity_events_v1
+  (capacity_event_id,offering_id)
+VALUES
+ ('00000000-0000-4000-8000-000000000802','00000000-0000-4000-8000-000000000701'),
+ ('00000000-0000-4000-8000-000000000899','00000000-0000-4000-8000-000000000701');
+INSERT INTO atlas.teaching_course_offering_seat_release_events_v1
+  (seat_release_event_id,admission_event_id,offering_id)
+VALUES
+ ('00000000-0000-4000-8000-000000000803','00000000-0000-4000-8000-000000000801',
+  '00000000-0000-4000-8000-000000000701');
 CREATE FUNCTION public.shared_teaching_institution_offering_capacity_set_self_api_v1(
   p_offering uuid, p_learner_capacity integer, p_request uuid) RETURNS void
   LANGUAGE plpgsql AS $$ BEGIN RETURN; END $$;

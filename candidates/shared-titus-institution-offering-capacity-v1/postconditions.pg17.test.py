@@ -2,6 +2,7 @@
 """Execute the actual capacity catalog postconditions on disposable PostgreSQL 17."""
 from __future__ import annotations
 import os, re, subprocess, tempfile
+import json
 from pathlib import Path
 
 root=Path(__file__).resolve().parent
@@ -20,6 +21,89 @@ setup=psql(['-f',str(fixture)])
 assert setup.returncode==0,setup.stderr
 version=psql(['-At','-c','SHOW server_version']).stdout.strip()
 assert version.startswith('17.'),f'PostgreSQL 17 required, got {version}'
+
+# Exercise the exact psql -At serialization used by the production private witness.
+bare_true=psql(['-At','-c','SELECT true']).stdout.strip()
+bare_false=psql(['-At','-c','SELECT false']).stdout.strip()
+json_true=psql(['-At','-c','SELECT to_jsonb(true)']).stdout.strip()
+json_false=psql(['-At','-c','SELECT to_jsonb(false)']).stdout.strip()
+assert (bare_true,bare_false,json_true,json_false)==('t','f','true','false'),(
+    'PostgreSQL boolean serialization changed',bare_true,bare_false,json_true,json_false)
+assert json.loads(json_true) is True and json.loads(json_false) is False
+print('PASS actual psql -At boolean serialization bare=t/f JSON=true/false')
+
+history_targets={
+    'admission':('atlas.teaching_course_offering_admission_events_v1','admission_event_id'),
+    'capacity':('atlas.teaching_course_offering_capacity_events_v1','capacity_event_id'),
+    'release':('atlas.teaching_course_offering_seat_release_events_v1','seat_release_event_id'),
+}
+def witness(sql):
+    result=psql(['-At','-c',sql])
+    value=json.loads(result.stdout.strip())
+    return value
+def serialized_exists(table,key,event_id):
+    assert (table,key) in history_targets.values(),(table,key)
+    assert re.fullmatch(r'[0-9a-f-]{36}',event_id)
+    value=witness(f"SELECT to_jsonb(EXISTS(SELECT 1 FROM {table} WHERE {key}='{event_id}'::uuid))")
+    assert type(value) is bool,('history existence witness must decode to JSON boolean',value)
+    return value
+def resolve_history(event_id):
+    matches=[kind for kind,(table,key) in history_targets.items() if serialized_exists(table,key,event_id)]
+    if len(matches)!=1:
+        raise ValueError('missing_event' if not matches else 'ambiguous_event')
+    return matches[0]
+
+expected_events={
+    'admission':'00000000-0000-4000-8000-000000000801',
+    'capacity':'00000000-0000-4000-8000-000000000802',
+    'release':'00000000-0000-4000-8000-000000000803',
+}
+for kind,event_id in expected_events.items():
+    assert resolve_history(event_id)==kind,(kind,event_id)
+assert not serialized_exists(*history_targets['admission'],'00000000-0000-4000-8000-000000000898')
+try:
+    resolve_history('00000000-0000-4000-8000-000000000898')
+except ValueError as error:
+    assert str(error)=='missing_event'
+else: raise AssertionError('missing event must fail closed')
+try:
+    resolve_history('00000000-0000-4000-8000-000000000899')
+except ValueError as error:
+    assert str(error)=='ambiguous_event'
+else: raise AssertionError('ambiguous cross-relation event must fail closed')
+print('PASS actual JSON-parsing witness exact admission/capacity/release lookup, missing and ambiguous events')
+
+def row_snapshot(kind,event_id):
+    table,key=history_targets[kind]
+    value=witness(f"SELECT to_jsonb(h) FROM {table} h WHERE {key}='{event_id}'::uuid")
+    assert isinstance(value,dict),('history row witness must be a JSON object',kind)
+    return value
+def assert_authenticated_update_denied(kind,event_id):
+    table,key=history_targets[kind]
+    before=row_snapshot(kind,event_id)
+    sql=f"""BEGIN;
+SET LOCAL ROLE authenticated;
+DO $capacity_witness$
+DECLARE denied_sqlstate text;
+BEGIN
+  BEGIN
+    UPDATE {table} SET {key}={key} WHERE {key}='{event_id}'::uuid;
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS denied_sqlstate = RETURNED_SQLSTATE;
+  END;
+  RAISE NOTICE 'TITUS_CAPACITY_MUTATION_SQLSTATE=%',coalesce(denied_sqlstate,'none');
+END
+$capacity_witness$;
+ROLLBACK;"""
+    result=psql(['-c',sql],check=False)
+    assert result.returncode==0,(kind,'explicit denial transaction did not complete and roll back',result.stderr)
+    assert re.search(r'TITUS_CAPACITY_MUTATION_SQLSTATE=42501(?:\s|$)',result.stderr),(
+        kind,'application-role denial must be SQLSTATE 42501',result.stderr)
+    after=row_snapshot(kind,event_id)
+    assert after==before,(kind,'history changed across denied update')
+    print(f'PASS actual PostgreSQL authenticated UPDATE denial {kind} SQLSTATE=42501 history-preserved=true')
+for kind,event_id in expected_events.items():
+    assert_authenticated_update_denied(kind,event_id)
 
 def run_post(source=sql, mutate=''):
     with tempfile.NamedTemporaryFile('w',suffix='.sql') as f:
