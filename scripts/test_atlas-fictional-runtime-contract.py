@@ -40,7 +40,7 @@ class RuntimeContract(unittest.TestCase):
         for marker in ("principal_upsert_household_rhythm_api_v1","personal_setup_self_api_v1","Save weekly work","principal_household_rhythm_authoring_v1","canonical readback","signed outsider"):
             self.assertIn(marker,self.browser)
         self.assertIn("home-desktop.png",self.browser); self.assertIn("home-mobile.png",self.browser)
-        self.assertIn('"Authorization":"Bearer "+token',self.browser)
+        self.assertIn('getByRole("button",{name:"Index · up one level",exact:true})',self.browser)\n        self.assertIn('getByRole("button",{name:"Open Household work page",exact:true})',self.browser)\n        self.assertNotIn('getByRole("button",{name:/Household work/i})',self.browser)\n        self.assertIn('"Authorization":"Bearer "+token',self.browser)
         self.assertIn("writer request payload was not captured",self.browser)
         self.assertIn("signed outsider denial changed Household rhythm state",self.browser)
 if __name__=="__main__":unittest.main()
