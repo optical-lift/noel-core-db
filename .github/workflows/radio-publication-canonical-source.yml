@@ -96,7 +96,7 @@ jobs:
 
   macos-host-contract:
     if: github.repository == 'optical-lift/noel-core-db'
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
