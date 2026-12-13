@@ -2,7 +2,7 @@
 from __future__ import annotations
 import argparse,re
 from pathlib import Path
-EXPECTED={"contract":"atlas_fictional_runtime_v1","atlas_sha":"a18118e0d475bc26d0d2bc18285cd84ad75869df","diagnostic_scope":"atlas_fictional_home_runtime_clone_only_v1","release_lane":"atlas","production_target":"zirqkouammpwxlqfbsvf"}
+EXPECTED={"contract":"atlas_fictional_runtime_v1","atlas_sha":"487ad627e240b372b44962a9f3b411ca25eb446a","diagnostic_scope":"atlas_fictional_home_runtime_clone_only_v1","release_lane":"atlas","production_target":"zirqkouammpwxlqfbsvf"}
 def parse(body:str)->dict[str,str]:
     found={}
     for line in body.splitlines():

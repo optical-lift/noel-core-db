@@ -11,7 +11,7 @@ class RuntimeContract(unittest.TestCase):
     def test_exact_source_and_protected_environment(self):
         for marker in ("environment: production","NOEL_CORE_DATABASE_URL:","ATLAS_ROLES_DUMP:","ATLAS_SCHEMA_DUMP:"):
             self.assertIn(marker,self.workflow)
-        self.assertIn("a18118e0d475bc26d0d2bc18285cd84ad75869df",self.request_parser)
+        self.assertIn("487ad627e240b372b44962a9f3b411ca25eb446a",self.request_parser)
         self.assertNotIn("--schema-only",self.workflow)
         self.assertIn("scripts/atlas-fictional-browser_test.mjs",self.workflow)
         self.assertIn("capture-schema:",self.workflow)
