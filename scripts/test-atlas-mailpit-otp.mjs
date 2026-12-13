@@ -48,7 +48,9 @@ test("rejects conflicting labeled tokens without disclosing either token", () =>
 test("rejects ambiguous unlabeled numeric content without disclosing it", () => {
   assert.throws(
     () => mailpitOtpFromMessage({ Text: "Reference 123456. Code reference 654321" }),
-    error => error.message === "local OTP message did not contain one unambiguous code",
+    error => error.message.startsWith("local OTP message did not contain one unambiguous code") &&
+      !error.message.includes("123456") && !error.message.includes("654321") &&
+      error.message.includes("standalone_digit_groups=2"),
   );
 });
 
@@ -79,6 +81,8 @@ test("a confirmation URL hash by itself is never treated as an OTP", () => {
     () => mailpitOtpFromMessage({
       Text: "Confirm using https://127.0.0.1:54321/auth/v1/verify?token=9876543210987654321098765432109876543210",
     }),
-    error => error.message === "local OTP message did not contain one unambiguous code",
+    error => error.message.startsWith("local OTP message did not contain one unambiguous code") &&
+      !error.message.includes("9876543210987654321098765432109876543210") &&
+      error.message.includes("standalone_digit_groups=0"),
   );
 });
