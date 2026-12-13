@@ -14,6 +14,7 @@ from .session_store import MacLoginKeychain, ProducerSession, SessionUnavailable
 class SessionStore(Protocol):
     def get_producer_session(self, session_id: str) -> ProducerSession: ...
     def set_producer_session(self, session: ProducerSession) -> None: ...
+    def revoke_producer_session(self, session_id: str) -> None: ...
 
 
 class RefreshClient(Protocol):
@@ -53,6 +54,37 @@ class GoTrueRefreshClient:
         if not access or not rotated or seconds <= 0:
             raise SessionUnavailable("Auth returned an invalid renewal")
         return access, rotated, seconds
+
+    def revoke_local(self, access_token: str) -> None:
+        """End only the host's Auth session; never sign the Person out globally."""
+        if not self.project_url.startswith("https://") or not self.publishable_key or not access_token:
+            raise SessionUnavailable("HTTPS Auth configuration is required")
+        request = Request(
+            self.project_url.rstrip("/") + "/auth/v1/logout?scope=local",
+            data=b"",
+            headers={
+                "apikey": self.publishable_key,
+                "authorization": "Bearer " + access_token,
+            },
+            method="POST",
+        )
+        try:
+            with urlopen(request, timeout=self.timeout_seconds):
+                return
+        except HTTPError as exc:
+            # An already invalid or expired session needs no additional server action.
+            if exc.code in (401, 403, 404):
+                return
+            raise SessionUnavailable("producer session revocation failed") from None
+        except (OSError, URLError) as exc:
+            raise SessionUnavailable("producer session revocation is unavailable") from exc
+
+
+def revoke_and_forget(store: SessionStore, client: GoTrueRefreshClient, session_id: str) -> None:
+    """Revoke the exact current Auth session before removing its local refresh token."""
+    session = store.get_producer_session(session_id)
+    client.revoke_local(session.access_token)
+    store.revoke_producer_session(session_id)
 
 
 def renew_if_due(
