@@ -3,9 +3,10 @@ from pathlib import Path
 import json
 import unittest
 import tempfile
+from unittest.mock import patch
 
 from host.moonwell.session_store import MacLoginKeychain, ProducerSession, SessionUnavailable
-from host.moonwell.session_renewal import renew_if_due
+from host.moonwell.session_renewal import GoTrueRefreshClient, renew_if_due, revoke_and_forget
 
 
 class FakeRunner:
@@ -117,6 +118,49 @@ class MoonwellSessionStoreTests(unittest.TestCase):
         self.assertEqual(returned, current)
         self.assertEqual(client.tokens, [])
         self.assertEqual(store.writes, [])
+
+
+    @patch("host.moonwell.session_renewal.urlopen")
+    def test_logout_revokes_only_local_auth_session_before_deleting_keychain_item(self, mock_urlopen):
+        session_id = "00000000-0000-4000-8000-000000000001"
+        expiry = datetime.now(timezone.utc) + timedelta(minutes=15)
+        session = ProducerSession(session_id, "fictional-access", "fictional-refresh", expiry)
+        events = []
+
+        class Store:
+            def get_producer_session(self, requested):
+                self.assert_id = requested
+                return session
+            def revoke_producer_session(self, requested):
+                events.append(("delete", requested))
+
+        response = mock_urlopen.return_value.__enter__.return_value
+        client = GoTrueRefreshClient("https://fictional.supabase.co", "fictional-publishable")
+        revoke_and_forget(Store(), client, session_id)
+        request = mock_urlopen.call_args.args[0]
+        self.assertEqual(request.full_url, "https://fictional.supabase.co/auth/v1/logout?scope=local")
+        self.assertEqual(request.get_method(), "POST")
+        self.assertEqual(request.get_header("Authorization"), "Bearer fictional-access")
+        self.assertEqual(events, [("delete", session_id)])
+
+    @patch("host.moonwell.session_renewal.urlopen")
+    def test_logout_network_failure_keeps_keychain_refresh_session(self, mock_urlopen):
+        session_id = "00000000-0000-4000-8000-000000000001"
+        session = ProducerSession(session_id, "fictional-access", "fictional-refresh",
+                                  datetime.now(timezone.utc) + timedelta(minutes=15))
+        deleted = []
+
+        class Store:
+            def get_producer_session(self, requested):
+                return session
+            def revoke_producer_session(self, requested):
+                deleted.append(requested)
+
+        mock_urlopen.side_effect = OSError("fictional network failure")
+        with self.assertRaises(SessionUnavailable):
+            revoke_and_forget(Store(), GoTrueRefreshClient(
+                "https://fictional.supabase.co", "fictional-publishable"), session_id)
+        self.assertEqual(deleted, [])
 
     def test_expired_session_fails_closed(self):
         session = ProducerSession(
