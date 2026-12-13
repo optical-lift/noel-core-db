@@ -1604,3 +1604,6 @@ python3 scripts/test-atlas-recurrence-subject-correspondence-contract.py
 
 # Capacity lifecycle correction contracts, including extraction-aware delegation.
 python3 scripts/test-atlas-person-capacity-lifecycle-guard-correction-contract.py
+
+# Exercise exact generated Atlas planning request fields and GitHub output newlines.
+python3 scripts/test_native_person_planning_installation_requests.py
