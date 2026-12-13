@@ -243,3 +243,61 @@ def completed_media_report(storage, token, intake_id, private_spool_root, *, ins
         raise
     except Exception:
         raise SessionUnavailable("Private media structure verification failed") from None
+
+
+class RestrictedCompletedMediaCallback:
+    """Use the existing dedicated callback credential and exact verified session."""
+    def __init__(self, keychain, database, *, connect=None):
+        self.keychain = keychain
+        self.database = dict(database)
+        self.connect = connect
+
+    def verify_structure(self, claims, intake_id, report):
+        import re
+        connect = self.connect
+        if connect is None:
+            try:
+                import psycopg
+                connect = psycopg.connect
+            except ImportError:
+                raise SessionUnavailable("Restricted PostgreSQL driver unavailable") from None
+        try:
+            password = self.keychain.get_callback_credential().decode("utf-8")
+            if not password:
+                raise ValueError()
+            params = dict(self.database)
+            params.update(user="transcript_core_private_callback_runtime_v1",
+                          password=password,sslmode="verify-full",connect_timeout=10,
+                          application_name="titus-radio-completed-media-structure")
+            with connect(**params) as conn:
+                with conn.cursor() as cur:
+                    cur.execute("SELECT set_config('request.jwt.claims', %s, true)",
+                                (json.dumps(claims,separators=(",",":")),))
+                    cur.execute("SELECT set_config('request.jwt.claim.sub', %s, true)",(claims["sub"],))
+                    cur.execute("SELECT set_config('request.jwt.claim.role', 'authenticated', true)")
+                    cur.execute("SET LOCAL ROLE transcript_core_private_callback_executor_v1")
+                    cur.execute("SELECT transcript_core_callback_v1.private_verify_completed_media_structure_v1(%s::uuid,%s::jsonb)",
+                                (intake_id,json.dumps(report,separators=(",",":"))))
+                    row = cur.fetchone()
+                    receipt = row[0] if row else None
+                    keys = {"contractVersion","intakeId","bindingId","packageSha256","reportSha256",
+                            "structurallyVerified","classContentEquivalenceVerified","publicationApproved"}
+                    if (not isinstance(receipt,dict) or set(receipt)!=keys
+                            or receipt["contractVersion"]!="titus_completed_media_verification_receipt_v1"
+                            or receipt["intakeId"]!=intake_id or not _uuid(receipt["bindingId"])
+                            or not all(isinstance(receipt[k],str) and re.fullmatch(r"[a-f0-9]{64}",receipt[k])
+                                       for k in ("packageSha256","reportSha256"))
+                            or receipt["structurallyVerified"] is not True
+                            or receipt["classContentEquivalenceVerified"] is not False
+                            or receipt["publicationApproved"] is not False):
+                        raise ValueError()
+                    return receipt
+        except Exception:
+            raise SessionUnavailable("Restricted media structure callback failed") from None
+
+
+def verify_completed_media(storage, callback, token, intake_id, private_spool_root):
+    report = completed_media_report(storage,token,intake_id,private_spool_root)
+    # Current signed identity is checked again immediately before the callback.
+    claims = storage.claims(token)
+    return callback.verify_structure(claims,intake_id,report)

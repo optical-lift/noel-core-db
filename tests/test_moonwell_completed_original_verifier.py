@@ -122,8 +122,19 @@ class CompletedOriginalTest(unittest.TestCase):
     def test_held_sql_parses_without_modifying_provenance_enum_or_publication(self):
         root = Path(__file__).resolve().parents[1] / "candidates/radio_publication_circulation_v1"
         for name in ("radio_completed_production_intake_candidate.sql", "radio_completed_production_custody_candidate.sql",
-                     "radio_completed_production_binding_candidate.sql"):
+                     "radio_completed_production_binding_candidate.sql",
+                     "radio_completed_media_verification_candidate.sql"):
             text = (root / name).read_text()
             self.assertGreater(len(parse_sql(text)), 0)
             self.assertNotIn("ALTER TYPE transcript_core.asset_provenance_class", text)
             self.assertNotIn("INSERT INTO titus.radio_publication_receipts_v1", text)
+
+    def test_media_callback_not_invoked_when_current_package_denied(self):
+        from host.moonwell.completed_media_verifier import verify_completed_media
+        storage = Mock()
+        storage.claims.return_value = {"sub":ASSET,"session_id":SLOT}
+        storage._json.return_value = {}
+        callback = Mock()
+        with self.assertRaises(SessionUnavailable):
+            verify_completed_media(storage,callback,"fictional-token",INTAKE,"unused")
+        callback.verify_structure.assert_not_called()
