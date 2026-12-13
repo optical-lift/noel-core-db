@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import LocalAuthentication
 import Darwin
 
 // Minimal Keychain Services bridge. Secrets travel only on stdin/stdout and never
@@ -15,11 +16,13 @@ let service = CommandLine.arguments[2]
 let account = CommandLine.arguments[3]
 guard !service.isEmpty, !account.isEmpty else { exit(64) }
 
+let authenticationContext = LAContext()
+authenticationContext.interactionNotAllowed = true
 let query: [String: Any] = [
     kSecClass as String: kSecClassGenericPassword,
     kSecAttrService as String: service,
     kSecAttrAccount as String: account,
-    kSecUseAuthenticationUI as String: kSecUseAuthenticationUIFail
+    kSecUseAuthenticationContext as String: authenticationContext
 ]
 
 switch operation {
