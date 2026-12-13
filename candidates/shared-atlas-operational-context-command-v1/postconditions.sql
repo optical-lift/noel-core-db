@@ -103,6 +103,8 @@ DECLARE
  actor record;
  other_actor record;
  created jsonb;
+ other_task_created jsonb;
+ other_task_id uuid;
  observed jsonb;
  changed jsonb;
  task_id uuid;
@@ -138,45 +140,45 @@ BEGIN
    RAISE EXCEPTION 'Independent active Person source for cross-Person test missing';
  END IF;
 
- created:=atlas.create_atlas_task_initial_details_operation_core_v1(
-   actor.user_id,actor.principal_id,task_text,current_date+5,source_key,NULL);
+ created:=public.shared_atlas_personal_task_create_service_v1(
+   repeat('a',64),task_text,current_date+5,source_key);
  task_id:=(created->'task'->>'id')::uuid;
  IF task_id IS NULL OR created->'task'->>'sentence' IS DISTINCT FROM task_text THEN
    RAISE EXCEPTION 'Canonical Task creation core returned the wrong record';
  END IF;
- observed:=atlas.read_personal_task_text_date_operation_core_v1(
-   actor.user_id,actor.principal_id,task_id);
+ observed:=public.shared_atlas_personal_task_read_service_v1(
+   repeat('a',64),task_id);
  IF observed->>'sentence' IS DISTINCT FROM task_text
    OR coalesce((observed->>'canEdit')::boolean,false) IS NOT TRUE THEN
    RAISE EXCEPTION 'Canonical Task readback failed after creation';
  END IF;
 
- changed:=atlas.amend_personal_task_text_date_operation_core_v1(
-   actor.user_id,actor.principal_id,task_id,0,task_text||' edited',current_date+6);
- observed:=atlas.read_personal_task_text_date_operation_core_v1(
-   actor.user_id,actor.principal_id,task_id);
+ changed:=public.shared_atlas_personal_task_update_service_v1(
+   repeat('a',64),task_id,0,true,task_text||' edited',true,current_date+6);
+ observed:=public.shared_atlas_personal_task_read_service_v1(
+   repeat('a',64),task_id);
  IF changed->>'sentence' IS DISTINCT FROM task_text||' edited'
    OR (observed->>'amendmentRevision')::bigint<>1
    OR (observed->>'dueDate')::date<>current_date+6 THEN
    RAISE EXCEPTION 'Canonical Task edit/reschedule or revision readback failed';
  END IF;
 
- PERFORM atlas.set_atlas_task_done_operation_core_v1(
-   actor.user_id,actor.principal_id,task_id,true);
- observed:=atlas.read_personal_task_text_date_operation_core_v1(
-   actor.user_id,actor.principal_id,task_id);
+ PERFORM public.shared_atlas_personal_task_completion_service_v1(
+   repeat('a',64),task_id,true);
+ observed:=public.shared_atlas_personal_task_read_service_v1(
+   repeat('a',64),task_id);
  IF observed->>'status'<>'done' THEN RAISE EXCEPTION 'Task completion readback failed'; END IF;
  denied:=false;
  BEGIN
-   PERFORM atlas.amend_personal_task_text_date_operation_core_v1(
-     actor.user_id,actor.principal_id,task_id,1,'Completed Task edit must fail',current_date+7);
+   PERFORM public.shared_atlas_personal_task_update_service_v1(
+     repeat('a',64),task_id,1,true,'Completed Task edit must fail',true,current_date+7);
  EXCEPTION WHEN SQLSTATE '23514' OR SQLSTATE 'PT409' THEN denied:=true;
  END;
  IF NOT denied THEN RAISE EXCEPTION 'Native completed-Task edit restriction was bypassed'; END IF;
- PERFORM atlas.set_atlas_task_done_operation_core_v1(
-   actor.user_id,actor.principal_id,task_id,false);
- observed:=atlas.read_personal_task_text_date_operation_core_v1(
-   actor.user_id,actor.principal_id,task_id);
+ PERFORM public.shared_atlas_personal_task_completion_service_v1(
+   repeat('a',64),task_id,false);
+ observed:=public.shared_atlas_personal_task_read_service_v1(
+   repeat('a',64),task_id);
  IF observed->>'status'<>'open' THEN RAISE EXCEPTION 'Task reopen readback failed'; END IF;
 
  BEGIN
@@ -200,8 +202,19 @@ BEGIN
  END;
  IF NOT denied THEN RAISE EXCEPTION 'Cross-Person Task completion was accepted'; END IF;
 
- PERFORM atlas.delete_unlinked_personal_task_operation_core_v1(
-   actor.user_id,actor.principal_id,task_id);
+ other_task_created:=atlas.create_atlas_task_initial_details_operation_core_v1(
+   other_actor.user_id,other_actor.principal_id,task_text||' other Person',current_date+5,source_key||':other',NULL);
+ other_task_id:=(other_task_created->'task'->>'id')::uuid;
+ IF other_task_id IS NULL THEN RAISE EXCEPTION 'Other Person Task fixture creation failed'; END IF;
+ denied:=false;
+ BEGIN
+   observed:=public.shared_atlas_personal_task_read_service_v1(repeat('a',64),other_task_id);
+   denied:=observed IS NULL;
+ EXCEPTION WHEN SQLSTATE '42501' THEN denied:=true;
+ END;
+ IF NOT denied THEN RAISE EXCEPTION 'Delegated read crossed Person ownership'; END IF;
+
+ PERFORM public.shared_atlas_personal_task_remove_service_v1(repeat('a',64),task_id);
  IF EXISTS(SELECT 1 FROM atlas.task_entries WHERE id=task_id) THEN
    RAISE EXCEPTION 'Task removal readback found the removed canonical row';
  END IF;
@@ -218,8 +231,7 @@ BEGIN
         'personal_dated_task',linked_task_id);
  denied:=false;
  BEGIN
-   PERFORM atlas.delete_unlinked_personal_task_operation_core_v1(
-     actor.user_id,actor.principal_id,linked_task_id);
+   PERFORM public.shared_atlas_personal_task_remove_service_v1(repeat('a',64),linked_task_id);
  EXCEPTION WHEN SQLSTATE '23514' THEN denied:=true;
  END;
  IF NOT denied OR NOT EXISTS(SELECT 1 FROM atlas.task_entries WHERE id=linked_task_id) THEN
@@ -246,6 +258,14 @@ BEGIN
  EXCEPTION WHEN SQLSTATE '42501' THEN denied:=true;
  END;
  IF NOT denied THEN RAISE EXCEPTION 'Invalid delegated credential was accepted'; END IF;
+ UPDATE atlas.delegated_agent_authorizations SET authorization_state='revoked',revoked_at=clock_timestamp()
+ WHERE id='e5210000-0000-4000-8000-000000000301';
+ denied:=false;
+ BEGIN
+   PERFORM public.shared_atlas_personal_task_search_service_v1(repeat('a',64),NULL,NULL,false,10,0);
+ EXCEPTION WHEN SQLSTATE '42501' THEN denied:=true;
+ END;
+ IF NOT denied THEN RAISE EXCEPTION 'Revoked operational authority was accepted'; END IF;
  IF position('operational_connection_anchor_current_v1' in
      pg_get_functiondef('atlas.operational_connection_actor_service_v1(text,text)'::regprocedure))=0 THEN
    RAISE EXCEPTION 'Credential admission does not recheck revocable anchor authority';
