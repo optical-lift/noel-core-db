@@ -1546,11 +1546,11 @@ fi
 if [ "$person_day_arbitration_probe" = true ]; then
   person_day_proof="$repo_root/candidates/atlas/atlas_person_day_arbitration_v1/validate_signed_person_day_arbitration.py"
   if [ "$version" != 20261213205001 ] || [ "$lane" != atlas ] ||
-     [ "$(git -C candidate rev-parse HEAD)" != 7ad60b3e5a5b35a2c1275ff0531ea0057f5c47db ] ||
+     [ "$(git -C candidate rev-parse HEAD)" != f99f970a3b25191f06ad764c599e4e646c25e021 ] ||
      [ "$(basename "$candidate_migration")" != 20261213205001_atlas_person_day_arbitration_v1.sql ] ||
      [ "$(git hash-object "$candidate_migration")" != e8796142cd9856dd01b4a07346d789c044f23011 ] ||
      [ -z "$candidate_fixture" ] ||
-     [ "$(git hash-object "$candidate_fixture")" != 9296a825d63e14316012837bb74944e47b569e23 ] ||
+     [ "$(git hash-object "$candidate_fixture")" != d20e7ae2e3180f65bba3986659b35953a0192d16 ] ||
      [ "$(git hash-object "$person_day_proof")" != 78e2dcccd75d9634a4b736eac9b6de7b8ae0c7ed ] ||
      [ -n "$candidate_validation" ] ||
      [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ]; then

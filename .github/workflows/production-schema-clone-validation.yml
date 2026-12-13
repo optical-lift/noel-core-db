@@ -570,9 +570,9 @@ jobs:
           if title == 'Production schema validation request: Atlas Person/day correspondence and fit signed current-schema':
               expected = {'diagnostic_scope':'atlas_person_day_correspondence_and_fit_signed_clone_only_v1',
                           'release_lane':'atlas','production_target':'zirqkouammpwxlqfbsvf',
-                          'candidate_sha':'7ad60b3e5a5b35a2c1275ff0531ea0057f5c47db',
+                          'candidate_sha':'f99f970a3b25191f06ad764c599e4e646c25e021',
                           'migration_blob':'e8796142cd9856dd01b4a07346d789c044f23011',
-                          'fixture_blob':'9296a825d63e14316012837bb74944e47b569e23',
+                          'fixture_blob':'d20e7ae2e3180f65bba3986659b35953a0192d16',
                           'proof_blob':'78e2dcccd75d9634a4b736eac9b6de7b8ae0c7ed'}
               if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
                   raise SystemExit('Exact owner-held signed Person/day current-schema acceptance request required')
