@@ -65,18 +65,18 @@ func render(_ edition: WrittenEdition) throws -> Data {
                                 value: titleFont, range: titleRange)
     }
 
-    let mutablePDF = NSMutableData()
-    var mediaBox = CGRect(x: 0, y: 0, width: 612, height: 792)
-    guard let consumer = CGDataConsumer(data: mutablePDF as CFMutableData),
-          let context = CGContext(consumer: consumer, mediaBox: &mediaBox, auxiliaryInfo: metadata) else {
-        throw NSError(domain: "WrittenPDF", code: 2, userInfo: [NSLocalizedDescriptionKey: "PDF context unavailable"])
-    }
     let subject = "Work \(edition.workId); Expression \(edition.expressionId); Edition \(edition.manifestationId); Revision \(edition.manuscriptRevisionId)"
     let metadata: CFDictionary = [
         kCGPDFContextTitle as String: edition.title,
         kCGPDFContextCreator as String: "Titus Radio native written export",
         kCGPDFContextSubject as String: subject
     ] as CFDictionary
+    let mutablePDF = NSMutableData()
+    var mediaBox = CGRect(x: 0, y: 0, width: 612, height: 792)
+    guard let consumer = CGDataConsumer(data: mutablePDF as CFMutableData),
+          let context = CGContext(consumer: consumer, mediaBox: &mediaBox, metadata) else {
+        throw NSError(domain: "WrittenPDF", code: 2, userInfo: [NSLocalizedDescriptionKey: "PDF context unavailable"])
+    }
     let framesetter = CTFramesetterCreateWithAttributedString(attributed)
     var offset = 0
     while offset < attributed.length {
