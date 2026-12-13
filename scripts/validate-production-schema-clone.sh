@@ -53,6 +53,8 @@ while [ "$#" -gt 0 ]; do
     --titus-scheduled-offering-root) titus_institutional_classroom_matrix_root="${2:-}"; shift 2 ;;
     --universal-recurrence-proof) universal_recurrence_proof=true; shift ;;
     --titus-offering-capacity-probe) titus_offering_capacity_probe=true; shift ;;
+    --native-plan-installation-probe) native_plan_installation_probe=true; shift ;;
+    --cumulative-installation-probe) cumulative_installation_probe=true; shift ;;
     *) usage ;;
   esac
 done
@@ -183,6 +185,8 @@ existing_person_capacity_lifecycle_probe=false
 existing_person_capacity_guard_correction_probe=false
 existing_person_capacity_guard_composed_probe=false
 native_plan_transition_variant=''
+native_plan_installation_probe=false
+cumulative_installation_probe=false
 signed_native_work_release_probe=false
 signed_personal_task_amendment_probe=false
 signed_personal_task_progress_probe=false
@@ -1342,6 +1346,25 @@ cumulative_dir="$repo_root/candidates/atlas/atlas_personal_connected_task_creati
 cumulative_foundation="$cumulative_dir/native_plan_transition_consolidation_held.sql"
 cumulative_evidence="$cumulative_dir/personal_cumulative_planning_evidence_held.sql"
 cumulative_proof="$cumulative_dir/validate_private_cumulative_planning_evidence.py"
+if [ "$cumulative_installation_probe" = true ]; then
+  if [ "$version" != 20261213153253 ] || [ "$lane" != atlas ] ||
+     [ "$(git -C candidate rev-parse HEAD)" != f8cd8c4c4a49101dc6eb7444b45ea998af1f5310 ] ||
+     [ "$(basename "$candidate_migration")" != 20261213153253_atlas_native_person_planning_v1.sql ] ||
+     [ "$(git hash-object "$candidate_migration")" != f209b55931dd3ab90573bb62d15054c36f4d0180 ] ||
+     [ -z "$candidate_fixture" ] ||
+     [ "$(git hash-object "$candidate_fixture")" != 78a163e06573a85fbdaf7c4e62dfbd0dfe4ccd5d ] ||
+     [ "$(git hash-object "$cumulative_proof")" != 64b5329e4c546d1a79c84401018139b080f539c0 ] ||
+     [ "$(git hash-object "$native_plan_transition_proof")" != b20dbb75ab4453fd1f5d374c07d66bdbba880956 ] ||
+     [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ]; then
+    echo 'REFUSE unpinned or privileged native Person planning cumulative installation-candidate clone proof' >&2
+    exit 2
+  fi
+  cmp -s "$candidate_migration" <(cat "$repo_root/candidates/atlas/atlas_personal_operating_journey_v1/01_native_plan_transition_consolidation.sql" "$repo_root/candidates/atlas/atlas_personal_operating_journey_v1/02_cumulative_nominal_planning_evidence.sql") || {
+    echo 'REFUSE generated planning migration order or component mismatch' >&2; exit 2;
+  }
+  private_cumulative_planning_probe=true
+fi
+
 if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_atlas_personal_cumulative_planning_evidence_clone_only_v1[.]sql$ ]]; then
   if [ "$lane" != atlas ] || [ -z "$candidate_fixture" ] || [ -n "$candidate_validation" ] ||
      [ ! -s "$cumulative_foundation" ] || [ ! -s "$cumulative_evidence" ] || [ ! -s "$cumulative_proof" ] ||
@@ -1462,6 +1485,26 @@ if [[ "$(basename "$candidate_migration")" = "20261212162000_atlas_person_capaci
   existing_person_capacity_guard_composed_probe=true
 fi
 
+
+# Exact generated current-schema installation candidate; only the consolidated mode runs.
+if [ "$native_plan_installation_probe" = true ]; then
+  if [ "$version" != 20261213153253 ] || [ "$lane" != atlas ] ||
+     [ "$(git -C candidate rev-parse HEAD)" != f8cd8c4c4a49101dc6eb7444b45ea998af1f5310 ] ||
+     [ "$(basename "$candidate_migration")" != 20261213153253_atlas_native_person_planning_v1.sql ] ||
+     [ "$(git hash-object "$candidate_migration")" != f209b55931dd3ab90573bb62d15054c36f4d0180 ] ||
+     [ -z "$candidate_fixture" ] ||
+     [ "$(git hash-object "$candidate_fixture")" != 78a163e06573a85fbdaf7c4e62dfbd0dfe4ccd5d ] ||
+     [ "$(git hash-object "$native_plan_transition_proof")" != b20dbb75ab4453fd1f5d374c07d66bdbba880956 ] ||
+     [ "$(git hash-object "$cumulative_proof")" != 64b5329e4c546d1a79c84401018139b080f539c0 ] ||
+     [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ]; then
+    echo 'REFUSE unpinned or privileged native Person planning installation-candidate clone proof' >&2
+    exit 2
+  fi
+  cmp -s "$candidate_migration" <(cat "$repo_root/candidates/atlas/atlas_personal_operating_journey_v1/01_native_plan_transition_consolidation.sql" "$repo_root/candidates/atlas/atlas_personal_operating_journey_v1/02_cumulative_nominal_planning_evidence.sql") || {
+    echo 'REFUSE generated planning migration order or component mismatch' >&2; exit 2;
+  }
+  native_plan_transition_variant=consolidated
+fi
 
 # Exact native plan transition, held scratch candidate only.
 native_plan_transition_proof="$repo_root/candidates/atlas/atlas_personal_connected_task_creation_v1/validate_signed_native_plan_transition.py"
