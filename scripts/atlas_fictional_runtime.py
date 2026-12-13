@@ -13,7 +13,7 @@ def verify_local_admission_contract(database_url):
     query="""
     select (
       to_regclass('atlas.personal_atlas_complimentary_test_invitations') is not null
-      and (select count(*)=6 from information_schema.columns
+      and (select count(*)=7 from information_schema.columns
         where table_schema='atlas' and table_name='personal_atlas_complimentary_test_invitations'
           and column_name in ('id','email','code_digest','state','expires_at','claimed_by_user_id','claimed_at'))
       and not has_table_privilege('anon','atlas.personal_atlas_complimentary_test_invitations','SELECT')
@@ -24,23 +24,23 @@ def verify_local_admission_contract(database_url):
           and pg_get_function_identity_arguments(p.oid)='p_code text'
           and p.prosecdef
           and has_function_privilege('authenticated',p.oid,'EXECUTE')
+          and p.prosrc ilike $m$%auth.uid()%$m$
+          and p.prosrc ilike $m$%email_confirmed_at%$m$
+          and p.prosrc ilike $m$%code_digest%$m$
+          and p.prosrc ilike $m$%extensions.digest(v_code,'sha256')%$m$
+          and p.prosrc ilike $m$%i.state='issued'%$m$
+          and p.prosrc ilike $m$%i.expires_at>now()%$m$
+          and p.prosrc ilike $m$%for update%$m$
+          and p.prosrc ilike $m$%claimed_by_user_id=v_user_id%$m$
+          and p.prosrc ilike $m$%createsstripeobligation',false%$m$
       )
     )::text;
-    select pg_get_functiondef('public.redeem_personal_atlas_complimentary_test_self_api_v1(text)'::regprocedure);
     """
     result=subprocess.run(["psql","--no-psqlrc","--tuples-only","--no-align","--set","ON_ERROR_STOP=1",
         database_url,"--command",query],check=True,capture_output=True,text=True)
-    lines=[line.strip() for line in result.stdout.splitlines() if line.strip()]
-    if len(lines)!=2 or lines[0]!="t":
-        raise RuntimeError("installed local complimentary invitation schema or RPC grant does not match")
-    definition=lines[1].lower()
-    for marker in ("auth.uid()","email_confirmed_at","code_digest","extensions.digest(v_code,'sha256')",
-        "i.state='issued'","i.expires_at>now()","for update","claimed_by_user_id=v_user_id",
-        "createsstripeobligation',false"):
-        if marker not in definition:
-            raise RuntimeError("canonical local complimentary redemption contract is incomplete")
+    if result.stdout.strip()!="t":
+        raise RuntimeError("installed local complimentary invitation schema or RPC contract does not match")
     return True
-
 def issue_local_code(database_url,email):
     code=secrets.token_urlsafe(32)
     digest=hashlib.sha256(code.encode()).hexdigest()
