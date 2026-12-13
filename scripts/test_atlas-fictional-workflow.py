@@ -87,7 +87,7 @@ class FictionalWorkflowTests(unittest.TestCase):
             ('"Supabase REST"','$api_url/rest/v1/'),
             ('"Mailpit"','http://127.0.0.1:54324/api/v1/messages?limit=1'),
         ):
-            self.assertIn(f"wait_http_200 {name} \\"{url}\\"",run)
+            self.assertIn(f'wait_http_200 {name} "{url}"',run)
         self.assertIn("--output /dev/null --write-out '%{http_code}'",run)
         self.assertNotIn("--show-error",run)
 
