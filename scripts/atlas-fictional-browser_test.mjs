@@ -17,7 +17,9 @@ const browser=await chromium.launch({headless:true});
 try{
  const context=await browser.newContext({viewport:{width:1440,height:1000}}),page=await context.newPage();
  const token=await tokenFor(page,email); await page.goto(base,{waitUntil:"networkidle"});
- const indexNav=page.getByRole("button",{name:"Index · up one level",exact:true}); if(await indexNav.count()!==1)throw new Error("ordinary Index navigation absent"); await indexNav.click();\n const expandHome=page.getByRole("button",{name:"Expand Household work",exact:true}); if(await expandHome.count()===1)await expandHome.click(); else if(await page.getByRole("button",{name:"Collapse Household work",exact:true}).count()!==1)throw new Error("Household work Index category absent");\n const householdPage=page.getByRole("button",{name:"Open Household work page",exact:true}); if(await householdPage.count()!==1)throw new Error("authorized Household work page absent from Index"); await householdPage.click();
+ const indexNav=page.getByRole("button",{name:"Index · up one level",exact:true}); if(await indexNav.count()!==1)throw new Error("ordinary Index navigation absent"); await indexNav.click();
+ const expandHome=page.getByRole("button",{name:"Expand Household work",exact:true}); if(await expandHome.count()===1)await expandHome.click(); else if(await page.getByRole("button",{name:"Collapse Household work",exact:true}).count()!==1)throw new Error("Household work Index category absent");
+ const householdPage=page.getByRole("button",{name:"Open Household work page",exact:true}); if(await householdPage.count()!==1)throw new Error("authorized Household work page absent from Index"); await householdPage.click();
  const manual=page.locator("summary").filter({hasText:"Choose a weekday myself (manual override)"}); if(await manual.count()!==1)throw new Error("manual weekday encounter absent"); await manual.click();
  const title="Fictional weekly household care "+Date.now(); let sent=null,receipt=null;
  page.on("request",r=>{if(r.url().includes("principal_upsert_household_rhythm_api_v1")&&r.method()==="POST")try{sent=r.postDataJSON()}catch{}});
