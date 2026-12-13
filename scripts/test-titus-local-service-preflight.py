@@ -75,7 +75,7 @@ def extracted_startup_calls():
     end = HARNESS.index("  startup_status=$?", start) + len("  startup_status=$?")
     branch = HARNESS[start:end]
 
-    def execute(matrix=False, schedule=False, foundation=False):
+    def execute(matrix=False, schedule=False, foundation=False, neim=False):
         with tempfile.TemporaryDirectory() as temp:
             calls = Path(temp) / "calls.txt"
             log = Path(temp) / "startup.log"
@@ -83,6 +83,7 @@ def extracted_startup_calls():
 supabase() {{ printf '%s\n' "$*" >> "$SUPABASE_CALLS"; return 0; }}
 sleep() {{ :; }}
 t5_signed_study=false
+signed_neim_musician_probe={'true' if neim else 'false'}
 signed_titus_institution_foundation={'true' if foundation else 'false'}
 signed_titus_institutional_classroom_matrix={'true' if matrix else 'false'}
 titus_scheduled_offering={'true' if schedule else 'false'}
@@ -104,6 +105,7 @@ printf 'RESULT=%s\n' "$startup_status"
     assert execute(matrix=True) == expected, "matrix must select full signed-service startup"
     assert execute(matrix=True, schedule=True) == expected, "schedule must share the matrix startup"
     assert execute(foundation=True) == expected, "foundation must retain its existing startup"
+    assert execute(neim=True) == expected, "Neim OAuth must select signed-service startup"
     assert execute() == "db start", "unrelated scopes must remain database-only"
 
 
