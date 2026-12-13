@@ -54,20 +54,23 @@ class FictionalWorkflowTests(unittest.TestCase):
                     if step.get("name")=="Export verified local public configuration")
         run=export["run"]
         start=run.index("mailpit_ready=0")
-        end=run.index("          printf 'NEXT_PUBLIC_SUPABASE_URL",start)
-        fragment="\\n".join(line[10:] if line.startswith("          ") else line
-                              for line in run[start:end].splitlines())
+        end=run.index("printf 'NEXT_PUBLIC_SUPABASE_URL",start)
+        fragment=run[start:end]
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary)
             bin_dir=root/"bin";bin_dir.mkdir()
             state=root/"curl-count"
             curl=bin_dir/"curl"
-            curl.write_text("#!/usr/bin/env bash\\n"
-                            "count=0; [[ -f \"$MAILPIT_TEST_COUNTER\" ]] && count=$(cat \"$MAILPIT_TEST_COUNTER\")\\n"
-                            "count=$((count+1)); echo \"$count\" > \"$MAILPIT_TEST_COUNTER\"\\n"
-                            "[ \"$count\" -ge 3 ]\\n")
+            curl.write_text(chr(10).join([
+                "#!/usr/bin/env bash",
+                'count=0; [[ -f "$MAILPIT_TEST_COUNTER" ]] && count=$(cat "$MAILPIT_TEST_COUNTER")',
+                'count=$((count+1)); echo "$count" > "$MAILPIT_TEST_COUNTER"',
+                '[ "$count" -ge 3 ]',
+            ])+chr(10))
             curl.chmod(0o755)
-            sleep=bin_dir/"sleep";sleep.write_text("#!/usr/bin/env bash\\nexit 0\\n");sleep.chmod(0o755)
+            sleep=bin_dir/"sleep"
+            sleep.write_text(chr(10).join(["#!/usr/bin/env bash","exit 0"])+chr(10))
+            sleep.chmod(0o755)
             env=os.environ.copy()
             env.update({"PATH":f"{bin_dir}:{env['PATH']}","MAILPIT_TEST_COUNTER":str(state)})
             result=subprocess.run(["bash","-e","-c",fragment],env=env,capture_output=True,text=True)
