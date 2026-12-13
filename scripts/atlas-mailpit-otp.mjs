@@ -44,7 +44,7 @@ export function mailpitOtpFromMessage(detail) {
   const beforeLabel = /(?:verification|confirmation|sign[ -]?in|one[ -]?time|login|email)?\s*(?:verification\s+)?code\s*(?:is\s*)?[:：-]?\s*([0-9]{6,10})\b/gi;
   const afterLabel = /\b([0-9]{6,10})\s+is\s+(?:your\s+)?(?:verification|confirmation|sign[ -]?in|one[ -]?time|login|email)\s+(?:verification\s+)?code\b/gi;
   for (const body of bodies) {
-    for (const match of body.matchAll(/\b[0-9]{6,10}\b/g)) standaloneGroups.add(match[0]);
+    for (const match of body.matchAll(beforeLabel)) labeled.add(match[1]);
     for (const match of body.matchAll(afterLabel)) labeled.add(match[1]);
   }
   if (labeled.size === 1) return [...labeled][0];
@@ -61,7 +61,7 @@ export function mailpitOtpFromMessage(detail) {
   const withoutUrls = bodies.map(body => body.replace(/(?:https?:\/\/|www\.)[^\s<>"')]+/gi, " "));
   const standaloneGroups = new Set();
   for (const body of withoutUrls) {
-    for (const match of body.matchAll(/\\b[0-9]{6,10}\\b/g)) standaloneGroups.add(match[0]);
+    for (const match of body.matchAll(/\b[0-9]{6,10}\b/g)) standaloneGroups.add(match[0]);
   }
   const hasCodeLabel = withoutUrls.some(body => /(?:verification|confirmation|sign[ -]?in|one[ -]?time|login|email)?\s*(?:verification\s+)?code\b/i.test(body));
   const hasUrl = bodies.some(body => /https?:\/\//i.test(body));
