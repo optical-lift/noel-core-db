@@ -69,7 +69,7 @@ async function signInAndEstablish(page,who,code,name){
  // The Product Journey may present the optional email-source question before
  // the guided-pass pause control. That encounter exposes the same governed
  // Pause Foundry action; use it to save the real stopping point and open Index.
- const pauseFoundry=page.locator('button[aria-label="Pause Foundry"]:visible');
+ const pauseFoundry=page.locator('[aria-label="Optional personal email connection"] button[aria-label="Pause Foundry"]:visible');
  const index=page.getByRole("button",{name:"Index · up one level",exact:true});
  await pauseFoundry.waitFor({state:"visible",timeout:45000});
  if(await pauseFoundry.count()!==1)throw new Error("Foundry must expose exactly one visible governed pause control");
