@@ -110,6 +110,9 @@ DECLARE
  task_text text:='Atlas operational core probe '||gen_random_uuid()::text;
  linked_task uuid;
  completed_task uuid;
+ linked_task_created jsonb;
+ linked_task_id uuid;
+ test_household_id uuid:=gen_random_uuid();
  denied boolean:=false;
 BEGIN
  SELECT p.user_id,p.id AS principal_id INTO actor
@@ -163,6 +166,13 @@ BEGIN
  observed:=atlas.read_personal_task_text_date_operation_core_v1(
    actor.user_id,actor.principal_id,task_id);
  IF observed->>'status'<>'done' THEN RAISE EXCEPTION 'Task completion readback failed'; END IF;
+ denied:=false;
+ BEGIN
+   PERFORM atlas.amend_personal_task_text_date_operation_core_v1(
+     actor.user_id,actor.principal_id,task_id,1,'Completed Task edit must fail',current_date+7);
+ EXCEPTION WHEN SQLSTATE '23514' OR SQLSTATE 'PT409' THEN denied:=true;
+ END;
+ IF NOT denied THEN RAISE EXCEPTION 'Native completed-Task edit restriction was bypassed'; END IF;
  PERFORM atlas.set_atlas_task_done_operation_core_v1(
    actor.user_id,actor.principal_id,task_id,false);
  observed:=atlas.read_personal_task_text_date_operation_core_v1(
@@ -196,20 +206,24 @@ BEGIN
    RAISE EXCEPTION 'Task removal readback found the removed canonical row';
  END IF;
 
- SELECT t.id INTO linked_task
- FROM atlas.task_entries t
- JOIN atlas.work_items w ON w.source_object_type='personal_dated_task'
-  AND w.source_object_id=t.id
- WHERE t.owner_user_id=actor.user_id AND t.principal_id=actor.principal_id
- LIMIT 1;
- IF linked_task IS NOT NULL THEN
-   denied:=false;
-   BEGIN
-     PERFORM atlas.delete_unlinked_personal_task_operation_core_v1(
-       actor.user_id,actor.principal_id,linked_task);
-   EXCEPTION WHEN SQLSTATE '23514' THEN denied:=true;
-   END;
-   IF NOT denied THEN RAISE EXCEPTION 'Removal of Work-linked Task was accepted'; END IF;
+ INSERT INTO atlas.households(id,principal_id,stable_key,name)
+ VALUES(test_household_id,actor.principal_id,'atlas-task-validation-household-'||gen_random_uuid()::text,
+        'Operational Task Validation Household');
+ linked_task_created:=atlas.create_atlas_task_initial_details_operation_core_v1(
+   actor.user_id,actor.principal_id,task_text||' linked',current_date+5,source_key||':linked',NULL);
+ linked_task_id:=(linked_task_created->'task'->>'id')::uuid;
+ IF linked_task_id IS NULL THEN RAISE EXCEPTION 'Linked Task fixture creation failed'; END IF;
+ INSERT INTO atlas.work_items(id,household_id,title,source_object_type,source_object_id)
+ VALUES(gen_random_uuid(),test_household_id,'Task lifecycle restriction witness',
+        'personal_dated_task',linked_task_id);
+ denied:=false;
+ BEGIN
+   PERFORM atlas.delete_unlinked_personal_task_operation_core_v1(
+     actor.user_id,actor.principal_id,linked_task_id);
+ EXCEPTION WHEN SQLSTATE '23514' THEN denied:=true;
+ END;
+ IF NOT denied OR NOT EXISTS(SELECT 1 FROM atlas.task_entries WHERE id=linked_task_id) THEN
+   RAISE EXCEPTION 'Removal of Work-linked Task was accepted or not read back';
  END IF;
 
  SELECT t.id INTO completed_task FROM atlas.task_entries t
