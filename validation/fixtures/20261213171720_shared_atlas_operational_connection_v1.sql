@@ -21,10 +21,7 @@ INSERT INTO atlas.principals(id,user_id,person_id,stable_key,name,status) VALUES
  ('e5210000-0000-4000-8000-000000000112','e5210000-0000-4000-8000-000000000102','e5210000-0000-4000-8000-000000000102','atlas-operational-task-validation-other','Operational Task Validation Other','active');
 INSERT INTO atlas.delegated_agent_carriers(id,stable_key,display_name,carrier_kind,provider_key,status,metadata) VALUES
  ('e5210000-0000-4000-8000-000000000201','chatgpt_atlas_private','ChatGPT private clone fixture','ai_agent','openai','active',
-  jsonb_build_object('pluginId','plugin_asdk_app_sites_4c5c75d7fb808191a0f80e42ba2ce6e1','ownerPrincipalId','e5210000-0000-4000-8000-000000000111'))
-ON CONFLICT(stable_key) DO UPDATE SET
- display_name=EXCLUDED.display_name,carrier_kind=EXCLUDED.carrier_kind,provider_key=EXCLUDED.provider_key,
- status='active',metadata=EXCLUDED.metadata;
+  jsonb_build_object('pluginId','plugin_asdk_app_sites_4c5c75d7fb808191a0f80e42ba2ce6e1','ownerPrincipalId','e5210000-0000-4000-8000-000000000111'));
 INSERT INTO atlas.delegated_agent_authorizations(
  id,carrier_id,principal_id,authorization_state,max_execution_class,allowed_command_keys,
  denied_command_keys,scope,confirmation_policy,purpose,basis,created_by_user_id,ends_at
