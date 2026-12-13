@@ -117,5 +117,15 @@ class FictionalWorkflowTests(unittest.TestCase):
             wrong_url=subprocess.run(["python3",str(helper),str(path)],capture_output=True,text=True)
             self.assertNotEqual(wrong_url.returncode,0)
 
+
+    def test_disposable_confirmation_template_uses_the_atlas_email_code_contract(self):
+        runtime=next(step for step in self.workflow["jobs"]["runtime"]["steps"]
+                     if step.get("name")=="Start disposable Supabase")["run"]
+        self.assertIn("{{ .Token }}",runtime)
+        self.assertIn("Your verification code:",runtime)
+        self.assertIn("content_path = \"./supabase/templates/confirmation.html\"",runtime)
+        self.assertLess(runtime.index("cat >>"),runtime.index("supabase start"))
+        self.assertIn("auth.email.template.confirmation",runtime)
+
 if __name__=="__main__":
     unittest.main()

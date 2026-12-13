@@ -51,3 +51,18 @@ test("rejects ambiguous unlabeled numeric content without disclosing it", () => 
     error => error.message === "local OTP message did not contain one unambiguous code",
   );
 });
+
+test("extracts a confirmation code using Supabase's confirmation template wording", () => {
+  assertExtracted({
+    Subject: "Confirm your signup",
+    Text: "Your confirmation code is 246810. Enter it in Atlas to continue.",
+    HTML: "<h2>Confirm your signup</h2><p>Your confirmation code is <strong>246810</strong>.</p>",
+  }, "246810");
+});
+
+test("extracts a code when the email places the label after the digits", () => {
+  assertExtracted({
+    Text: "246810 is your email verification code.",
+    HTML: "<p>246810 is your email verification code.</p>",
+  }, "246810");
+});

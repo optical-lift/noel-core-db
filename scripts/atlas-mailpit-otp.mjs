@@ -41,9 +41,11 @@ export function mailpitOtpFromMessage(detail) {
   if (!bodies.length) throw new Error("local OTP message body is unavailable");
 
   const labeled = new Set();
-  const labelPattern = /(?:verification|sign[ -]?in|one[ -]?time|login)?\s*code\s*(?:is\s*)?[:：-]?\s*([0-9]{6,10})\b/gi;
+  const beforeLabel = /(?:verification|confirmation|sign[ -]?in|one[ -]?time|login|email)?\s*(?:verification\s+)?code\s*(?:is\s*)?[:：-]?\s*([0-9]{6,10})\b/gi;
+  const afterLabel = /\b([0-9]{6,10})\s+is\s+(?:your\s+)?(?:verification|confirmation|sign[ -]?in|one[ -]?time|login|email)\s+(?:verification\s+)?code\b/gi;
   for (const body of bodies) {
-    for (const match of body.matchAll(labelPattern)) labeled.add(match[1]);
+    for (const match of body.matchAll(beforeLabel)) labeled.add(match[1]);
+    for (const match of body.matchAll(afterLabel)) labeled.add(match[1]);
   }
   if (labeled.size === 1) return [...labeled][0];
   if (labeled.size > 1) throw new Error("local OTP message has conflicting labeled codes");
