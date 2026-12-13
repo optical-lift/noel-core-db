@@ -77,7 +77,7 @@ BEGIN
    RAISE EXCEPTION 'Unexpected fixed adapter execution context: %',r.signature;
   END IF;
   FOREACH role_name IN ARRAY ARRAY['anon','authenticated','service_role'] LOOP
-   IF has_function_privilege(role_name,f,'EXECUTE') IS DISTINCT FROM (role_name=r.expected_role) THEN
+   IF has_function_privilege(role_name,f,'EXECUTE') IS DISTINCT FROM coalesce(role_name=r.expected_role,false) THEN
     RAISE EXCEPTION 'Unexpected role grant on % to %',r.signature,role_name;
    END IF;
   END LOOP;
