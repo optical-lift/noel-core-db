@@ -117,6 +117,14 @@ jobs:
           test "$returned" = "$fixture"
           cleanup
           trap - EXIT
+          if printf '%s' "$fixture" | "$helper" set callback-runtime-credential; then
+            echo 'runtime helper accepted a callback-credential write' >&2
+            exit 1
+          fi
+          if "$helper" get unrelated-application-secret >/dev/null 2>&1; then
+            echo 'runtime helper read an unrelated Keychain account' >&2
+            exit 1
+          fi
       - name: Compile, sign and execute native written PDF renderer
         run: |
           renderer="$RUNNER_TEMP/titus-written-pdf-renderer"
