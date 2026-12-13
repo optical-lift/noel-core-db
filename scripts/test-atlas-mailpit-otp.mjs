@@ -66,3 +66,19 @@ test("extracts a code when the email places the label after the digits", () => {
     HTML: "<p>246810 is your email verification code.</p>",
   }, "246810");
 });
+
+test("ignores numeric runs inside a confirmation URL when extracting the sole email code", () => {
+  assertExtracted({
+    Text: "Your Atlas access number is 135790. Open https://127.0.0.1:54321/auth/v1/verify?token=9876543210987654321098765432109876543210&type=signup.",
+    HTML: "<p>Your Atlas access number is 135790.</p><a href=\"http://127.0.0.1:54321/auth/v1/verify?token=9876543210987654321098765432109876543210\">Confirm</a>",
+  }, "135790");
+});
+
+test("a confirmation URL hash by itself is never treated as an OTP", () => {
+  assert.throws(
+    () => mailpitOtpFromMessage({
+      Text: "Confirm using https://127.0.0.1:54321/auth/v1/verify?token=9876543210987654321098765432109876543210",
+    }),
+    error => error.message === "local OTP message did not contain one unambiguous code",
+  );
+});
