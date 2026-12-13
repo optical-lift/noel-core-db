@@ -94,7 +94,7 @@ class PersonDayCorrespondenceContract(unittest.TestCase):
     def test_fit_rpc_is_authenticated_only(self):
         self.assertIn("REVOKE ALL ON FUNCTION atlas.personal_day_arbitration_and_fit_self_api_v1(date,uuid,integer)",self.fit_source)
         self.assertIn("FROM PUBLIC,anon,authenticated,service_role;",self.fit_source)
-        grants=re.findall(r"(?im)^grant\\s+execute\\s+on\\s+function\\s+([^\\n]+?)\\s+to\\s+([^;]+);",self.fit_source)
+        grants=re.findall(r"(?im)^grant\s+execute\s+on\s+function\s+([^\n]+?)\s+to\s+([^;]+);",self.fit_source)
         self.assertEqual(grants,[("public.personal_day_arbitration_and_fit_self_api_v1(date,uuid,integer)","authenticated")])
 
 if __name__=="__main__":
