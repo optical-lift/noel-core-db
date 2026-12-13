@@ -35,7 +35,7 @@ class DispatcherPrototypeTests(unittest.TestCase):
             "executor_profile": "postgres_disposable_clone_v1",
         }
         for role, path, data in (("candidate", "candidate.sql", b"select 1;\n"),
-                                 ("migration", "migration.sql", b"begin; select 1; commit;\n"),
+                                 ("migration", "migration.sql", b"select 1;\\n"),
                                  ("fixture", "fixture.sql", b"-- fictional fixture\n"),
                                  ("proof", "proof.py", b"-- signed witness pin\n")):
             (self.package / "payload" / path).write_bytes(data)
