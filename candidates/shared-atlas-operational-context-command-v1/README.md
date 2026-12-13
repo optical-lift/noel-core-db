@@ -1,7 +1,15 @@
-# Shared Atlas operational context command v1
+# Shared Atlas private operational connection and personal Task operations v1
 
-This candidate combines the exact accepted operational-connection anchor source from candidate #3450 with one additive registry row for the fixed `operational.context.discover` personal read command. The original source body is preserved byte-for-byte except for the appended command registration before its transaction commit. The original successful signed clone #48213510986 and numbered rehearsal #48231033940 remain historical evidence for the unchanged anchor source. This combined candidate still requires its own governed generation and current-schema disposable-clone validation because the registry row changes the exact package.
+This candidate preserves the exact existing private Atlas connection anchor and exposes a fixed owner-private command set: operational context plus personal Task search, read, create, update/reschedule, completion/reopen, and eligible removal. Each command calls an existing authenticated Atlas Task API through a fixed service-role-only adapter. The bounded Task search is the only new canonical reader.
 
-The command is a read of only the current signed anchor's principal and carrier IDs. Its registry row creates no authorization, grant, credential, broad access, or Ledger/Course scope. Credential activation remains a separate owner-held step. Existing SK101 behavior and credentials are independent.
+The anchor is one standing, revocable private owner grant tied to the existing authenticated canonical Person, Principal, carrier, and exact seven command keys. Each call revalidates the current grant and token, checks the command evaluator, applies rate limits, and binds the verified source user to native self APIs within the transaction. The caller cannot select an owner, Ledger, Person, SQL procedure, or arbitrary RPC. Permanent deletion retains native refusal for linked Company Work or shared assignment history.
 
-No live database mutation or release is part of this candidate.
+## Preserved evidence
+
+The prior protected clone #48213510986 and exact numbered rehearsal #48231033940 remain evidence for the unchanged anchor functions and original migration 20261209044356. They are not evidence for the additive command registry or Task handlers in this candidate. This changed candidate requires a new governed generation and exact current-schema disposable PostgreSQL clone run. The numbered validator must execute a real fictional Task lifecycle in that clone.
+
+SK101 remains on its original independent authority and credential path. This candidate neither installs a production migration nor activates the private operational credential. It leaves the private Ledger projection dormant.
+
+## Human journey
+
+Advances **Accomplish something** by allowing the owner to find a canonical Task, create it, retrieve it, change its sentence/date, complete or reopen it, and permanently remove it only when native deletion rules allow.
