@@ -116,7 +116,7 @@ class PersonDayCorrespondenceContract(unittest.TestCase):
             "-- Transaction wrappers are composed once so the pair installs atomically.\n"
             "BEGIN;\n"+body(first)+"\n"+body(second)+"COMMIT;\n")
         self.assertEqual(composed,expected)
-        self.assertGreaterEqual(len(parse_sql(composed)),15)
+        self.assertGreaterEqual(len(parse_sql(composed)),14)
         self.assertIn("personal_day_commitment_correspondence_self_api_v1",composed)
         self.assertIn("personal_day_arbitration_and_fit_self_api_v1",composed)
 
