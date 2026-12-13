@@ -22,7 +22,7 @@ jobs:
         run: |
           set -euo pipefail
           root=candidates/atlas/atlas_personal_operating_journey_v1
-          test "$(git hash-object "$root/01_native_plan_transition_consolidation.sql")" = 909c28747ca71c7f3820b61f34ffe1ace6a489bb
+          test "$(git hash-object "$root/01_native_plan_transition_consolidation.sql")" = 2554236737e7dba3c6b6167745ce89c338cdcaec
           test "$(git hash-object "$root/02_cumulative_nominal_planning_evidence.sql")" = 619bd89edf7a3535b68f32f9fea33c05519910c1
           test "$(git hash-object "$root/validate_signed_native_plan_transition.py")" = b20dbb75ab4453fd1f5d374c07d66bdbba880956
           test "$(git hash-object "$root/validate_private_cumulative_planning_evidence.py")" = 64b5329e4c546d1a79c84401018139b080f539c0
