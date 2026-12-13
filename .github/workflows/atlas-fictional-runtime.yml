@@ -6,6 +6,8 @@ on:
       - 'scripts/atlas_fictional_runtime.py'
             - 'scripts/atlas-fictional-browser_test.mjs'
       - 'scripts/atlas-fictional-schema-restore.sh'
+      - 'scripts/atlas-fictional-schema-sanitize.py'
+      - 'scripts/test_atlas-fictional-schema-sanitize.py'
       - 'scripts/test_atlas-fictional-runtime-contract.py'
       - 'scripts/atlas-fictional-request-parser.py'
       - 'scripts/test_atlas-fictional-request-parser.py'
@@ -29,7 +31,8 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m py_compile scripts/atlas_fictional_runtime.py scripts/test_atlas-fictional-runtime-contract.py scripts/atlas-fictional-request-parser.py scripts/test_atlas-fictional-request-parser.py
-          python3 -m unittest -v scripts/test_atlas-fictional-request-parser.py
+          python3 -m unittest -v scripts/test_atlas-fictional-request-parser.py scripts/test_atlas-fictional-schema-sanitize.py
+          python3 -m unittest -v scripts/test_atlas-fictional-request-parser.py scripts/test_atlas-fictional-schema-sanitize.py
           python3 scripts/test_atlas-fictional-runtime-contract.py
           node --check scripts/atlas-fictional-browser_test.mjs
           bash -n scripts/atlas-fictional-schema-restore.sh
