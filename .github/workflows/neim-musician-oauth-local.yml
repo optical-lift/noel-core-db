@@ -1,0 +1,57 @@
+name: Neim local OAuth signed rehearsal
+on:
+  push:
+    branches: ['candidate/shared-neim-musician-v1']
+  pull_request:
+    paths:
+      - 'candidates/shared_neim_musician_v1/**'
+      - '.github/workflows/neim-musician-oauth-local.yml'
+permissions:
+  contents: read
+jobs:
+  oauth:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.116.0
+      - name: Create isolated local Auth configuration
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/neim-oauth"
+          cd "$RUNNER_TEMP/neim-oauth"
+          supabase init
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p=Path("supabase/config.toml")
+          s=p.read_text()
+          def set_section(section,key,value):
+              global s
+              pat=r"(?ms)(^\["+re.escape(section)+r"\]\s*\n)(.*?)(?=^\[|\Z)"
+              m=re.search(pat,s)
+              if not m:
+                  s+="\n["+section+"]\n"+key+" = "+value+"\n"
+                  return
+              body=m.group(2)
+              body,n=re.subn(r"(?m)^"+re.escape(key)+r"\s*=.*$",key+" = "+value,body)
+              if not n: body=body.rstrip()+"\n"+key+" = "+value+"\n\n"
+              s=s[:m.start(2)]+body+s[m.end(2):]
+          set_section("auth","site_url",'"http://127.0.0.1:3000"')
+          set_section("auth.oauth_server","enabled","true")
+          set_section("auth.oauth_server","authorization_url_path",'"/oauth/consent"')
+          set_section("auth.oauth_server","allow_dynamic_registration","false")
+          p.write_text(s)
+          PY
+          supabase start -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+      - name: Execute local signed OAuth rehearsal
+        working-directory: ${{ runner.temp }}/neim-oauth
+        run: |
+          set -euo pipefail
+          python3 "$GITHUB_WORKSPACE/candidates/shared_neim_musician_v1/local-oauth-proof.py"
+      - name: Stop isolated local stack
+        if: always()
+        working-directory: ${{ runner.temp }}/neim-oauth
+        run: supabase stop --no-backup
