@@ -149,6 +149,7 @@ phase="preflight"
 local_started=false
 # Exact generated Neim candidate only: no arbitrary executable candidate inputs.
 signed_neim_musician_probe=false
+signed_neim_continuity_probe=false
 if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_neim_musician_v1[.]sql$ ]]; then
   neim_source="$repo_root/candidates/shared_neim_musician_v1"
   if [ "$lane" != shared ] || [ -n "$candidate_fixture" ] || [ -z "$candidate_validation" ] ||
@@ -162,6 +163,23 @@ if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_neim_musician_v1
     exit 2
   fi
   signed_neim_musician_probe=true
+elif [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_neim_continuity_v2[.]sql$ ]]; then
+  neim_source="$repo_root/candidates/shared_neim_musician_v1"
+  neim_continuity_source="$repo_root/candidates/shared_neim_continuity_v2"
+  if [ "$lane" != shared ] || [ -n "$candidate_fixture" ] || [ -z "$candidate_validation" ] ||
+     [ "$(git hash-object "$candidate_migration")" != 6abaab86e1be1735bd071fb1827d0f67a0522d00 ] ||
+     [ "$(git hash-object "$candidate_validation")" != 25b3d3366dd77ad723697074ffe740b3c1ee5017 ] ||
+     [ "$(git hash-object "$neim_continuity_source/candidate.sql")" != 6abaab86e1be1735bd071fb1827d0f67a0522d00 ] ||
+     [ "$(git hash-object "$neim_continuity_source/postconditions.sql")" != 25b3d3366dd77ad723697074ffe740b3c1ee5017 ] ||
+     [ "$(git hash-object "$neim_continuity_source/local-oauth-proof.py")" != 0baa73fa5f762bf44ceea7ea24903f4a55572121 ] ||
+     [ "$(git hash-object "$neim_source/candidate.sql")" != a7dd628ab886653ea3a5646cb3ae5f9f0e87ad97 ] ||
+     [ "$(git hash-object "$neim_source/local-oauth-proof.py")" != d536287928d955b403470fe6f08fe6e139f0df00 ] ||
+     [ "$(git hash-object "$neim_source/configure-local-oauth.py")" != d91bee925b9fa7b9c60cd7226df485a9fb50b3ad ]; then
+    echo 'Neim continuity clone requires exact canonical v2 candidate and trusted v1/v2 OAuth proof; no fixture input.' >&2
+    exit 2
+  fi
+  signed_neim_musician_probe=true
+  signed_neim_continuity_probe=true
 fi
 signed_http_probe=false
 signed_date_http_probe=false
@@ -3980,9 +3998,15 @@ if [ "$signed_neim_musician_probe" = true ]; then
   [[ "$database_url" == "postgresql://postgres:postgres@127.0.0.1:${local_database_port}/postgres" ]]
   [[ "$local_database_port" =~ ^[0-9]+$ ]]
   (( local_database_port >= 38000 && local_database_port <= 60999 ))
-  (cd "$project_dir"; python3 "$neim_source/local-oauth-proof.py" --clone-db-url "$database_url") \
-    >"$artifacts_dir/neim-signed-oauth.log" 2>&1
-  grep -Fxq 'PASS: actual local OAuth PKCE, genuine Auth JWT and PostgREST self-only CAS (local issuer overlay restored; canonical Person schema)' "$artifacts_dir/neim-signed-oauth.log"
+  if [ "$signed_neim_continuity_probe" = true ]; then
+    (cd "$project_dir"; python3 "$neim_continuity_source/local-oauth-proof.py" --clone-db-url "$database_url") \
+      >"$artifacts_dir/neim-signed-oauth.log" 2>&1
+    grep -Fxq 'PASS: genuine signed OAuth grant continuity v2 (local issuer restored; canonical Person schema)' "$artifacts_dir/neim-signed-oauth.log"
+  else
+    (cd "$project_dir"; python3 "$neim_source/local-oauth-proof.py" --clone-db-url "$database_url") \
+      >"$artifacts_dir/neim-signed-oauth.log" 2>&1
+    grep -Fxq 'PASS: actual local OAuth PKCE, genuine Auth JWT and PostgREST self-only CAS (local issuer overlay restored; canonical Person schema)' "$artifacts_dir/neim-signed-oauth.log"
+  fi
 fi
 
 phase="candidate domain schema lint"
