@@ -64,6 +64,11 @@ class RuntimeContract(unittest.TestCase):
         self.assertIn("redeem_personal_atlas_complimentary_test_self_api_v1",self.runner)
         self.assertIn("extensions.digest(v_code,'sha256')",self.runner)
         self.assertIn("not has_table_privilege('authenticated'",self.runner)
+        self.assertIn("def verify_evidence(root):",self.runner)
+        self.assertIn("fictional evidence contains an unexpected file or symlink",self.runner)
+        self.assertIn("fictional evidence failed credential and identity sanitation",self.runner)
+        self.assertIn("atlas-fictional-app.log",self.runner)
+        self.assertNotIn('root/"atlas.log"',self.runner)
     def test_canonical_household_identity_stages_use_two_signed_people(self):
         for marker in ("personal_household_upsert_member_self_api_v1","household_identity_invite_create_self_api_v1","household_identity_invite_preview_self_api_v1","household_identity_invite_accept_self_api_v1"):
             self.assertIn(marker,self.browser)
