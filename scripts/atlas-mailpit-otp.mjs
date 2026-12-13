@@ -6,8 +6,8 @@ function stringBody(value) {
 
 function htmlText(value) {
   return stringBody(value)
-    .replace(/<\\s*br\\s*\\/?>/gi, "\\n")
-    .replace(/<\\s*\\/\\s*(p|div|tr|li|h[1-6])\\s*>/gi, "\\n")
+    .replace(/<\s*br\s*\/?>/gi, "\n")
+    .replace(/<\s*\/\s*(p|div|tr|li|h[1-6])\s*>/gi, "\n")
     .replace(/<[^>]*>/g, " ")
     .replace(/&nbsp;/gi, " ")
     .replace(/&#0*39;|&apos;/gi, "'")
@@ -41,8 +41,8 @@ export function mailpitOtpFromMessage(detail) {
   if (!bodies.length) throw new Error("local OTP message body is unavailable");
 
   const labeled = new Set();
-  const beforeLabel = /(?:verification|confirmation|sign[ -]?in|one[ -]?time|login|email)?\\s*(?:verification\\s+)?code\\s*(?:is\\s*)?[:：-]?\\s*([0-9]{6,10})\\b/gi;
-  const afterLabel = /\\b([0-9]{6,10})\\s+is\\s+(?:your\\s+)?(?:verification|confirmation|sign[ -]?in|one[ -]?time|login|email)\\s+(?:verification\\s+)?code\\b/gi;
+  const beforeLabel = /(?:verification|confirmation|sign[ -]?in|one[ -]?time|login|email)?\s*(?:verification\s+)?code\s*(?:is\s*)?[:：-]?\s*([0-9]{6,10})\b/gi;
+  const afterLabel = /\b([0-9]{6,10})\s+is\s+(?:your\s+)?(?:verification|confirmation|sign[ -]?in|one[ -]?time|login|email)\s+(?:verification\s+)?code\b/gi;
   for (const body of bodies) {
     for (const match of body.matchAll(beforeLabel)) labeled.add(match[1]);
     for (const match of body.matchAll(afterLabel)) labeled.add(match[1]);
@@ -52,7 +52,7 @@ export function mailpitOtpFromMessage(detail) {
 
   const candidates = new Set();
   for (const body of bodies) {
-    for (const match of body.matchAll(/\\b[0-9]{6,10}\\b/g)) candidates.add(match[0]);
+    for (const match of body.matchAll(/\b[0-9]{6,10}\b/g)) candidates.add(match[0]);
   }
   if (candidates.size === 1) return [...candidates][0];
   throw new Error("local OTP message did not contain one unambiguous code");
