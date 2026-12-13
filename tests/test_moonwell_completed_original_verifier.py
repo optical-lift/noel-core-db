@@ -99,7 +99,8 @@ class CompletedOriginalTest(unittest.TestCase):
 
     def test_held_sql_parses_without_modifying_provenance_enum_or_publication(self):
         root = Path(__file__).resolve().parents[1] / "candidates/radio_publication_circulation_v1"
-        for name in ("radio_completed_production_intake_candidate.sql", "radio_completed_production_custody_candidate.sql"):
+        for name in ("radio_completed_production_intake_candidate.sql", "radio_completed_production_custody_candidate.sql",
+                     "radio_completed_production_binding_candidate.sql"):
             text = (root / name).read_text()
             self.assertGreater(len(parse_sql(text)), 0)
             self.assertNotIn("ALTER TYPE transcript_core.asset_provenance_class", text)
