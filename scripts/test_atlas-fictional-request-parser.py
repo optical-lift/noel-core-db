@@ -22,7 +22,7 @@ class RequestParserTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d); body=p/"body"; out=p/"github-output"; body.write_text(GOOD)
             result=subprocess.run([sys.executable,str(Path(__file__).with_name("atlas-fictional-request-parser.py")),
-                "--title","Atlas fictional runtime: signed Home journey","--body",str(body),"--output",str(out)],capture_output=True,text=True)
+                "--title","Atlas fictional runtime: signed Home journey","--title","Atlas fictional runtime: signed Home journey","--body",str(body),"--output",str(out)],capture_output=True,text=True)
             self.assertEqual(result.returncode,0,result.stderr)
             self.assertEqual(out.read_text(),"atlas_sha=487ad627e240b372b44962a9f3b411ca25eb446a\n")
     def test_cli_rejects_conflicting_duplicate(self):
