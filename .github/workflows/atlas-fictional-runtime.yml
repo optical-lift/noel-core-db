@@ -181,12 +181,21 @@ jobs:
         run: |
           set -euo pipefail
           supabase status -o env > "$RUNNER_TEMP/local.env"
-          grep -E '^(API_URL|ANON_KEY)=' "$RUNNER_TEMP/local.env" > "$RUNNER_TEMP/public.env"
-          sed 's/^API_URL=/NEXT_PUBLIC_SUPABASE_URL=/' "$RUNNER_TEMP/public.env" >> "$GITHUB_ENV"
-          sed 's/^ANON_KEY=/NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=/' "$RUNNER_TEMP/public.env" >> "$GITHUB_ENV"
-          echo 'ATLAS_DISPOSABLE_SUPABASE_URL=http://127.0.0.1:54321' >> "$GITHUB_ENV"
+          api_url="$(sed -n 's/^API_URL=//p' "$RUNNER_TEMP/local.env" | head -n 1)"
+          anon_key="$(sed -n 's/^ANON_KEY=//p' "$RUNNER_TEMP/local.env" | head -n 1)"
+          test "$api_url" = "http://127.0.0.1:54321"
+          test -n "$anon_key"
+          curl --fail --silent --show-error "$api_url/auth/v1/health" >/dev/null
+          curl --fail --silent --show-error "$api_url/rest/v1/" --header "apikey: $anon_key" >/dev/null
+          curl --fail --silent --show-error "http://127.0.0.1:54324/api/v1/messages?limit=1" >/dev/null
+          printf 'NEXT_PUBLIC_SUPABASE_URL=%s\n' "$api_url" >> "$GITHUB_ENV"
+          printf 'NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=%s\n' "$anon_key" >> "$GITHUB_ENV"
+          printf 'ATLAS_DISPOSABLE_SUPABASE_URL=%s\n' "$api_url" >> "$GITHUB_ENV"
           echo 'NEXT_PUBLIC_ATLAS_COMPLIMENTARY_TESTING_ENABLED=true' >> "$GITHUB_ENV"
-          echo "ATLAS_DISPOSABLE_ANON_KEY=$(grep '^ANON_KEY=' "$RUNNER_TEMP/local.env" | cut -d= -f2-)" >> "$GITHUB_ENV"
+          printf 'ATLAS_DISPOSABLE_ANON_KEY=%s\n' "$anon_key" >> "$GITHUB_ENV"
+          rm -f "$RUNNER_TEMP/local.env" "$RUNNER_TEMP/public.env"
+          test ! -e "$RUNNER_TEMP/local.env"
+          test ! -e "$RUNNER_TEMP/public.env"
       - name: Build exact Atlas application
         working-directory: atlas-source
         run: npm ci && npm run build
@@ -220,13 +229,17 @@ jobs:
           if-no-files-found: error
       - name: Cleanup disposable Supabase and verify
         if: always()
-        working-directory: ${{ runner.temp }}/atlas-supabase
         run: |
           set -euo pipefail
-          supabase stop --no-backup
+          project_dir="$RUNNER_TEMP/atlas-supabase"
+          if [[ -d "$project_dir" ]]; then
+            (cd "$project_dir" && supabase stop --no-backup) || echo 'supabase stop reported an error; verifying containers and removing local project'
+          fi
           if docker ps --format '{{.Names}}' | grep -E 'supabase|atlas-supabase'; then
             echo 'disposable Supabase containers remain' >&2; exit 1
           fi
+          rm -rf "$project_dir"
+          test ! -e "$project_dir"
       - name: Verify no credential persistence
         if: always()
         run: |
