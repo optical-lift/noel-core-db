@@ -56,11 +56,26 @@ def main():
       VALUES('teaching.course.authoring.save_draft',1,'Save private Course working draft','personal','commit',
       'none','teaching.course.authoring.save_draft.v1','active',
       '{"contractVersion":"titus_course_authoring_proposal_v1","maxItems":12}'::jsonb,'{"kind":"teaching_course"}'::jsonb)""")
-    # Test-only command registration on the empty local schema, not production activation.
-    sql("""INSERT INTO atlas.agent_command_definitions(command_key,command_version,label,scope_kind,
-      execution_class,confirmation_requirement,handler_key,status,input_contract,target_contract)
-      VALUES('operational.context.discover',1,'Fictional connection context','personal','read',
-      'none','operational.context.discover.v1','active','{}','{"kind":"principal"}')""")
+    # The older anchor candidate has no command registry row, so preserve its
+    # historical fixture path. The combined follow-up candidate must carry the
+    # exact active read definition itself; never fabricate it for that proof.
+    context_count = sql("SELECT count(*) FROM atlas.agent_command_definitions WHERE command_key='operational.context.discover'")
+    check(context_count in ("0", "1"), "at most one context command version")
+    if context_count == "0":
+        sql("""INSERT INTO atlas.agent_command_definitions(command_key,command_version,label,scope_kind,
+          execution_class,confirmation_requirement,handler_key,status,input_contract,target_contract)
+          VALUES('operational.context.discover',1,'Fictional connection context','personal','read',
+          'none','operational.context.discover.v1','active','{}','{"kind":"principal"}')""")
+    else:
+        check(sql("""SELECT count(*) FROM atlas.agent_command_definitions
+          WHERE command_key='operational.context.discover' AND command_version=1
+          AND status='active' AND scope_kind='personal' AND execution_class='read'
+          AND confirmation_requirement='none' AND handler_key='operational.context.discover.v1'
+          AND capability_key IS NULL AND operation_class_key IS NULL
+          AND input_contract->>'contractVersion'='atlas_delegated_command_transport_v1'
+          AND input_contract->>'action'='read'
+          AND target_contract=jsonb_build_object('kind','principal','required',jsonb_build_array())""") == "1",
+          "exact migrated context read command definition")
     for name, n in (("course-owner", 1), ("course-outsider", 2)):
         user, entity = person(n), person(n + 100)
         email = f"atlas-c1-{name}@example.invalid"
