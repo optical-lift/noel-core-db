@@ -21,7 +21,7 @@ BEGIN
       OR md5(pg_get_functiondef(f.oid)) IS DISTINCT FROM r.definition_hash
       OR f.proowner::regrole::text IS DISTINCT FROM 'postgres'
       OR f.proacl::text IS DISTINCT FROM
-        CASE WHEN r.authenticated_exec THEN '{postgres=X/postgres,authenticated=X/postgres}' ELSE '{postgres=X/postgres}' END
+        (CASE WHEN r.authenticated_exec THEN '{postgres=X/postgres,authenticated=X/postgres}' ELSE '{postgres=X/postgres}' END)
       OR NOT f.prosecdef OR f.proconfig IS DISTINCT FROM ARRAY['search_path=""']::text[]
     THEN RAISE EXCEPTION 'STOP native placement source/owner/ACL drift: %',r.signature; END IF;
   END LOOP;
@@ -758,7 +758,7 @@ BEGIN
     SELECT * INTO f FROM pg_proc WHERE oid=to_regprocedure(r.signature);
     IF f.oid IS NULL OR f.proowner::regrole::text IS DISTINCT FROM 'postgres'
       OR f.proacl::text IS DISTINCT FROM
-        CASE WHEN r.authenticated_exec THEN '{postgres=X/postgres,authenticated=X/postgres}' ELSE '{postgres=X/postgres}' END
+        (CASE WHEN r.authenticated_exec THEN '{postgres=X/postgres,authenticated=X/postgres}' ELSE '{postgres=X/postgres}' END)
       OR NOT f.prosecdef OR f.proconfig IS DISTINCT FROM ARRAY['search_path=""']::text[]
       OR strpos(f.prosrc,'atlas.native_company_work_plan_transition_internal_v1(')=0
       OR f.prosrc ~* '(insert[[:space:]]+into|update|delete[[:space:]]+from)[[:space:]]+atlas[.]work_execution_plan(s|_events)'
