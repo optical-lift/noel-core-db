@@ -54,7 +54,8 @@ while [ "$#" -gt 0 ]; do
     --universal-recurrence-proof) universal_recurrence_proof=true; shift ;;
     --titus-offering-capacity-probe) titus_offering_capacity_probe=true; shift ;;
     --native-plan-installation-probe) native_plan_installation_probe=true; shift ;;
-    --cumulative-installation-probe) cumulative_installation_probe=true; shift ;;\n    --person-day-arbitration-probe) person_day_arbitration_probe=true; shift ;;
+    --cumulative-installation-probe) cumulative_installation_probe=true; shift ;;
+    --person-day-arbitration-probe) person_day_arbitration_probe=true; shift ;;
     *) usage ;;
   esac
 done
@@ -221,6 +222,7 @@ existing_person_capacity_guard_composed_probe=false
 native_plan_transition_variant=''
 native_plan_installation_probe=false
 cumulative_installation_probe=false
+person_day_arbitration_probe=false
 signed_native_work_release_probe=false
 signed_personal_task_amendment_probe=false
 signed_personal_task_progress_probe=false
@@ -2130,7 +2132,7 @@ while [ "$startup_attempt" -le "$startup_max_attempts" ]; do
   fi
 
   set +e
-  if [ "$t5_signed_study" = true ] || [ "$signed_titus_institution_foundation" = true ] || [ "$signed_titus_institutional_classroom_matrix" = true ] || [ "${signed_neim_musician_probe:-false}" = true ]; then
+  if [ "$person_day_arbitration_probe" = true ] ||  "$t5_signed_study" = true ] || [ "$signed_titus_institution_foundation" = true ] || [ "$signed_titus_institutional_classroom_matrix" = true ] || [ "${signed_neim_musician_probe:-false}" = true ]; then
     supabase start -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor >"$startup_log" 2>&1
   elif [ "$signed_sk101_course_management_probe" = true ] || [ "$signed_sk101_admission_probe" = true ] || [ "$signed_sk101_draft_fence_probe" = true ] || [ "$signed_sk101_standing_management_probe" = true ]; then
     # Same disposable PostgreSQL/Auth/REST footprint as the existing signed Course proof.
