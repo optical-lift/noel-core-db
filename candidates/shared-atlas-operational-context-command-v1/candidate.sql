@@ -1,6 +1,7 @@
 -- HELD SOURCE ONLY. Install only on an independently authorized disposable clone.
--- Not a migration, grant enrollment, executable command registration, or carrier endpoint.
--- The calling admission layer is deliberately NOT implemented here.
+-- Not a migration, grant enrollment, or carrier endpoint. This candidate adds only a
+-- personal read registry row; the fixed context service admits only the enrolled anchor.
+-- General delegated command dispatch is deliberately NOT implemented here.
 BEGIN;
 DO $preflight$
 DECLARE x record; actual text;
@@ -474,7 +475,7 @@ VALUES
  ('operational.context.discover',1,'Read authenticated operational context','personal','read','none',
   NULL,NULL,NULL,'operational.context.discover.v1','active',
   jsonb_build_object('contractVersion','atlas_delegated_command_transport_v1','action','read','additionalProperties',false),
-  jsonb_build_object('kind','operational_connection_context','required',jsonb_build_array()),
+  jsonb_build_object('kind','principal','required',jsonb_build_array()),
   jsonb_build_object('serviceFunction','shared_atlas_operational_connection_context_service_v1',
                      'authority','independent_operational_connection_anchor_v1',
                      'receipt','atlas_operational_connection_context_v1'));

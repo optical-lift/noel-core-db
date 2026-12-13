@@ -163,7 +163,7 @@ BEGIN
     OR r.handler_key<>'operational.context.discover.v1'
     OR r.capability_key IS NOT NULL OR r.operation_class_key IS NOT NULL
     OR r.input_contract IS DISTINCT FROM jsonb_build_object('contractVersion','atlas_delegated_command_transport_v1','action','read','additionalProperties',false)
-    OR r.target_contract IS DISTINCT FROM jsonb_build_object('kind','operational_connection_context','required',jsonb_build_array())
+    OR r.target_contract IS DISTINCT FROM jsonb_build_object('kind','principal','required',jsonb_build_array())
     OR r.metadata IS DISTINCT FROM jsonb_build_object('serviceFunction','shared_atlas_operational_connection_context_service_v1','authority','independent_operational_connection_anchor_v1','receipt','atlas_operational_connection_context_v1') THEN
    RAISE EXCEPTION 'operational context command registration mismatch';
  END IF;
