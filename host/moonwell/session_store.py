@@ -74,7 +74,7 @@ class MacLoginKeychain:
             raise ValueError("invalid Keychain account name")
         try:
             result = self._run(
-                [str(self.helper), action, _SERVICE, account],
+                [str(self.helper), action, account],
                 input=secret,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
