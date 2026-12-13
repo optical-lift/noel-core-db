@@ -98,7 +98,7 @@ class PersonDayCorrespondenceContract(unittest.TestCase):
     def test_composed_package_is_exact_atomic_component_composition(self):
         import hashlib
         def blob_sha(raw):
-            return hashlib.sha1(b"blob "+str(len(raw)).encode()+b"\\0"+raw).hexdigest()
+            return hashlib.sha1(b"blob "+str(len(raw)).encode()+b"\0"+raw).hexdigest()
         first_bytes=SQL.read_bytes()
         second_bytes=FIT_SQL.read_bytes()
         first=first_bytes.decode("utf-8")
@@ -110,11 +110,11 @@ class PersonDayCorrespondenceContract(unittest.TestCase):
             lines=source.splitlines()
             lines.remove("BEGIN;")
             lines.remove("COMMIT;")
-            return "\\n".join(lines).rstrip()+"\\n"
-        expected=("-- HELD SOURCE-ONLY Person/day composed package; not a migration.\\n"
-            "-- Components are exact Noel main blobs 8dac6b21 and e8f28286.\\n"
-            "-- Transaction wrappers are composed once so the pair installs atomically.\\n"
-            "BEGIN;\\n"+body(first)+"\\n"+body(second)+"COMMIT;\\n")
+            return "\n".join(lines).rstrip()+"\n"
+        expected=("-- HELD SOURCE-ONLY Person/day composed package; not a migration.\n"
+            "-- Components are exact Noel main blobs 8dac6b21 and e8f28286.\n"
+            "-- Transaction wrappers are composed once so the pair installs atomically.\n"
+            "BEGIN;\n"+body(first)+"\n"+body(second)+"COMMIT;\n")
         self.assertEqual(composed,expected)
         self.assertGreaterEqual(len(parse_sql(composed)),15)
         self.assertIn("personal_day_commitment_correspondence_self_api_v1",composed)
