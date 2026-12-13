@@ -6,7 +6,7 @@ import json
 import os
 import re
 import uuid
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -54,7 +54,7 @@ def main():
     for signature in signatures:
         check(sql(args.db_url, f"""select (p.proowner::regrole::text='postgres'
           and p.prosecdef and p.proconfig=ARRAY['search_path=""']::text[]
-          and p.proacl::text='{postgres=X/postgres,authenticated=X/postgres}'
+          and p.proacl::text='{{postgres=X/postgres,authenticated=X/postgres}}'
           and not has_function_privilege('anon',p.oid,'EXECUTE')
           and not has_function_privilege('service_role',p.oid,'EXECUTE'))::text
           from pg_proc p where p.oid=to_regprocedure('{signature}')""") == "true",
@@ -74,7 +74,7 @@ def main():
           "Signed Auth session must persist for " + name)
         sessions[name] = token
     owner, worker = sessions["owner"], sessions["worker"]
-    service_day = (date.today() + timedelta(days=1)).isoformat()
+    service_day = (datetime.now(ZoneInfo("America/Chicago")).date() + timedelta(days=1)).isoformat()
 
     # Establish one exact fictional responsibility through the existing signed
     # owner operation. This is fixture setup on the throwaway clone only.
