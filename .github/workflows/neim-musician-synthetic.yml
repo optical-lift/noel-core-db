@@ -38,5 +38,6 @@ jobs:
           test "$PGDATABASE" = neim_fixture
           psql -X -v ON_ERROR_STOP=1 -f candidates/shared_neim_musician_v1/synthetic-schema.sql
           psql -X -v ON_ERROR_STOP=1 -f candidates/shared_neim_musician_v1/candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared_neim_musician_v1/postconditions.sql
           psql -X -v ON_ERROR_STOP=1 -f candidates/shared_neim_musician_v1/synthetic-acceptance.sql
           bash candidates/shared_neim_musician_v1/synthetic-race.sh
