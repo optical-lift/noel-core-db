@@ -79,7 +79,7 @@ class RuntimeContract(unittest.TestCase):
         self.assertIn('accepted.data.householdMemberModified!==false',self.browser)
         self.assertIn("token_persisted:false",self.browser)
     def test_browser_uses_supported_atlas_email_and_bookplate_ui(self):
-        for marker in ('Have an Atlas access code?','Your Atlas email','Complimentary access code','Email verification code','Verify code →','Your name','continue →','Pause guided pass'):
+        for marker in ('Have an Atlas access code?','Your Atlas email','Complimentary access code','Email verification code','Verify code →','Your name','continue →','Pause Foundry'):
             self.assertIn(marker,self.browser)
         self.assertIn("/api/v1/messages",self.browser)
         self.assertIn("/api/v1/message/",self.browser)
@@ -87,6 +87,9 @@ class RuntimeContract(unittest.TestCase):
         self.assertNotIn("localStorage.setItem",self.browser)
         self.assertIn("mailpitOtpFor",self.browser)
         self.assertIn('input[aria-label="Your name"]:visible',self.browser)
+        self.assertIn('button[aria-label="Pause Foundry"]:visible',self.browser)
+        self.assertIn('same governed',self.browser)
+        self.assertNotIn('Not now · continue',self.browser)
         self.assertIn('visibleName.count()!==1',self.browser)
         self.assertIn('button:visible',self.browser)
         self.assertIn('continueButton.count()!==1',self.browser)

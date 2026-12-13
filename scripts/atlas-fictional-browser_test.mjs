@@ -66,31 +66,29 @@ async function signInAndEstablish(page,who,code,name){
  const continueButton=page.locator("button:visible").filter({hasText:/^continue →$/});
  if(await continueButton.count()!==1)throw new Error("Bookplate must expose exactly one visible continue control");
  await continueButton.click();
- const pause=page.getByRole("button",{name:"Pause guided pass",exact:true});
+ // The Product Journey may present the optional email-source question before
+ // the guided-pass pause control. That encounter exposes the same governed
+ // Pause Foundry action; use it to save the real stopping point and open Index.
+ const pauseFoundry=page.locator('button[aria-label="Pause Foundry"]:visible');
  const index=page.getByRole("button",{name:"Index · up one level",exact:true});
- let guided=false;
- try{
-  await pause.waitFor({state:"visible",timeout:5000});
-  await pause.click();
-  guided=true;
- }catch{}
- if(!guided){
-  try{await index.waitFor({state:"visible",timeout:5000});}
-  catch{
-   const visibleState=await page.evaluate(()=>({
-    pathname:location.pathname,
-    pauseButtons:[...document.querySelectorAll('button[aria-label="Pause guided pass"]')].filter(x=>x.getClientRects().length>0).length,
-    indexButtons:[...document.querySelectorAll('button[aria-label="Index · up one level"]')].filter(x=>x.getClientRects().length>0).length,
-    visibleAlerts:[...document.querySelectorAll('[role="alert"]')].filter(x=>x.getClientRects().length>0).length,
-    visibleStatuses:[...document.querySelectorAll('[role="status"]')].filter(x=>x.getClientRects().length>0).length,
-    visibleNameFields:[...document.querySelectorAll('input[aria-label="Your name"]')].filter(x=>x.getClientRects().length>0).length,
-   }));
-   await page.screenshot({path:root+"/bookplate-transition-failure.png"});
-   fs.writeFileSync(root+"/bookplate-transition-diagnostic.json",JSON.stringify(visibleState,null,2));
-   throw new Error("Bookplate continuation reached neither guided pass nor ordinary Index: "+JSON.stringify(visibleState));
-  }
+ await pauseFoundry.waitFor({state:"visible",timeout:45000});
+ if(await pauseFoundry.count()!==1)throw new Error("Foundry must expose exactly one visible governed pause control");
+ await pauseFoundry.click();
+ try{await index.waitFor({state:"visible",timeout:45000});}
+ catch{
+  const visibleState=await page.evaluate(()=>({
+   pathname:location.pathname,
+   foundryPauseButtons:[...document.querySelectorAll('button[aria-label="Pause Foundry"]')].filter(x=>x.getClientRects().length>0).length,
+   guidedPauseButtons:[...document.querySelectorAll('button[aria-label="Pause guided pass"]')].filter(x=>x.getClientRects().length>0).length,
+   indexButtons:[...document.querySelectorAll('button[aria-label="Index · up one level"]')].filter(x=>x.getClientRects().length>0).length,
+   visibleAlerts:[...document.querySelectorAll('[role="alert"]')].filter(x=>x.getClientRects().length>0).length,
+   visibleStatuses:[...document.querySelectorAll('[role="status"]')].filter(x=>x.getClientRects().length>0).length,
+   visibleNameFields:[...document.querySelectorAll('input[aria-label="Your name"]')].filter(x=>x.getClientRects().length>0).length,
+  }));
+  await page.screenshot({path:root+"/bookplate-transition-failure.png"});
+  fs.writeFileSync(root+"/bookplate-transition-diagnostic.json",JSON.stringify(visibleState,null,2));
+  throw new Error("Governed Foundry pause did not return to ordinary Index: "+JSON.stringify(visibleState));
  }
- await index.waitFor({state:"visible",timeout:45000});
  return accessToken(page);
 }
 async function rpc(request,token,name,payload){
