@@ -7,6 +7,7 @@ on:
       - 'host/moonwell/**'
       - 'tests/test_moonwell_session_store.py'
       - 'tests/test_moonwell_written_export_pipeline.py'
+      - 'tests/test_moonwell_completed_original_verifier.py'
       - 'tests/test_radio_publication_source_contract.py'
       - 'tests/radio_publication_installed_acl_assertions.sql'
       - '.github/workflows/radio-publication-canonical-source.yml'
@@ -30,6 +31,7 @@ jobs:
       - run: python -m unittest discover -s tests -p 'test_radio_publication_source_contract.py' -v
       - run: python -m unittest discover -s tests -p 'test_moonwell_session_store.py' -v
       - run: python -m unittest discover -s tests -p 'test_moonwell_written_export_pipeline.py' -v
+      - run: python -m unittest discover -s tests -p 'test_moonwell_completed_original_verifier.py' -v
 
 
   postgresql17-installation:
