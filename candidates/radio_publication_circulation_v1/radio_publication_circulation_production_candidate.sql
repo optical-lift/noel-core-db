@@ -1895,6 +1895,18 @@ BEGIN
  END IF;
 END $storage_policy$;
 
+-- Extend the existing native listening read guard.
+-- Preserve producer access and require exact current Radio entitlement
+-- for published subscriber delivery.
+ALTER POLICY transcript_core_listening_render_read_guard_v1
+ON storage.objects USING (
+ bucket_id IS DISTINCT FROM 'transcript-core-generated-renders' OR
+ split_part(name,'/',3) IS DISTINCT FROM 'listening' OR
+ transcript_core.listening_render_storage_authorized_self_v1(bucket_id,name)
+ OR public.titus_radio_private_artifact_storage_access_self_v1(bucket_id,name)
+);
+
+
 -- Cursor position is listener convenience state. It is deliberately not an
 -- attestation or proof of playback; clients can seek and report their cursor.
 CREATE TABLE titus.radio_listening_cursors_v1 (
@@ -2049,7 +2061,7 @@ BEGIN
   OR p_evidence_locator~'[[:cntrl:]]'
   OR p_evidence_sha256 !~ '^[0-9a-f]{64}$'
   OR p_permitted_operations IS NULL
-  OR p_permitted_operations <@ ARRAY['private_catalog','private_stream','private_read']::text[]
+  OR NOT (p_permitted_operations <@ ARRAY['private_catalog','private_stream','private_read']::text[])
   OR cardinality(p_permitted_operations)<>cardinality(ARRAY(
     SELECT DISTINCT x FROM unnest(p_permitted_operations) x))
   OR (p_operation<>'revoke' AND (p_valid_from IS NULL OR (p_valid_until IS NOT NULL AND p_valid_until<=p_valid_from)))
@@ -2332,6 +2344,7 @@ CREATE FUNCTION transcript_core_callback_v1.private_complete_and_admit_radio_aud
  p_profile_configuration jsonb,p_timeline_manifest jsonb,p_evidence jsonb,p_output jsonb
 ) RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER
 SET search_path TO pg_catalog AS $radio_audio_admission$
+<<radio_audio_callback>>
 DECLARE worker_id uuid; job transcript_core.processing_jobs%ROWTYPE;
  bind_row titus.radio_transcript_source_bindings_v1%ROWTYPE;
  native_receipt jsonb; receipt_sha text; package_id uuid; asset_id uuid;
@@ -2346,7 +2359,7 @@ BEGIN
   OR p_lease_id IS NULL OR p_ledger_id IS NULL OR p_work_id IS NULL
   OR p_expression_id IS NULL OR p_manifestation_id IS NULL OR
   p_master_ordinal IS DISTINCT FROM 1 OR p_delivery_profile_id IS NULL
-  OR jsonb_typeof(p_output) IS DISTINCT FROM 'object'
+  OR (p_output IS NOT NULL AND jsonb_typeof(p_output) IS DISTINCT FROM 'object')
  THEN RAISE EXCEPTION 'exact leased Radio audio completion required' USING ERRCODE='22023'; END IF;
 
  SELECT c.worker_id INTO worker_id FROM transcript_core.outbound_callback_principals_v1 c
@@ -2398,10 +2411,21 @@ BEGIN
   OR job.outbound_lease_id IS DISTINCT FROM p_lease_id
   OR job.outbound_lease_expires_at IS NULL OR job.outbound_lease_expires_at<=clock_timestamp()
  THEN RAISE EXCEPTION 'current outbound job lease required' USING ERRCODE='42501'; END IF;
- IF job.outbound_revision_id IS DISTINCT FROM (p_evidence->>'manuscriptRevisionId')::uuid
-  OR job.outbound_profile_id IS DISTINCT FROM p_delivery_profile_id
-  OR job.outbound_input_sha256 IS DISTINCT FROM p_output->>'inputSha256'
-  OR p_output->>'exportId' IS DISTINCT FROM p_evidence->>'export_id'
+ IF job.outbound_profile_id IS DISTINCT FROM p_delivery_profile_id
+  OR (
+   job.outbound_render_input_descriptor IS NULL AND (
+    p_output IS NOT NULL
+    OR job.outbound_input_sha256 IS DISTINCT FROM p_evidence->>'export_id'
+   )
+  )
+  OR (
+   job.outbound_render_input_descriptor IS NOT NULL AND (
+    p_output IS NULL
+    OR job.outbound_revision_id::text IS DISTINCT FROM p_output->>'manuscriptRevisionId'
+    OR job.outbound_render_input_sha256 IS DISTINCT FROM p_output->>'inputSha256'
+    OR p_output->>'exportId' IS DISTINCT FROM p_evidence->>'export_id'
+   )
+  )
  THEN RAISE EXCEPTION 'completion evidence does not match assigned source job' USING ERRCODE='23514'; END IF;
 
  native_receipt:=transcript_core_callback_v1.private_complete_outbound_listening_v1(
@@ -2415,7 +2439,7 @@ BEGIN
   RAISE EXCEPTION 'native Transcript Core completion omitted exact package binding' USING ERRCODE='23514'; END IF;
 
  SELECT * INTO package_artifact FROM transcript_core.delivery_package_artifacts b
- WHERE b.delivery_package_id=package_id AND b.asset_id=asset_id
+ WHERE b.delivery_package_id=package_id AND b.asset_id=radio_audio_callback.asset_id
   AND b.artifact_role='listening_mp3'
   AND b.artifact_sha256=p_evidence->>'mp3_sha256'
   AND b.byte_size=(p_evidence->>'mp3_byte_size')::bigint
@@ -2575,7 +2599,7 @@ SET search_path TO pg_catalog AS $written_complete$
 DECLARE uid uuid; claims jsonb; sid uuid; exp_epoch bigint; workspace uuid;
  source_asset transcript_core.assets%ROWTYPE; revision transcript_core.manuscript_revisions%ROWTYPE;
  obj storage.objects%ROWTYPE; asset_id uuid; units_sha text; receipt_sha text; v_package_id uuid;
- prior transcript_core.written_delivery_packages_v1%ROWTYPE; package_id uuid;
+ prior transcript_core.written_delivery_packages_v1%ROWTYPE;
 BEGIN
  IF p_production IS NULL OR p_revision IS NULL OR p_object IS NULL
   OR p_request_id IS NULL OR p_source_revision_sha256 !~ '^[0-9a-f]{64}$'
@@ -2739,6 +2763,7 @@ CREATE FUNCTION transcript_core_callback_v1.private_admit_radio_written_pdf_v1(
  p_readback_sha256 text,p_export_receipt jsonb
 ) RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER
 SET search_path TO pg_catalog AS $radio_written_callback$
+<<radio_written_admission>>
 DECLARE binding titus.radio_transcript_source_bindings_v1%ROWTYPE;
  native_receipt jsonb; package_id uuid; asset_id uuid; receipt_sha text;
  package transcript_core.written_delivery_packages_v1%ROWTYPE;
@@ -2778,8 +2803,8 @@ BEGIN
  IF package_id IS NULL OR asset_id IS NULL THEN
   RAISE EXCEPTION 'native Transcript Core written package missing' USING ERRCODE='23514'; END IF;
  SELECT * INTO STRICT package FROM transcript_core.written_delivery_packages_v1 p
- WHERE p.package_id=package_id AND p.production_id=p_production
-  AND p.manuscript_revision_id=p_revision AND p.asset_id=asset_id
+ WHERE p.package_id=radio_written_admission.package_id AND p.production_id=p_production
+  AND p.manuscript_revision_id=p_revision AND p.asset_id=radio_written_admission.asset_id
   AND p.source_revision_sha256=p_source_revision_sha256
   AND p.unit_snapshot_sha256=p_unit_snapshot_sha256
   AND p.artifact_sha256=p_pdf_sha256 AND p.readback_sha256=p_pdf_sha256
@@ -2787,7 +2812,7 @@ BEGIN
  FOR SHARE;
  PERFORM 1 FROM transcript_core.written_delivery_package_artifacts_v1 a
  JOIN transcript_core.assets x ON x.id=a.asset_id
- WHERE a.package_id=package_id AND a.asset_id=asset_id
+ WHERE a.package_id=radio_written_admission.package_id AND a.asset_id=radio_written_admission.asset_id
   AND a.artifact_role='written_pdf' AND a.artifact_sha256=p_pdf_sha256
   AND a.readback_sha256=p_pdf_sha256 AND a.byte_size=p_pdf_byte_size
   AND x.workspace_id=package.workspace_id AND x.provenance_class='written_export'
@@ -2952,7 +2977,8 @@ CREATE POLICY transcript_core_written_render_read_guard_v1 ON storage.objects
  AS RESTRICTIVE FOR SELECT TO authenticated USING (
   bucket_id IS DISTINCT FROM 'transcript-core-generated-renders'
   OR split_part(name,'/',3) IS DISTINCT FROM 'written'
-  OR transcript_core.written_render_storage_authorized_self_v1(bucket_id,name));
+  OR transcript_core.written_render_storage_authorized_self_v1(bucket_id,name)
+  OR public.titus_radio_private_artifact_storage_access_self_v1(bucket_id,name));
 CREATE POLICY transcript_core_written_render_update_guard_v1 ON storage.objects
  AS RESTRICTIVE FOR UPDATE TO authenticated USING (
   bucket_id IS DISTINCT FROM 'transcript-core-generated-renders'

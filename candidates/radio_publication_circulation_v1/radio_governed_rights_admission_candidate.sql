@@ -100,7 +100,7 @@ BEGIN
   OR p_evidence_locator~'[[:cntrl:]]'
   OR p_evidence_sha256 !~ '^[0-9a-f]{64}$'
   OR p_permitted_operations IS NULL
-  OR p_permitted_operations <@ ARRAY['private_catalog','private_stream','private_read']::text[]
+  OR NOT (p_permitted_operations <@ ARRAY['private_catalog','private_stream','private_read']::text[])
   OR cardinality(p_permitted_operations)<>cardinality(ARRAY(
     SELECT DISTINCT x FROM unnest(p_permitted_operations) x))
   OR (p_operation<>'revoke' AND (p_valid_from IS NULL OR (p_valid_until IS NOT NULL AND p_valid_until<=p_valid_from)))

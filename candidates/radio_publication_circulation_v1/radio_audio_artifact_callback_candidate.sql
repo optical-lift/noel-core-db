@@ -28,6 +28,7 @@ CREATE FUNCTION transcript_core_callback_v1.private_complete_and_admit_radio_aud
  p_profile_configuration jsonb,p_timeline_manifest jsonb,p_evidence jsonb,p_output jsonb
 ) RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER
 SET search_path TO pg_catalog AS $radio_audio_admission$
+<<radio_audio_callback>>
 DECLARE worker_id uuid; job transcript_core.processing_jobs%ROWTYPE;
  bind_row titus.radio_transcript_source_bindings_v1%ROWTYPE;
  native_receipt jsonb; receipt_sha text; package_id uuid; asset_id uuid;
@@ -42,7 +43,7 @@ BEGIN
   OR p_lease_id IS NULL OR p_ledger_id IS NULL OR p_work_id IS NULL
   OR p_expression_id IS NULL OR p_manifestation_id IS NULL OR
   p_master_ordinal IS DISTINCT FROM 1 OR p_delivery_profile_id IS NULL
-  OR jsonb_typeof(p_output) IS DISTINCT FROM 'object'
+  OR (p_output IS NOT NULL AND jsonb_typeof(p_output) IS DISTINCT FROM 'object')
  THEN RAISE EXCEPTION 'exact leased Radio audio completion required' USING ERRCODE='22023'; END IF;
 
  SELECT c.worker_id INTO worker_id FROM transcript_core.outbound_callback_principals_v1 c
@@ -94,10 +95,21 @@ BEGIN
   OR job.outbound_lease_id IS DISTINCT FROM p_lease_id
   OR job.outbound_lease_expires_at IS NULL OR job.outbound_lease_expires_at<=clock_timestamp()
  THEN RAISE EXCEPTION 'current outbound job lease required' USING ERRCODE='42501'; END IF;
- IF job.outbound_revision_id IS DISTINCT FROM (p_evidence->>'manuscriptRevisionId')::uuid
-  OR job.outbound_profile_id IS DISTINCT FROM p_delivery_profile_id
-  OR job.outbound_input_sha256 IS DISTINCT FROM p_output->>'inputSha256'
-  OR p_output->>'exportId' IS DISTINCT FROM p_evidence->>'export_id'
+ IF job.outbound_profile_id IS DISTINCT FROM p_delivery_profile_id
+  OR (
+   job.outbound_render_input_descriptor IS NULL AND (
+    p_output IS NOT NULL
+    OR job.outbound_input_sha256 IS DISTINCT FROM p_evidence->>'export_id'
+   )
+  )
+  OR (
+   job.outbound_render_input_descriptor IS NOT NULL AND (
+    p_output IS NULL
+    OR job.outbound_revision_id::text IS DISTINCT FROM p_output->>'manuscriptRevisionId'
+    OR job.outbound_render_input_sha256 IS DISTINCT FROM p_output->>'inputSha256'
+    OR p_output->>'exportId' IS DISTINCT FROM p_evidence->>'export_id'
+   )
+  )
  THEN RAISE EXCEPTION 'completion evidence does not match assigned source job' USING ERRCODE='23514'; END IF;
 
  native_receipt:=transcript_core_callback_v1.private_complete_outbound_listening_v1(
@@ -111,7 +123,7 @@ BEGIN
   RAISE EXCEPTION 'native Transcript Core completion omitted exact package binding' USING ERRCODE='23514'; END IF;
 
  SELECT * INTO package_artifact FROM transcript_core.delivery_package_artifacts b
- WHERE b.delivery_package_id=package_id AND b.asset_id=asset_id
+ WHERE b.delivery_package_id=package_id AND b.asset_id=radio_audio_callback.asset_id
   AND b.artifact_role='listening_mp3'
   AND b.artifact_sha256=p_evidence->>'mp3_sha256'
   AND b.byte_size=(p_evidence->>'mp3_byte_size')::bigint

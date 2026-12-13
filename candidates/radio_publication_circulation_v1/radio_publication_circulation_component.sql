@@ -616,6 +616,18 @@ BEGIN
  END IF;
 END $storage_policy$;
 
+-- Extend the existing native listening read guard.
+-- Preserve producer access and require exact current Radio entitlement
+-- for published subscriber delivery.
+ALTER POLICY transcript_core_listening_render_read_guard_v1
+ON storage.objects USING (
+ bucket_id IS DISTINCT FROM 'transcript-core-generated-renders' OR
+ split_part(name,'/',3) IS DISTINCT FROM 'listening' OR
+ transcript_core.listening_render_storage_authorized_self_v1(bucket_id,name)
+ OR public.titus_radio_private_artifact_storage_access_self_v1(bucket_id,name)
+);
+
+
 -- Cursor position is listener convenience state. It is deliberately not an
 -- attestation or proof of playback; clients can seek and report their cursor.
 CREATE TABLE titus.radio_listening_cursors_v1 (

@@ -113,7 +113,7 @@ SET search_path TO pg_catalog AS $written_complete$
 DECLARE uid uuid; claims jsonb; sid uuid; exp_epoch bigint; workspace uuid;
  source_asset transcript_core.assets%ROWTYPE; revision transcript_core.manuscript_revisions%ROWTYPE;
  obj storage.objects%ROWTYPE; asset_id uuid; units_sha text; receipt_sha text; v_package_id uuid;
- prior transcript_core.written_delivery_packages_v1%ROWTYPE; package_id uuid;
+ prior transcript_core.written_delivery_packages_v1%ROWTYPE;
 BEGIN
  IF p_production IS NULL OR p_revision IS NULL OR p_object IS NULL
   OR p_request_id IS NULL OR p_source_revision_sha256 !~ '^[0-9a-f]{64}$'
@@ -277,6 +277,7 @@ CREATE FUNCTION transcript_core_callback_v1.private_admit_radio_written_pdf_v1(
  p_readback_sha256 text,p_export_receipt jsonb
 ) RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER
 SET search_path TO pg_catalog AS $radio_written_callback$
+<<radio_written_admission>>
 DECLARE binding titus.radio_transcript_source_bindings_v1%ROWTYPE;
  native_receipt jsonb; package_id uuid; asset_id uuid; receipt_sha text;
  package transcript_core.written_delivery_packages_v1%ROWTYPE;
@@ -316,8 +317,8 @@ BEGIN
  IF package_id IS NULL OR asset_id IS NULL THEN
   RAISE EXCEPTION 'native Transcript Core written package missing' USING ERRCODE='23514'; END IF;
  SELECT * INTO STRICT package FROM transcript_core.written_delivery_packages_v1 p
- WHERE p.package_id=package_id AND p.production_id=p_production
-  AND p.manuscript_revision_id=p_revision AND p.asset_id=asset_id
+ WHERE p.package_id=radio_written_admission.package_id AND p.production_id=p_production
+  AND p.manuscript_revision_id=p_revision AND p.asset_id=radio_written_admission.asset_id
   AND p.source_revision_sha256=p_source_revision_sha256
   AND p.unit_snapshot_sha256=p_unit_snapshot_sha256
   AND p.artifact_sha256=p_pdf_sha256 AND p.readback_sha256=p_pdf_sha256
@@ -325,7 +326,7 @@ BEGIN
  FOR SHARE;
  PERFORM 1 FROM transcript_core.written_delivery_package_artifacts_v1 a
  JOIN transcript_core.assets x ON x.id=a.asset_id
- WHERE a.package_id=package_id AND a.asset_id=asset_id
+ WHERE a.package_id=radio_written_admission.package_id AND a.asset_id=radio_written_admission.asset_id
   AND a.artifact_role='written_pdf' AND a.artifact_sha256=p_pdf_sha256
   AND a.readback_sha256=p_pdf_sha256 AND a.byte_size=p_pdf_byte_size
   AND x.workspace_id=package.workspace_id AND x.provenance_class='written_export'
@@ -490,7 +491,8 @@ CREATE POLICY transcript_core_written_render_read_guard_v1 ON storage.objects
  AS RESTRICTIVE FOR SELECT TO authenticated USING (
   bucket_id IS DISTINCT FROM 'transcript-core-generated-renders'
   OR split_part(name,'/',3) IS DISTINCT FROM 'written'
-  OR transcript_core.written_render_storage_authorized_self_v1(bucket_id,name));
+  OR transcript_core.written_render_storage_authorized_self_v1(bucket_id,name)
+  OR public.titus_radio_private_artifact_storage_access_self_v1(bucket_id,name));
 CREATE POLICY transcript_core_written_render_update_guard_v1 ON storage.objects
  AS RESTRICTIVE FOR UPDATE TO authenticated USING (
   bucket_id IS DISTINCT FROM 'transcript-core-generated-renders'
