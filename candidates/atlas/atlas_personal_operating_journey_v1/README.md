@@ -4,7 +4,7 @@ This candidate stages the existing held native plan transition and cumulative no
 
 ## Ordered SQL
 
-1. `01_native_plan_transition_consolidation.sql` is copied byte-for-byte from Noel #3420 source `0ce3e4248010a100162a1f8c689f049aab911b79`, SQL blob `909c28747ca71c7f3820b61f34ffe1ace6a489bb`.
+1. `01_native_plan_transition_consolidation.sql` is copied byte-for-byte from Noel #3420 source `77b2ecb2e4635fe5ebb8f02d198bcf1a2794956e`, SQL blob `2554236737e7dba3c6b6167745ce89c338cdcaec`.
 2. `02_cumulative_nominal_planning_evidence.sql` is copied byte-for-byte from Noel #3434 source `c28c90e249c2ec902c7b1fbe9552188a9f8e9cd4`, SQL blob `619bd89edf7a3535b68f32f9fea33c05519910c1`.
 
 The first step consolidates the five institutional native plan entrances behind the private transition helper. The second adds a private signed-session nominal evidence reader that reuses installed Person capacity and existing plan custody. It reports exclusion, unknown-duration, and overlap evidence. It does not assert fit or grant placement authority.
