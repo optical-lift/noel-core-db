@@ -94,6 +94,32 @@ class PersonDayCorrespondenceContract(unittest.TestCase):
         for forbidden in ("insert into atlas.work_", "update atlas.work_", "delete from atlas.work_"):
             self.assertNotIn(forbidden,body)
 
+
+    def test_composed_package_is_exact_atomic_component_composition(self):
+        import hashlib
+        def blob_sha(raw):
+            return hashlib.sha1(b"blob "+str(len(raw)).encode()+b"\0"+raw).hexdigest()
+        first_bytes=SQL.read_bytes()
+        second_bytes=FIT_SQL.read_bytes()
+        first=first_bytes.decode("utf-8")
+        second=second_bytes.decode("utf-8")
+        composed=(ROOT/"candidates/atlas/atlas_person_day_arbitration_v1/03_person_day_arbitration_composed.sql").read_text(encoding="utf-8")
+        self.assertEqual(blob_sha(first_bytes),"8dac6b21f30cae42f5db7760e25fb3f77e518a1b")
+        self.assertEqual(blob_sha(second_bytes),"e8f282860ca2909b7983ef41ba012b4692093b54")
+        def body(source):
+            lines=source.splitlines()
+            lines.remove("BEGIN;")
+            lines.remove("COMMIT;")
+            return "\n".join(lines).rstrip()+"\n"
+        expected=("-- HELD SOURCE-ONLY Person/day composed package; not a migration.\n"
+            "-- Components are exact Noel main blobs 8dac6b21 and e8f28286.\n"
+            "-- Transaction wrappers are composed once so the pair installs atomically.\n"
+            "BEGIN;\n"+body(first)+"\n"+body(second)+"COMMIT;\n")
+        self.assertEqual(composed,expected)
+        self.assertGreaterEqual(len(parse_sql(composed)),14)
+        self.assertIn("personal_day_commitment_correspondence_self_api_v1",composed)
+        self.assertIn("personal_day_arbitration_and_fit_self_api_v1",composed)
+
     def test_fit_rpc_is_authenticated_only(self):
         self.assertIn("REVOKE ALL ON FUNCTION atlas.personal_day_arbitration_and_fit_self_api_v1(date,uuid,integer)",self.fit_source)
         self.assertIn("FROM PUBLIC,anon,authenticated,service_role;",self.fit_source)
