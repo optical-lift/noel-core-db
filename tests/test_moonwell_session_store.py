@@ -60,25 +60,28 @@ class MoonwellSessionStoreTests(unittest.TestCase):
         secret = b"session-token-that-must-not-leak"
         runner = FakeRunner()
         store = MacLoginKeychain(self.helper, run=runner)
-        store.set("worker-credential", secret)
+        session_id = "00000000-0000-4000-8000-000000000001"
+        store.set_producer_session(ProducerSession(
+            session_id, "fictional-access", secret.decode(),
+            datetime.now(timezone.utc) + timedelta(minutes=15)))
         argv, options = runner.calls[0]
-        self.assertEqual(options["input"], secret)
+        self.assertIn(secret.decode(), options["input"].decode())
         self.assertNotIn(secret.decode(), " ".join(argv))
         self.assertNotIn("env", options)
-        self.assertEqual(argv[1:], ["set", "com.titus-radio.moonwell", "worker-credential"])
+        self.assertEqual(argv[1:], ["set", "producer-session:" + session_id])
 
     def test_session_renewal_payload_is_written_to_private_keychain_interface(self):
         expiry = datetime.now(timezone.utc) + timedelta(minutes=15)
-        session = ProducerSession("session-1", "access-secret", "refresh-secret", expiry)
+        session = ProducerSession("00000000-0000-4000-8000-000000000002", "access-secret", "refresh-secret", expiry)
         runner = FakeRunner()
         store = MacLoginKeychain(self.helper, run=runner)
         store.set_producer_session(session)
         _, options = runner.calls[0]
         saved = json.loads(options["input"])
-        self.assertEqual(saved["session_id"], "session-1")
+        self.assertEqual(saved["session_id"], "00000000-0000-4000-8000-000000000002")
         self.assertEqual(saved["access_token"], "access-secret")
         self.assertEqual(saved["refresh_token"], "refresh-secret")
-        self.assertIn("producer-session:session-1", runner.calls[0][0])
+        self.assertIn("producer-session:00000000-0000-4000-8000-000000000002", runner.calls[0][0])
 
     def test_session_can_be_recovered_from_the_keychain_adapter(self):
         raw = json.dumps({
