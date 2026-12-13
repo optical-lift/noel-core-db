@@ -59,9 +59,13 @@ async function signInAndEstablish(page,who,code,name){
  const otp=await mailpitOtpFor(who);
  await otpField.fill(otp);
  await page.getByRole("button",{name:"Verify code →",exact:true}).click();
- await page.getByLabel("Your name",{exact:true}).waitFor({state:"visible",timeout:45000});
- await page.getByLabel("Your name",{exact:true}).fill(name);
- await page.getByRole("button",{name:"continue →",exact:true}).click();
+ const visibleName=page.locator('input[aria-label="Your name"]:visible');
+ await visibleName.waitFor({state:"visible",timeout:45000});
+ if(await visibleName.count()!==1)throw new Error("Bookplate must expose exactly one visible name field");
+ await visibleName.fill(name);
+ const continueButton=page.locator("button:visible").filter({hasText:/^continue →$/});
+ if(await continueButton.count()!==1)throw new Error("Bookplate must expose exactly one visible continue control");
+ await continueButton.click();
  const pause=page.getByRole("button",{name:"Pause guided pass",exact:true});
  await pause.waitFor({state:"visible",timeout:45000});await pause.click();
  await page.getByRole("button",{name:"Index · up one level",exact:true}).waitFor({state:"visible",timeout:45000});
