@@ -179,8 +179,17 @@ unscheduled_after = "          if [[ \"$SK101_VERSION\" == held-ordinary-native-
 if ordinary_snapshot_step.count(ordinary_before) != 1 or ordinary_snapshot_step.count(ordinary_after) != 1:
     errors.append('Prior ordinary Work protected snapshot contract changed.')
 exact_snapshot_step = ordinary_snapshot_step.replace(ordinary_before, unscheduled_before, 1).replace(ordinary_after, unscheduled_after, 1)
+# Only the exact numbered Neim v2 package may capture the two installed v1 RPCs.
+# The independent literal below extends the previous preimage, not the live workflow.
+neim_before_anchor = "          supabase db dump \\\n            --db-url \"$NOEL_CORE_DATABASE_URL\" \\\n            --role-only"
+neim_before = "          # Exact held Neim v2 package only: compare narrow v1 function ACL metadata across the restore.\n          if [[ \"$SK101_VERSION\" == 20261213190836 ]]; then\n            [[ \"$SK101_CANDIDATE\" == 5a0baebebd986d18ff0dff548aa34c5ce1eb7394 ]]\n            [[ \"$(git hash-object scripts/neim-v1-acl-snapshot.sql)\" == b2e08837ae20f03e43068e7ca72d67714153371b ]]\n            neim_acl_artifacts=\"$RUNNER_TEMP/production-schema-validation-artifacts\"\n            mkdir -p \"$neim_acl_artifacts\"\n            neim_source_acl() {\n              PGOPTIONS=\"-c default_transaction_read_only=on\" \\\n                psql \"$NOEL_CORE_DATABASE_URL\" -X -qAt -v ON_ERROR_STOP=1 \\\n                -f scripts/neim-v1-acl-snapshot.sql >\"$neim_acl_artifacts/neim-v1-source-acl-$1.json\" 2>\"$neim_acl_artifacts/neim-v1-source-acl-$1.log\"\n            }\n            neim_source_acl before\n          fi\n"
+neim_after_anchor = "          sha256sum \"$RUNNER_TEMP/production-user-schema.sql\""
+neim_after = "\n          if [[ \"$SK101_VERSION\" == 20261213190836 ]]; then\n            neim_source_acl after\n            cmp \"$neim_acl_artifacts/neim-v1-source-acl-before.json\" \"$neim_acl_artifacts/neim-v1-source-acl-after.json\"\n          fi"
+if exact_snapshot_step.count(neim_before_anchor) != 1 or exact_snapshot_step.count(neim_after_anchor) != 1:
+    errors.append('Prior protected catalog snapshot preimage changed.')
+exact_snapshot_step = exact_snapshot_step.replace(neim_before_anchor, neim_before + neim_before_anchor, 1).replace(neim_after_anchor, neim_after_anchor + neim_after, 1)
 if workflow.count(exact_snapshot_step) != 1:
-    errors.append('Exact combined protected SK101/ordinary Work/unscheduled Result read-only catalog snapshot step missing or changed.')
+    errors.append('Exact combined protected SK101/ordinary Work/unscheduled Result/Neim read-only catalog snapshot step missing or changed.')
 workflow_without_sk101_snapshot = workflow.replace(exact_snapshot_step, '', 1)
 
 for forbidden in [
