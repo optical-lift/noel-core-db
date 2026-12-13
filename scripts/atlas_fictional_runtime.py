@@ -45,7 +45,7 @@ def verify_evidence(root):
     allowed={"identity_receipt.json","household_receipt.json","browser-receipt.json",
         "runtime-receipt.json","home-desktop.png","home-mobile.png"}
     actual={path.name for path in root.iterdir() if path.is_file()}
-    if actual!=allowed or any(path.is_symlink() for path in root.iterdir()):
+    if actual!=allowed or any(not path.is_file() or path.is_symlink() for path in root.iterdir()):
         raise RuntimeError("fictional evidence contains an unexpected file or symlink")
     forbidden=("NOEL_CORE_DATABASE_URL","SUPABASE_SERVICE_ROLE_KEY","ATLAS_SOURCE_READ_TOKEN",
         "Bearer ","@example.test","sb_publishable_","sb_secret_")
