@@ -195,7 +195,18 @@ jobs:
           test -n "$anon_key"
           curl --fail --silent --show-error "$api_url/auth/v1/health" >/dev/null
           curl --fail --silent --show-error "$api_url/rest/v1/" --header "apikey: $anon_key" >/dev/null
-          curl --fail --silent --show-error "http://127.0.0.1:54324/api/v1/messages?limit=1" >/dev/null
+          mailpit_ready=0
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent --show-error "http://127.0.0.1:54324/api/v1/messages?limit=1" >/dev/null 2>&1; then
+              mailpit_ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [[ "$mailpit_ready" != 1 ]]; then
+            echo "Local Mailpit API did not become ready."
+            exit 1
+          fi
           printf 'NEXT_PUBLIC_SUPABASE_URL=%s\n' "$api_url" >> "$GITHUB_ENV"
           printf 'NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=%s\n' "$anon_key" >> "$GITHUB_ENV"
           printf 'ATLAS_DISPOSABLE_SUPABASE_URL=%s\n' "$api_url" >> "$GITHUB_ENV"
