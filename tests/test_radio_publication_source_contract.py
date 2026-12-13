@@ -256,7 +256,7 @@ class RadioPublicationSourceContract(unittest.TestCase):
 
     def test_written_component_has_one_ordered_definition_per_object(self):
         written = (ROOT / "candidates/radio_publication_circulation_v1/radio_native_written_pdf_custody_candidate.sql").read_text(encoding="utf-8")
-        definitions = re.findall(r"^\\s*CREATE\\s+(?:OR\\s+REPLACE\\s+)?(FUNCTION|TABLE|TRIGGER|POLICY|VIEW|INDEX)\\s+([a-zA-Z0-9_.]+)", written, re.I | re.M)
+        definitions = re.findall(r"^\s*CREATE\s+(?:OR\s+REPLACE\s+)?(FUNCTION|TABLE|TRIGGER|POLICY|VIEW|INDEX)\s+([a-zA-Z0-9_.]+)", written, re.I | re.M)
         names = [f"{kind.lower()}:{name.lower()}" for kind, name in definitions]
         duplicates = sorted({name for name in names if names.count(name) > 1})
         self.assertEqual(duplicates, [])
@@ -272,10 +272,10 @@ class RadioPublicationSourceContract(unittest.TestCase):
 
     def test_audio_admission_acl_uses_exact_four_jsonb_function_identity(self):
         callback = (ROOT / "candidates/radio_publication_circulation_v1/radio_audio_artifact_callback_candidate.sql").read_text(encoding="utf-8")
-        signature = "uuid,integer,uuid,uuid,uuid,uuid,uuid,integer,uuid,text,jsonb,jsonb,jsonb,jsonb"
-        self.assertIn("REVOKE ALL ON FUNCTION transcript_core_callback_v1.private_complete_and_admit_radio_audio_v1(\\n " + signature, callback)
-        self.assertIn("GRANT EXECUTE ON FUNCTION transcript_core_callback_v1.private_complete_and_admit_radio_audio_v1(\\n " + signature, callback)
-        self.assertNotIn("private_complete_and_admit_radio_audio_v1(\\n " + signature[:-6] + ")\\n TO transcript_core_private_callback_executor_v1", callback)
+        signature = r"uuid,integer,uuid,uuid,uuid,uuid,uuid,integer,uuid,text,jsonb,jsonb,jsonb,jsonb"
+        for command in ("REVOKE ALL ON FUNCTION", "GRANT EXECUTE ON FUNCTION"):
+            self.assertRegex(callback, re.escape(command + " transcript_core_callback_v1.private_complete_and_admit_radio_audio_v1") + r"\(\s*" + signature + r"\s*\)")
+        self.assertNotRegex(callback, r"private_complete_and_admit_radio_audio_v1\(\s*" + signature[:-6] + r"\s*\)\s+TO transcript_core_private_callback_executor_v1")
         self.assertIn("TO transcript_core_private_callback_executor_v1", callback)
         self.assertIn("FROM PUBLIC,anon,authenticated,service_role,transcript_core_private_callback_runtime_v1,", callback)
         self.assertIn("transcript_core_moonwell_job_runtime_v1;", callback)
