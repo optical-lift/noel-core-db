@@ -1,0 +1,43 @@
+name: Neim musician synthetic PostgreSQL acceptance
+on:
+  pull_request:
+    paths:
+      - 'candidates/shared_neim_musician_v1/**'
+      - '.github/workflows/neim-musician-synthetic.yml'
+  push:
+    branches: ['candidate/shared-neim-musician-v1']
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: synthetic-only
+          POSTGRES_DB: neim_fixture
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d neim_fixture"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: synthetic-only
+      PGDATABASE: neim_fixture
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install local PostgreSQL client if needed
+        run: command -v psql || (sudo apt-get update && sudo apt-get install -y postgresql-client)
+      - name: Execute exact candidate against fictional schema and roles
+        run: |
+          set -euo pipefail
+          test "$PGHOST" = 127.0.0.1
+          test "$PGDATABASE" = neim_fixture
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared_neim_musician_v1/synthetic-schema.sql
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared_neim_musician_v1/candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared_neim_musician_v1/postconditions.sql
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared_neim_musician_v1/synthetic-acceptance.sql
+          bash candidates/shared_neim_musician_v1/synthetic-race.sh
