@@ -113,19 +113,24 @@ DECLARE
  denied boolean:=false;
 BEGIN
  SELECT p.user_id,p.id AS principal_id INTO actor
- FROM atlas.delegated_agent_carriers c
- JOIN atlas.principals p ON p.id::text=c.metadata->>'ownerPrincipalId'
- WHERE c.stable_key='chatgpt_atlas_private' AND c.status='active'
-   AND p.status='active'
- ORDER BY p.id LIMIT 1;
+ FROM atlas.principals p
+ JOIN reality.auth_person_bindings b
+   ON b.auth_user_id=p.user_id AND b.person_entity_id=p.person_id
+ WHERE p.stable_key='atlas-operational-task-validation-owner'
+   AND p.status='active' AND b.binding_state='active' AND b.retired_at IS NULL
+ LIMIT 1;
  IF actor.user_id IS NULL OR actor.principal_id IS NULL THEN
    RAISE EXCEPTION 'Owner Principal source for disposable Task behavior test missing';
  END IF;
  SELECT p.user_id,p.id AS principal_id INTO other_actor
  FROM atlas.principals p
- WHERE p.status='active' AND p.user_id<>actor.user_id
+ JOIN reality.auth_person_bindings b
+   ON b.auth_user_id=p.user_id AND b.person_entity_id=p.person_id
+ WHERE p.stable_key='atlas-operational-task-validation-other'
+   AND p.status='active' AND p.user_id<>actor.user_id
+   AND b.binding_state='active' AND b.retired_at IS NULL
    AND atlas.personal_task_ready_person_v1(p.user_id) IS NOT NULL
- ORDER BY p.id LIMIT 1;
+ LIMIT 1;
  IF other_actor.user_id IS NULL OR other_actor.principal_id IS NULL THEN
    RAISE EXCEPTION 'Independent active Person source for cross-Person test missing';
  END IF;
