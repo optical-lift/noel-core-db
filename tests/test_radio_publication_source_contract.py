@@ -32,6 +32,28 @@ class RadioPublicationSourceContract(unittest.TestCase):
         self.assertIn("completed-fictional-wem-v1:relationship", runner)
         self.assertIn("c.supersedes_relationship_id=em.id", runner)
 
+    def test_completed_timeline_witness_rejects_media_disagreement(self):
+        import runpy
+        witness = runpy.run_path(str(ROOT / "scripts/run-radio-completed-timeline-private.py"))
+        compare = witness["compare_timeline"]
+        chapter = {"ordinal":1,"title":"Section","startMs":0,"endMs":10000}
+        metadata = {"durationSeconds":10,"chapters":[chapter],
+                    "classes":[{**chapter,"file":"class.mp3"}]}
+        primary = {"format":{"format_name":"mov,mp4,m4a","duration":"10.0"},
+                   "streams":[{"codec_type":"audio","codec_name":"aac","duration":"10"}],
+                   "chapters":[{"start_time":"0","end_time":"10","tags":{"title":"Section"}}]}
+        mp3 = {"format":{"format_name":"mp3","duration":"10.024"},
+               "streams":[{"codec_type":"audio","codec_name":"mp3"}]}
+        self.assertEqual(compare(metadata, primary, {"class.mp3":mp3}), (1,1,10000))
+        with self.assertRaises(RuntimeError):
+            compare(metadata, {**primary,"chapters":[]}, {"class.mp3":mp3})
+        with self.assertRaises(RuntimeError):
+            compare(metadata, {**primary,"chapters":[{**primary["chapters"][0],"end_time":"9"}]}, {"class.mp3":mp3})
+        with self.assertRaises(RuntimeError):
+            compare(metadata, primary, {"class.mp3":{**mp3,"format":{"format_name":"mp3","duration":"8"}}})
+        with self.assertRaises(RuntimeError):
+            compare(metadata, primary, {"other.mp3":mp3})
+
     def test_postgresql_outer_sql_parses(self):
         self.assertGreater(len(parse_sql(self.sql)), 0)
 
