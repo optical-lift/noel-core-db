@@ -254,6 +254,32 @@ class RadioPublicationSourceContract(unittest.TestCase):
         self.assertIn("JOIN titus.radio_verified_artifact_packages_v1 b", self.sql)
         self.assertNotIn("written_pdf' AND asset.mime_type='audio/mpeg'", self.sql)
 
+    def test_written_component_has_one_ordered_definition_per_object(self):
+        written = (ROOT / "candidates/radio_publication_circulation_v1/radio_native_written_pdf_custody_candidate.sql").read_text(encoding="utf-8")
+        definitions = re.findall(r"^\\s*CREATE\\s+(?:OR\\s+REPLACE\\s+)?(FUNCTION|TABLE|TRIGGER|POLICY|VIEW|INDEX)\\s+([a-zA-Z0-9_.]+)", written, re.I | re.M)
+        names = [f"{kind.lower()}:{name.lower()}" for kind, name in definitions]
+        duplicates = sorted({name for name in names if names.count(name) > 1})
+        self.assertEqual(duplicates, [])
+        for function_name in (
+            "transcript_core.reject_written_delivery_mutation_v1",
+            "transcript_core.complete_verified_written_export_v1",
+            "transcript_core_callback_v1.private_complete_verified_written_export_v1",
+            "transcript_core_callback_v1.private_admit_radio_written_pdf_v1",
+            "transcript_core_callback_v1.private_admit_radio_written_pdf_by_path_v1",
+        ):
+            self.assertEqual(len(re.findall(r"CREATE FUNCTION " + re.escape(function_name), written)), 1)
+        self.assertEqual(written.count("CREATE FUNCTION transcript_core.reject_written_delivery_mutation_v1"), 1)
+
+    def test_audio_admission_acl_uses_exact_four_jsonb_function_identity(self):
+        callback = (ROOT / "candidates/radio_publication_circulation_v1/radio_audio_artifact_callback_candidate.sql").read_text(encoding="utf-8")
+        signature = "uuid,integer,uuid,uuid,uuid,uuid,uuid,integer,uuid,text,jsonb,jsonb,jsonb,jsonb"
+        self.assertIn("REVOKE ALL ON FUNCTION transcript_core_callback_v1.private_complete_and_admit_radio_audio_v1(\\n " + signature, callback)
+        self.assertIn("GRANT EXECUTE ON FUNCTION transcript_core_callback_v1.private_complete_and_admit_radio_audio_v1(\\n " + signature, callback)
+        self.assertNotIn("private_complete_and_admit_radio_audio_v1(\\n " + signature[:-6] + ")\\n TO transcript_core_private_callback_executor_v1", callback)
+        self.assertIn("TO transcript_core_private_callback_executor_v1", callback)
+        self.assertIn("FROM PUBLIC,anon,authenticated,service_role,transcript_core_private_callback_runtime_v1,", callback)
+        self.assertIn("transcript_core_moonwell_job_runtime_v1;", callback)
+
 if __name__ == "__main__":
     unittest.main()
 
