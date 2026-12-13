@@ -782,7 +782,7 @@ CREATE FUNCTION atlas.amend_personal_task_text_date_operation_core_v1(p_actor_us
  LANGUAGE plpgsql
  SECURITY INVOKER
  SET search_path TO 'pg_catalog'
-AS $operation_core$;
+AS $operation_core$
 DECLARE
  v_principal uuid := p_principal_id;
  v_old atlas.task_entries%ROWTYPE;
@@ -881,7 +881,7 @@ CREATE FUNCTION atlas.create_atlas_task_initial_details_operation_core_v1(p_acto
  LANGUAGE plpgsql
  SECURITY INVOKER
  SET search_path TO 'pg_catalog'
-AS $operation_core$;
+AS $operation_core$
 declare
   v_principal uuid := p_principal_id;
   v_user uuid := p_actor_user_id;
@@ -925,7 +925,7 @@ CREATE FUNCTION atlas.delete_unlinked_personal_task_operation_core_v1(p_actor_us
  LANGUAGE plpgsql
  SECURITY INVOKER
  SET search_path TO 'pg_catalog'
-AS $operation_core$;
+AS $operation_core$
 declare
   v_task atlas.task_entries%rowtype;
   v_principal uuid:=p_principal_id;
@@ -969,7 +969,7 @@ CREATE FUNCTION atlas.read_personal_task_text_date_operation_core_v1(p_actor_use
  LANGUAGE plpgsql
  STABLE SECURITY INVOKER
  SET search_path TO 'pg_catalog'
-AS $operation_core$;
+AS $operation_core$
 DECLARE
  v_principal uuid := p_principal_id;
  v_task atlas.task_entries%ROWTYPE;
@@ -1004,7 +1004,7 @@ CREATE FUNCTION atlas.set_atlas_task_done_operation_core_v1(p_actor_user_id uuid
  LANGUAGE plpgsql
  SECURITY INVOKER
  SET search_path TO 'pg_catalog'
-AS $operation_core$;
+AS $operation_core$
 DECLARE
   v_principal uuid:=p_principal_id;
   v_task atlas.task_entries%ROWTYPE;
