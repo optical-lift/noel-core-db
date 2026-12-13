@@ -1,0 +1,44 @@
+name: Native Person Planning Candidate Source Contract
+on:
+  pull_request:
+    paths:
+      - 'candidates/atlas/atlas_personal_operating_journey_v1/**'
+      - '.github/workflows/native-person-planning-candidate.yml'
+permissions:
+  contents: read
+jobs:
+  source-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pinned PostgreSQL parser
+        run: python -m pip install pglast==7.25
+      - name: Verify carried sources and parse SQL
+        run: |
+          set -euo pipefail
+          root=candidates/atlas/atlas_personal_operating_journey_v1
+          test "$(git hash-object "$root/01_native_plan_transition_consolidation.sql")" = 909c28747ca71c7f3820b61f34ffe1ace6a489bb
+          test "$(git hash-object "$root/02_cumulative_nominal_planning_evidence.sql")" = 619bd89edf7a3535b68f32f9fea33c05519910c1
+          test "$(git hash-object "$root/validate_signed_native_plan_transition.py")" = b20dbb75ab4453fd1f5d374c07d66bdbba880956
+          test "$(git hash-object "$root/validate_private_cumulative_planning_evidence.py")" = 64b5329e4c546d1a79c84401018139b080f539c0
+          python -m py_compile "$root/validate_signed_native_plan_transition.py" "$root/validate_private_cumulative_planning_evidence.py"
+          python - <<'PY'
+          from pathlib import Path
+          from pglast import parse_sql
+
+          root = Path("candidates/atlas/atlas_personal_operating_journey_v1")
+          for name in (
+              "01_native_plan_transition_consolidation.sql",
+              "02_cumulative_nominal_planning_evidence.sql",
+          ):
+              sql = (root / name).read_text()
+              statements = parse_sql(sql)
+              if not statements:
+                  raise SystemExit(f"{name}: empty PostgreSQL source")
+              print(f"PASS {name}: {len(statements)} PostgreSQL statements parsed")
+          PY
