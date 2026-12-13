@@ -106,7 +106,7 @@ class RuntimeContract(unittest.TestCase):
 
     def test_invitation_preflight_reports_only_bounded_contract_labels(self):
         start=self.runner.index("def verify_local_admission_contract(database_url):")
-        end=self.runner.index("\\ndef verify_evidence(root):",start)
+        end=self.runner.index("\ndef verify_evidence(root):",start)
         preflight=self.runner[start:end]
         for label in ("table_present","required_columns","anon_cannot_read_table",
                       "authenticated_cannot_read_table","exact_signature","security_definer",
