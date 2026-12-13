@@ -21,7 +21,7 @@ AlterExtensionStmt CreateRoleStmt AlterRoleStmt AlterRoleSetStmt CreateTypeStmt
 DefineStmt CreateRangeStmt CreateCastStmt CreateConversionStmt CreateOpClassStmt
 CreateOpFamilyStmt AlterOpFamilyStmt CreateStatsStmt AlterStatsStmt RuleStmt
 CreateCollationStmt AlterCollationStmt SecLabelStmt RenameStmt AlterObjectSchemaStmt
-CreateEventTrigStmt AlterEventTrigStmt""".split())
+CreateEventTrigStmt AlterEventTrigStmt AlterPublicationStmt""".split())
 ROLE_ALLOWED = set("CreateRoleStmt AlterRoleStmt AlterRoleSetStmt GrantRoleStmt CommentStmt VariableSetStmt SelectStmt".split())
 SUSPECT = re.compile(r"(?i)(?:postgres(?:ql)?|https?|amqps?|redis)://[^/\s'\"@]+:[^/\s'\"@]+@|-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:sb_secret_|sk_live_|ghp_|github_pat_|AKIA)[A-Za-z0-9_-]{8,}|\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}")
 HEX = re.compile(r"^[0-9a-f]{64}$")
@@ -169,10 +169,55 @@ def verify(root,approved):
         raise Refusal("invalid manifest") from None
     return m
 
+
+# A local, non-executing review locator. Counts are safe to share; the
+# private report contains line numbers and categories only, never literals.
+# These are deliberately broad review cues, not evidence of a secret or
+# permission to execute the SQL. Misses and false positives are possible.
+REVIEW_PATTERNS = {
+    "url_or_connection": re.compile(r"(?i)\b(?:https?|postgres(?:ql)?|amqps?|redis|s3|ftp)://"),
+    "uuid_literal": re.compile(r"(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"),
+    "email_like": re.compile(r"(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b"),
+    "credential_like": SUSPECT,
+    "credential_terms": re.compile(r"(?i)\b(?:password|api[_ -]?key|access[_ -]?token|refresh[_ -]?token|client[_ -]?secret|authorization|bearer|private[_ -]?key|vault\.decrypted_secrets)\b"),
+    "external_execution": re.compile(r"(?i)\b(?:net\.http_\w+|http_(?:get|post|put|delete|patch)|dblink\w*|postgres_fdw|pg_net|pg_cron|cron\.schedule\w*|lo_import|lo_export|pg_read_file|pg_read_binary_file|pg_execute_server_program|copy\s+.+\s+program)\b"),
+    "platform_customization": re.compile(r"(?i)\b(?:auth|storage|realtime|vault|cron|net)\s*\."),
+    "publication_or_subscription": re.compile(r"(?i)\b(?:ALTER|CREATE|DROP)\s+(?:PUBLICATION|SUBSCRIPTION)\b"),
+    "long_quoted_token": re.compile(r"""['"][A-Za-z0-9_+/=-]{40,}['"]"""),
+}
+
+def review_inventory(root, report):
+    root = private_dir(root)
+    report = Path(report).expanduser()
+    private_dir(report.parent)
+    findings = {}
+    summary = {}
+    for name in NAMES:
+        data = read_private(root, name)
+        try:
+            source = data.decode("utf-8")
+        except UnicodeError:
+            raise Refusal("SQL must be UTF-8") from None
+        categories = {k: [] for k in REVIEW_PATTERNS}
+        for number, line in enumerate(source.splitlines(), 1):
+            for category, pattern in REVIEW_PATTERNS.items():
+                if pattern.search(line):
+                    categories[category].append(number)
+        findings[name] = categories
+        summary[name] = {"sha256": digest(data), "bytes": len(data),
+                         "matching_lines": {k: len(v) for k, v in categories.items()}}
+    payload = {"format": "noel-development-review-locators-v1",
+               "warning": "Review cues only; not a safety or approval verdict.",
+               "files": summary, "line_numbers": findings}
+    write_private(report, (json.dumps(payload, sort_keys=True, indent=2)+"\n").encode())
+    return summary
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     sub=p.add_subparsers(dest="command",required=True)
     a=sub.add_parser("inspect"); a.add_argument("directory")
+    a=sub.add_parser("review-inventory"); a.add_argument("directory"); a.add_argument("--private-report",required=True)
     a=sub.add_parser("seal"); a.add_argument("source"); a.add_argument("destination")
     a.add_argument("--source-commit",required=True); a.add_argument("--acquisition-sha256",required=True); a.add_argument("--review-ref",required=True)
     a=sub.add_parser("verify"); a.add_argument("directory"); a.add_argument("--approved-manifest-sha256",required=True)
@@ -180,6 +225,8 @@ def main():
     try:
         if args.command=="inspect":
             print(json.dumps(inspect(private_dir(args.directory)),sort_keys=True))
+        elif args.command=="review-inventory":
+            print(json.dumps(review_inventory(args.directory,args.private_report),sort_keys=True))
         elif args.command=="seal":
             print(seal(args.source,args.destination,args.source_commit,args.acquisition_sha256,args.review_ref))
         else:

@@ -41,6 +41,10 @@ Never trust a digest supplied by a candidate alongside the bundle.
 
     python scripts/noel_dev_baseline.py verify /private/baselines/v1 --approved-manifest-sha256 <independently-approved-digest>
 
+The structural scanner accepts local ALTER PUBLICATION (including Supabase Realtime membership), not CREATE or ALTER SUBSCRIPTION. Publication membership still requires private review. The separate review-inventory command writes only category/line locators to a new private file and prints counts and hashes; it does not declare any definition safe. Inspect all relevant definitions and external integrations locally, including false negatives outside the locator patterns. Do not share matched source text.
+
+    python scripts/noel_dev_baseline.py review-inventory /private/quarantine --private-report /private/review-locators.json
+
 ## First executable restore
 
 On an isolated host with Docker, psql, Python/pglast and the pinned Supabase CLI:
