@@ -41,6 +41,20 @@ def verify_local_admission_contract(database_url):
     if result.stdout.strip()!="t":
         raise RuntimeError("installed local complimentary invitation schema or RPC contract does not match")
     return True
+def verify_evidence(root):
+    allowed={"identity_receipt.json","household_receipt.json","browser-receipt.json",
+        "runtime-receipt.json","home-desktop.png","home-mobile.png"}
+    actual={path.name for path in root.iterdir() if path.is_file()}
+    if actual!=allowed or any(path.is_symlink() for path in root.iterdir()):
+        raise RuntimeError("fictional evidence contains an unexpected file or symlink")
+    forbidden=("NOEL_CORE_DATABASE_URL","SUPABASE_SERVICE_ROLE_KEY","ATLAS_SOURCE_READ_TOKEN",
+        "Bearer ","@example.test","sb_publishable_","sb_secret_")
+    for path in root.glob("*.json"):
+        content=path.read_text(encoding="utf-8")
+        if any(marker in content for marker in forbidden):
+            raise RuntimeError("fictional evidence failed credential and identity sanitation")
+    return True
+
 def issue_local_code(database_url,email):
     code=secrets.token_urlsafe(32)
     digest=hashlib.sha256(code.encode()).hexdigest()
@@ -74,8 +88,9 @@ def main():
     env.update(NEXT_PUBLIC_SUPABASE_URL=base,NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=anon,
         NEXT_PUBLIC_ATLAS_COMPLIMENTARY_TESTING_ENABLED="true")
     app=Path(required("ATLAS_SOURCE_DIR"));app_url=os.environ.get("ATLAS_APP_URL","http://127.0.0.1:3000")
+    app_log=Path(os.environ.get("RUNNER_TEMP",str(root.parent)))/"atlas-fictional-app.log"
     proc=subprocess.Popen(["npm","run","start","--","-H","127.0.0.1","-p","3000"],cwd=app,env=env,
-        stdout=(root/"atlas.log").open("w"),stderr=subprocess.STDOUT)
+        stdout=app_log.open("w"),stderr=subprocess.STDOUT)
     try:
         deadline=time.time()+90
         while time.time()<deadline:
@@ -96,6 +111,8 @@ def main():
             "admission":"Atlas email OTP and local disposable invitation","bookplate":"captured through Atlas UI",
             "mailpit_otp_persisted":False
         },sort_keys=True))
+        verify_evidence(root)
     finally:
         proc.terminate();proc.wait(timeout=15)
+        app_log.unlink(missing_ok=True)
 if __name__=="__main__":main()
