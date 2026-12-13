@@ -36,6 +36,32 @@ class BaselineTests(unittest.TestCase):
         with self.assertRaises(b.Refusal):
             b.scan(b"\\restrict ABC\nCREATE SCHEMA fictional;\n\\unrestrict XYZ\n","schema")
 
+    def test_local_publication_shape_not_subscription(self):
+        self.assertEqual(b.scan(b"ALTER PUBLICATION supabase_realtime ADD TABLE fictional.items;", "schema"),1)
+        for sql in (b"ALTER PUBLICATION supabase_realtime ADD TABLE fictional.items;",
+                    b"CREATE SUBSCRIPTION fictional CONNECTION 'host=fictional' PUBLICATION other;",
+                    b"ALTER SUBSCRIPTION fictional ENABLE;"):
+            with self.assertRaises(b.Refusal):
+                b.scan(sql,"roles")
+        with self.assertRaises(b.Refusal):
+            b.scan(b"CREATE SUBSCRIPTION fictional CONNECTION 'host=fictional' PUBLICATION other;","schema")
+        with self.assertRaises(b.Refusal):
+            b.scan(b"ALTER SUBSCRIPTION fictional ENABLE;","schema")
+
+    def test_review_inventory_never_emits_literal(self):
+        (self.src/"schema.sql").write_text(
+            "CREATE SCHEMA fictional;\n-- https://fictional.invalid/private\n"
+            "-- example@fictional.invalid\nALTER PUBLICATION supabase_realtime ADD TABLE fictional.items;\n")
+        report=self.root/"review.json"
+        result=b.review_inventory(self.src,report)
+        self.assertEqual(result["schema.sql"]["matching_lines"]["url_or_connection"],1)
+        self.assertEqual(result["schema.sql"]["matching_lines"]["email_like"],1)
+        self.assertEqual(result["schema.sql"]["matching_lines"]["publication_or_subscription"],1)
+        self.assertNotIn("fictional.invalid",report.read_text())
+        self.assertEqual(report.stat().st_mode & 0o777,0o600)
+        with self.assertRaises(FileExistsError):
+            b.review_inventory(self.src,report)
+
     def test_role_scope_and_permissions(self):
         with self.assertRaises(b.Refusal):
             b.scan(b"CREATE TABLE fictional(id int);","roles")

@@ -41,6 +41,10 @@ Never trust a digest supplied by a candidate alongside the bundle.
 
     python scripts/noel_dev_baseline.py verify /private/baselines/v1 --approved-manifest-sha256 <independently-approved-digest>
 
+The structural scanner accepts local ALTER PUBLICATION (including Supabase Realtime membership), not CREATE or ALTER SUBSCRIPTION. Publication membership still requires private review. The separate review-inventory command writes only category/line locators to a new private file and prints counts and hashes; it does not declare any definition safe. Inspect all relevant definitions and external integrations locally, including false negatives outside the locator patterns. Do not share matched source text.
+
+    python scripts/noel_dev_baseline.py review-inventory /private/quarantine --private-report /private/review-locators.json
+
 ## First executable restore
 
 On an isolated host with Docker, psql, Python/pglast and the pinned Supabase CLI:
@@ -76,3 +80,11 @@ acquisition; edits/reopens do not. Ciphertext expires after one day.
 Do not submit until recipient ownership, private storage, controller review
 and protected read scope are confirmed. No release, migration generation,
 credential issuance, grant or production write is authorized.
+
+## Ordinary candidate iteration (local only)
+
+After private review, explicit approval of the manifest and a successful baseline smoke, run a reviewed candidate against the exact same baseline without another production acquisition:
+
+    bash scripts/noel-dev-baseline-test.sh BUNDLE MANIFEST_SHA256 PRIVATE_ARTIFACT_PARENT LANE VERSION CANDIDATE SQL_SHA256 [FIXTURE SHA256 [POSTCONDITIONS SHA256]]
+
+The candidate basename must start with VERSION followed by an underscore, as required by the canonical harness. Preserve its exact reviewed basename; do not rename special signed candidates to bypass their dedicated checks. This uses the existing disposable Supabase clone harness, checks all exact input digests, rejects inherited hosted credentials and non-local Docker endpoints, and keeps its scratch inputs and diagnostics under the private artifact parent. It does not create a persistent app server, authorize executing quarantine, or grant production release. Candidate SQL and fixtures must be independently reviewed, fictional, and safe for local execution; this is not a network sandbox. Docker storage may be unencrypted. Keep the baseline and diagnostic directory on approved encrypted storage; do not execute anything containing private literals or real records. The retained receipt identifies inputs and local pass/fail only.
