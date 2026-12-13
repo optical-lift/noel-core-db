@@ -16,6 +16,10 @@ class RuntimeContract(unittest.TestCase):
         self.assertIn("scripts/atlas-fictional-browser_test.mjs",self.workflow)
         self.assertIn("NEXT_PUBLIC_ATLAS_COMPLIMENTARY_TESTING_ENABLED=true",self.workflow)
         self.assertIn("ATLAS_DISPOSABLE_DATABASE_URL:",self.workflow)
+        self.assertNotIn("\\${{",self.workflow)
+        self.assertIn("ISSUE_TITLE: ${{ github.event.issue.title }}",self.workflow)
+        self.assertIn("scripts/atlas-fictional-browser_test.mjs",self.workflow)
+        self.assertNotIn("scripts/atlas_fictional_browser_test.mjs",self.workflow)
         self.assertIn("capture-schema:",self.workflow)
         self.assertIn("needs: capture-schema",self.workflow)
         capture=self.workflow.split("  runtime:",1)[0]
