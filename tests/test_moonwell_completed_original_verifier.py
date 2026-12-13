@@ -56,6 +56,28 @@ class CompletedOriginalTest(unittest.TestCase):
             with self.assertRaises(SessionUnavailable):
                 storage.readback("fictional-token", SNAP)
 
+    def test_private_media_spool_uses_exact_readback(self):
+        opener = Mock()
+        opener.open.return_value = Response(DATA)
+        storage = SignedCompletedIntakeStorage("http://127.0.0.1:55321", "fictional-key", opener=opener)
+        sink = io.BytesIO()
+        self.assertEqual(storage.readback("fictional-token", SNAP, sink=sink), (SHA, len(DATA)))
+        self.assertEqual(sink.getvalue(), DATA)
+        opener.open.return_value = Response(DATA)
+        sink = Mock()
+        sink.write.return_value = 0
+        with self.assertRaises(SessionUnavailable):
+            storage.readback("fictional-token", SNAP, sink=sink)
+
+    def test_completed_media_report_denies_incomplete_signed_package(self):
+        from host.moonwell.completed_media_verifier import completed_media_report
+        storage = Mock()
+        storage.claims.return_value = {"sub":ASSET,"session_id":SLOT}
+        storage._json.return_value = {}
+        with self.assertRaises(SessionUnavailable):
+            completed_media_report(storage,"fictional-token",INTAKE,"unused")
+        storage.readback.assert_not_called()
+
     def test_callback_only_after_matching_snapshot_and_readback(self):
         storage = Mock()
         callback = Mock()

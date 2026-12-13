@@ -122,7 +122,7 @@ class SignedCompletedIntakeStorage:
                           token, json.dumps({"p_intake_id": intake_id, "p_slot_id": slot_id}).encode())
         return _snapshot(data, intake_id, slot_id)
 
-    def readback(self, token, snap):
+    def readback(self, token, snap, *, sink=None):
         snap = _snapshot(snap, snap["intakeId"], snap["slotId"])
         path = "/storage/v1/object/authenticated/" + _BUCKET + "/" + quote(snap["path"], safe="/")
         sha = hashlib.sha256()
@@ -142,6 +142,9 @@ class SignedCompletedIntakeStorage:
                     if count > snap["byteSize"]:
                         raise SessionUnavailable("received bytes exceed manifest")
                     sha.update(chunk)
+                    if sink is not None:
+                        if sink.write(chunk) != len(chunk):
+                            raise SessionUnavailable("private media spool write incomplete")
         except SessionUnavailable:
             raise
         except Exception:
