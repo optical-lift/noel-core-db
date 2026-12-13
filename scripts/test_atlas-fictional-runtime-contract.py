@@ -25,9 +25,15 @@ class RuntimeContract(unittest.TestCase):
         self.assertIn('with_name("atlas-fictional-browser_test.mjs")',self.runner)
         self.assertIn("node --check scripts/atlas-fictional-browser_test.mjs",self.workflow)
     def test_runtime_requires_distinct_canonical_stages(self):
-        for name in ("ATLAS_COMPLIMENTARY_ADMISSION_RPC","ATLAS_PERSON_VERIFY_RPC","ATLAS_HOUSEHOLD_INVITATION_PREVIEW_RPC","ATLAS_HOUSEHOLD_INVITATION_ACCEPT_RPC","ATLAS_HOUSEHOLD_INVITATION_TOKEN"):
+        for name in ("ATLAS_COMPLIMENTARY_ADMISSION_RPC","ATLAS_PERSON_VERIFY_RPC","ATLAS_HOUSEHOLD_MEMBER_UPSERT_RPC","ATLAS_HOUSEHOLD_INVITATION_CREATE_RPC","ATLAS_HOUSEHOLD_INVITATION_PREVIEW_RPC","ATLAS_HOUSEHOLD_INVITATION_ACCEPT_RPC"):
             self.assertIn(name,self.runner)
         self.assertIn("state",self.runner) ; self.assertIn("hasPrincipal",self.runner)
+        self.assertNotIn("ATLAS_FICTIONAL_HOUSEHOLD_INVITATION_TOKEN",self.workflow)
+        self.assertNotIn("ATLAS_HOUSEHOLD_INVITATION_TOKEN",self.runner)
+        self.assertIn('invite_create,{"p_member_id":member_result["member"]["id"]},sessions[0]',self.runner)
+        self.assertIn('preview,{"p_token":invitation},sessions[1]',self.runner)
+        self.assertIn('accept,{"p_token":invitation},sessions[1]',self.runner)
+        self.assertIn('"token_persisted":False',self.runner)
         for marker in ("identity_receipt","household_receipt","runtime-receipt"):
             self.assertIn(marker,self.runner)
     def test_browser_requires_actual_home_contract(self):

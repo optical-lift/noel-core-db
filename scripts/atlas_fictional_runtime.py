@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Connected fictional Atlas runtime with fail-closed canonical stages."""
 from __future__ import annotations
-import hashlib,json,os,subprocess,time,urllib.error,urllib.request
+import hashlib,json,os,subprocess,time,uuid,urllib.error,urllib.request
 from pathlib import Path
 def required(name):
     value=os.environ.get(name,"").strip()
@@ -28,22 +28,31 @@ def main():
         status,body=post_json(base.rstrip()+"/auth/v1/signup",{"email":email,"password":password},{"apikey":anon})
         if status not in (200,201) or not body.get("access_token"):raise RuntimeError("local GoTrue did not return a signed fictional session")
         users.append({"email":email,"email_sha256":hashlib.sha256(email.encode()).hexdigest(),"role":suffix,"access_token":body["access_token"]})
-    session={"apikey":anon,"authorization":"Bearer "+users[0]["access_token"]}
     admission=required("ATLAS_COMPLIMENTARY_ADMISSION_RPC")
     person_read=required("ATLAS_PERSON_VERIFY_RPC")
+    member_upsert=required("ATLAS_HOUSEHOLD_MEMBER_UPSERT_RPC")
+    invite_create=required("ATLAS_HOUSEHOLD_INVITATION_CREATE_RPC")
     preview=required("ATLAS_HOUSEHOLD_INVITATION_PREVIEW_RPC")
     accept=required("ATLAS_HOUSEHOLD_INVITATION_ACCEPT_RPC")
-    status,admit=rpc(base,admission,{},session)
-    if status!=200 or admit.get("state")!="admitted":raise RuntimeError("complimentary admission did not return admitted")
-    status,person=rpc(base,person_read,{},session)
-    if status!=200 or not person.get("ok") or not person.get("hasPrincipal"):raise RuntimeError("canonical Person establishment/readback failed")
-    invitation=required("ATLAS_HOUSEHOLD_INVITATION_TOKEN")
-    status,preview_body=rpc(base,preview,{"p_token":invitation},session)
-    if status!=200 or not preview_body.get("ok"):raise RuntimeError("Household invitation preview failed")
-    status,accepted=rpc(base,accept,{"p_token":invitation},session)
-    if status!=200 or accepted.get("state")!="connected" or accepted.get("accessGranted") is not False:raise RuntimeError("Household invitation acceptance contract failed")
+    sessions=[]
+    for user in users:
+        session={"apikey":anon,"authorization":"Bearer "+user["access_token"]}
+        status,admit=rpc(base,admission,{},session)
+        if status!=200 or admit.get("state")!="admitted":raise RuntimeError("complimentary admission did not return admitted")
+        status,person=rpc(base,person_read,{},session)
+        if status!=200 or not person.get("ok") or not person.get("hasPrincipal"):raise RuntimeError("canonical Person establishment/readback failed")
+        sessions.append(session)
+    status,member_result=rpc(base,member_upsert,{"p_input":{"displayName":"Fictional invited member","relationship":"household member","requestKey":str(uuid.uuid4())}},sessions[0])
+    if status!=200 or member_result.get("ok") is not True or not member_result.get("member",{}).get("id"):raise RuntimeError("canonical Household member creation failed")
+    status,invite=rpc(base,invite_create,{"p_member_id":member_result["member"]["id"]},sessions[0])
+    invitation=invite.get("token") if status==200 and invite.get("ok") is True else None
+    if not isinstance(invitation,str) or len(invitation)!=64 or any(c not in "0123456789abcdef" for c in invitation):raise RuntimeError("canonical Household invitation creation failed")
+    status,preview_body=rpc(base,preview,{"p_token":invitation},sessions[1])
+    if status!=200 or preview_body.get("ok") is not True or preview_body.get("state")!="pending" or preview_body.get("accessGranted") is not False:raise RuntimeError("independent Person invitation preview contract failed")
+    status,accepted=rpc(base,accept,{"p_token":invitation},sessions[1])
+    if status!=200 or accepted.get("ok") is not True or accepted.get("state")!="connected" or accepted.get("accessGranted") is not False or accepted.get("notebookMerged") is not False or accepted.get("householdMemberModified") is not False:raise RuntimeError("independent Person invitation acceptance contract failed")
     (root/"identity_receipt.json").write_text(json.dumps({"status":"passed","identities":[u["email_sha256"] for u in users],"signed":"local_gotrue","admission":"admitted","person_readback":"passed"},sort_keys=True))
-    (root/"household_receipt.json").write_text(json.dumps({"status":"passed","preview":"passed","accept":"connected","accessGranted":False},sort_keys=True))
+    (root/"household_receipt.json").write_text(json.dumps({"status":"passed","member_created":"canonical","invitation_created":"canonical","preview":"independent_signed_person","accept":"connected","accessGranted":False,"token_persisted":False},sort_keys=True))
     env=os.environ.copy();env.update(NEXT_PUBLIC_SUPABASE_URL=base,NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=anon)
     app=Path(required("ATLAS_SOURCE_DIR"));app_url=os.environ.get("ATLAS_APP_URL","http://127.0.0.1:3000")
     proc=subprocess.Popen(["npm","run","start","--","-H","127.0.0.1","-p","3000"],cwd=app,env=env,stdout=(root/"atlas.log").open("w"),stderr=subprocess.STDOUT)
