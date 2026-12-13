@@ -52,7 +52,8 @@ export function mailpitOtpFromMessage(detail) {
 
   const candidates = new Set();
   for (const body of bodies) {
-    for (const match of body.matchAll(/\b[0-9]{6,10}\b/g)) candidates.add(match[0]);
+    const withoutUrls = body.replace(/(?:https?:\/\/|www\.)[^\s<>"')]+/gi, " ");
+    for (const match of withoutUrls.matchAll(/\b[0-9]{6,10}\b/g)) candidates.add(match[0]);
   }
   if (candidates.size === 1) return [...candidates][0];
   throw new Error("local OTP message did not contain one unambiguous code");
