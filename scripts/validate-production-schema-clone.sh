@@ -2259,6 +2259,38 @@ phase="production user-schema restore"
 psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$schema_clone" \
   >"$artifacts_dir/restore-schema.log" 2>&1
 
+# Exact v2 package: establish parity for the already-installed v1 RPCs only.
+# No candidate ACLs are adjusted; the unchanged v2 postconditions and signed
+# acceptance still have to pass. Production ACL metadata is read-only.
+if [ "$signed_neim_continuity_probe" = true ]; then
+  phase="Neim v1 restored ACL parity"
+  [[ "$version" == 20261213190836 ]]
+  [[ "$database_url" == "postgresql://postgres:postgres@127.0.0.1:${local_database_port}/postgres" ]]
+  [[ "$local_database_port" =~ ^[0-9]+$ ]]
+  (( local_database_port >= 38000 && local_database_port <= 60999 ))
+  neim_acl_snapshot="$repo_root/scripts/neim-v1-acl-snapshot.sql"
+  neim_acl_compare="$repo_root/scripts/compare-neim-v1-acl.py"
+  neim_acl_parity="$repo_root/scripts/neim-v1-disposable-acl-parity.sql"
+  test "$(git hash-object "$neim_acl_snapshot")" = b2e08837ae20f03e43068e7ca72d67714153371b
+  test "$(git hash-object "$neim_acl_compare")" = 0b3563324f4878d8409e5fbed9115a8a592d978a
+  test "$(git hash-object "$neim_acl_parity")" = e9271335e36da745aa4ff4751756aa44773daba9
+  source_acl="$artifacts_dir/neim-v1-source-acl-before.json"
+  cmp "$source_acl" "$artifacts_dir/neim-v1-source-acl-after.json"
+  psql "$database_url" -X -qAt -v ON_ERROR_STOP=1 -f "$neim_acl_snapshot" >"$artifacts_dir/neim-v1-restored-acl.json"
+  action="$(python3 "$neim_acl_compare" "$source_acl" "$artifacts_dir/neim-v1-restored-acl.json" --gate before 2>"$artifacts_dir/neim-v1-acl-gate.log")"
+  case "$action" in
+    repair)
+      PGOPTIONS="-c neim.disposable_acl_parity=true" \
+        psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$neim_acl_parity" >"$artifacts_dir/neim-v1-local-acl-repair.log" 2>&1
+      ;;
+    match) ;;
+    *) exit 2 ;;
+  esac
+  psql "$database_url" -X -qAt -v ON_ERROR_STOP=1 -f "$neim_acl_snapshot" >"$artifacts_dir/neim-v1-parity-acl.json"
+  test "$(python3 "$neim_acl_compare" "$source_acl" "$artifacts_dir/neim-v1-parity-acl.json" --gate after 2>>"$artifacts_dir/neim-v1-acl-gate.log")" = match
+  printf 'PASS exact restored Neim v1 function ACL parity (%s)\n' "$action" >>"$artifacts_dir/neim-v1-acl-gate.log"
+fi
+
 # Ordinary Work diagnostic only: report narrow catalog state on this disposable
 # clone and direct target ACL statements actually present in the authorized
 # schema dump. Never query the hosted DB or change grants to make a test pass.
@@ -2905,6 +2937,26 @@ if [ "$signed_ordinary_native_work_probe" = true ]; then
   esac
   ordinary_work_acl_catalog parity
   test "$(python3 "$ordinary_acl_compare" "$ordinary_acl_source" "$artifacts_dir/ordinary-work-acl-parity.json" --gate after 2>>"$artifacts_dir/ordinary-work-acl-gate.log")" = match
+fi
+
+# Read-only catalog witness for the four RPCs; retain exact failing role/signature
+# if candidate postconditions fail. Never normalize newly created v2 functions.
+if [ "$signed_neim_continuity_probe" = true ]; then
+  phase="Neim v2 post-application ACL diagnostics"
+  psql "$database_url" -X -qAt -v ON_ERROR_STOP=1 >"$artifacts_dir/neim-v2-post-application-acl.json" <<'SQL'
+BEGIN READ ONLY;
+SET LOCAL search_path=pg_catalog;
+SELECT jsonb_agg(jsonb_build_object('function',p.oid::regprocedure::text,
+  'role',r.rolname,'execute',has_function_privilege(r.oid,p.oid,'EXECUTE'),
+  'acl',p.proacl::text) ORDER BY p.oid::regprocedure::text,r.rolname)
+FROM pg_proc p CROSS JOIN pg_roles r
+WHERE p.oid IN ('public.neim_musician_self_read_v1()'::regprocedure,
+  'public.neim_musician_self_compare_and_set_v1(uuid,jsonb)'::regprocedure,
+  'public.neim_musician_self_read_v2()'::regprocedure,
+  'public.neim_musician_self_compare_and_set_v2(uuid,uuid,jsonb)'::regprocedure)
+AND r.rolname IN ('anon','authenticated','service_role');
+ROLLBACK;
+SQL
 fi
 
 phase="candidate migration postconditions"
