@@ -563,8 +563,9 @@ BEGIN
    OR p_command <> ALL(a.allowed_command_keys) THEN
    RAISE EXCEPTION 'Operational authority unavailable' USING ERRCODE='42501';
  END IF;
- SELECT * INTO c FROM atlas.delegated_agent_credentials
-  WHERE token_hash=p_token_hash AND authorization_id=a.id FOR UPDATE;
+ SELECT dac.* INTO c
+  FROM atlas.delegated_agent_credentials AS dac
+  WHERE dac.token_hash=p_token_hash AND dac.authorization_id=a.id FOR UPDATE;
  IF NOT FOUND OR c.credential_state<>'active' OR c.begins_at>clock_timestamp()
   OR c.expires_at IS NOT NULL
   OR c.metadata->>'operationalConnectionCredentialV1' IS DISTINCT FROM 'true'

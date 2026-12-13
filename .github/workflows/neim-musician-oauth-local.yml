@@ -13,7 +13,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Check opaque authorization path regression
-        run: python3 candidates/shared_neim_musician_v1/test-local-oauth-proof.py
+        run: |
+          python3 candidates/shared_neim_musician_v1/test-local-oauth-proof.py
+          python3 -m py_compile candidates/shared_neim_musician_v1/local-oauth-proof.py candidates/shared_neim_musician_v1/configure-local-oauth.py
+          bash -n scripts/validate-production-schema-clone.sh
       - uses: supabase/setup-cli@v1
         with:
           version: 2.116.0
@@ -23,28 +26,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/neim-oauth"
           cd "$RUNNER_TEMP/neim-oauth"
           supabase init
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-          p=Path("supabase/config.toml")
-          s=p.read_text()
-          def set_section(section,key,value):
-              global s
-              pat=r"(?ms)(^\["+re.escape(section)+r"\]\s*\n)(.*?)(?=^\[|\Z)"
-              m=re.search(pat,s)
-              if not m:
-                  s+="\n["+section+"]\n"+key+" = "+value+"\n"
-                  return
-              body=m.group(2)
-              body,n=re.subn(r"(?m)^"+re.escape(key)+r"\s*=.*$",key+" = "+value,body)
-              if not n: body=body.rstrip()+"\n"+key+" = "+value+"\n\n"
-              s=s[:m.start(2)]+body+s[m.end(2):]
-          set_section("auth","site_url",'"http://127.0.0.1:3000"')
-          set_section("auth.oauth_server","enabled","true")
-          set_section("auth.oauth_server","authorization_url_path",'"/oauth/consent"')
-          set_section("auth.oauth_server","allow_dynamic_registration","false")
-          p.write_text(s)
-          PY
+          python3 "$GITHUB_WORKSPACE/candidates/shared_neim_musician_v1/configure-local-oauth.py" supabase/config.toml
           supabase start -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
       - name: Execute local signed OAuth rehearsal
         working-directory: ${{ runner.temp }}/neim-oauth

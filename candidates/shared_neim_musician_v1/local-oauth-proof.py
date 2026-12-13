@@ -3,7 +3,7 @@
 No fabricated JWTs, no modifying Auth sessions to grant OAuth client identity.
 The sole local overlay changes the issuer literal, only after exact-source denial.
 """
-import base64, concurrent.futures, hashlib, json, os, re, secrets, subprocess, sys, urllib.error, urllib.parse, urllib.request, uuid
+import argparse, base64, concurrent.futures, hashlib, json, os, re, secrets, subprocess, sys, urllib.error, urllib.parse, urllib.request, uuid
 from pathlib import Path
 
 CLIENT = "46736096-d646-4936-85c6-d42319de4589"
@@ -19,13 +19,17 @@ BASE = Path(__file__).resolve().parent
 def check(v, message):
     if not v: raise AssertionError(message)
 
-def local_status():
+def local_status(expected_db=None):
     result = subprocess.run(["supabase","status","-o","env"],capture_output=True,text=True,check=True)
     values = dict((k.strip(),v.strip().strip('"')) for line in result.stdout.splitlines() if "=" in line for k,v in [line.split("=",1)])
     api, db = values["API_URL"], values["DB_URL"]
     u = urllib.parse.urlparse(api)
     check(u.scheme=="http" and u.hostname=="127.0.0.1" and u.port==54321,"Not isolated local API")
-    check(re.fullmatch(r"postgres(?:ql)?://[^@]+@127\.0\.0\.1:54322/postgres",db),"Not isolated local database")
+    check(re.fullmatch(r"postgres(?:ql)?://[^@]+@127\.0\.0\.1:[0-9]+/postgres",db),"Not isolated local database")
+    if expected_db is None:
+        check(urllib.parse.urlparse(db).port==54322,"Unexpected ordinary rehearsal database port")
+    else:
+        check(db.replace("postgresql://","postgres://",1)==expected_db.replace("postgresql://","postgres://",1) and 38000<=urllib.parse.urlparse(db).port<=60999,"Not the exact canonical disposable clone DB")
     return api.rstrip("/"),db,values["ANON_KEY"],values["SERVICE_ROLE_KEY"]
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -121,25 +125,37 @@ def deny(reply,label):
 
 def main():
     global API,DB,ANON,SERVICE
-    API,DB,ANON,SERVICE=local_status()
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--clone-db-url")
+    args=parser.parse_args()
+    clone=args.clone_db_url is not None
+    API,DB,ANON,SERVICE=local_status(args.clone_db_url)
     check(sql("select count(*) from auth.users")=="0","Require fresh isolated Auth store")
-    # Only synthetic reality tables; use real GoTrue-managed auth schema.
-    sql("""create schema reality;
-    create table reality.entities(id uuid primary key,entity_kind text,identity_state text);
-    create table reality.auth_person_bindings(id uuid primary key default gen_random_uuid(),auth_user_id uuid,person_entity_id uuid,binding_state text,retired_at timestamptz);
-    """)
+    # The ordinary rehearsal uses a minimal production-shaped Person fixture.
+    # The canonical clone uses real reality tables and their native triggers.
+    if not clone:
+        sql("""create schema reality;
+        create table reality.entities(id uuid primary key,stable_key text unique,display_name text,entity_kind text,identity_state text);
+        create table reality.auth_person_bindings(id uuid primary key default gen_random_uuid(),auth_user_id uuid,person_entity_id uuid,binding_state text,retired_at timestamptz,binding_basis jsonb);
+        """)
+    else:
+        check(sql("select count(*) from reality.auth_person_bindings")=="0","Require schema-only Person binding clone")
+        check(sql("select count(*) from neim.musician_self_grants")=="0" and sql("select count(*) from neim.musician_snapshots")=="0","Require freshly installed empty Neim clone")
     for client,name in [(CLIENT,"Neim fixture"),(OTHER,"Wrong client fixture")]:
         sql(f"""insert into auth.oauth_clients(id,registration_type,client_type,token_endpoint_auth_method,redirect_uris,grant_types,client_name,client_secret_hash)
         values('{client}','manual','public','none','{CALLBACK}','authorization_code,refresh_token','{name}','');""")
     people=[]
     for name in ["one","two","ungranted"]:
         uid,pw=password(name); person=str(uuid.uuid4())
-        sql(f"insert into reality.entities values('{person}','person','canonical');insert into reality.auth_person_bindings(auth_user_id,person_entity_id,binding_state) values('{uid}','{person}','active');")
+        sql(f"""insert into reality.entities(id,stable_key,display_name,entity_kind,identity_state) values('{person}','neim-clone-{name}','Fictional Neim {name}','person','canonical');
+        insert into reality.auth_person_bindings(auth_user_id,person_entity_id,binding_state,binding_basis) values('{uid}','{person}','active','{{"cloneFixture":true}}');""")
+        if clone:
+            check(sql(f"select count(*) from personal.atlases where person_entity_id='{person}'")=="1","Native personal Atlas binding trigger did not run")
         people.append((person,pw))
     # First apply the exact production candidate, with no overlay.
     source=(BASE/"candidate.sql").read_text()
     check(source.count(PRODUCTION_ISSUER)==1,"Unexpected issuer source shape")
-    sql(source)
+    if not clone: sql(source)
     sql("notify pgrst, 'reload schema';")
     for person,_ in people[:2]:
         sql(f"insert into neim.musician_self_grants(person_entity_id) values('{person}');")
@@ -152,8 +168,20 @@ def main():
     end=source.index("create function neim.normalize_snapshot_v1",start)
     helper=source[start:end]
     check(helper.count(PRODUCTION_ISSUER)==1,"Issuer overlay must change exactly one literal")
-    local=helper.replace("create function ","create or replace function ",1).replace(PRODUCTION_ISSUER,API+"/auth/v1")
+    exact=helper.replace("create function ","create or replace function ",1)
+    before=sql("select md5(prosrc) from pg_proc where oid='neim.current_person_v1()'::regprocedure;")
+    body=helper.split("as $fn$",1)[1].rsplit("$fn$",1)[0]
+    check(before==hashlib.md5(body.encode()).hexdigest(),"Installed helper differs from exact candidate")
+    local=exact.replace(PRODUCTION_ISSUER,API+"/auth/v1")
     sql(local)
+    try:
+        exercise(people,first,c1)
+    finally:
+        sql(exact)
+        check(sql("select md5(prosrc) from pg_proc where oid='neim.current_person_v1()'::regprocedure;")==before,"Exact issuer helper not restored")
+    print("PASS: actual local OAuth PKCE, genuine Auth JWT and PostgREST self-only CAS (local issuer overlay restored; "+("canonical Person schema" if clone else "synthetic Person schema")+")",flush=True)
+
+def exercise(people,first,c1):
     second,c2=oauth(people[1][1],CLIENT)
     ungranted,_=oauth(people[2][1],CLIENT)
     wrong,_=oauth(people[0][1],OTHER)
@@ -178,11 +206,15 @@ def main():
         jobs=[pool.submit(rpc,WRITE,body,t) for t in [first,other_device]]
         codes=sorted(j.result()[0] for j in jobs)
     check(codes==[200,409],f"Competing HTTP writes: {codes}")
-    # Denial after grant revocation, real local session deletion, and retired binding.
+    # Retire the actual canonical binding, not a JWT claim. Both identities remain separate.
+    retired,_=oauth(people[1][1],CLIENT)
+    sql(f"update reality.auth_person_bindings set binding_state='retired', retired_at=now() where person_entity_id='{people[1][0]}'")
+    deny(rpc(READ,{},retired),"retired canonical Person binding")
+    # Denial after grant revocation and real local session deletion.
+    sql(f"delete from auth.sessions where id='{uuid.UUID(cd['session_id'])}'")
+    deny(rpc(READ,{},other_device),"revoked signed session")
+    check(expect(rpc(READ,{},first),200,"other session remains active")["snapshot"]==payload,"Session revocation leaked across active sessions")
     sql(f"update neim.musician_self_grants set revoked_at=now() where person_entity_id='{people[0][0]}'")
     deny(rpc(READ,{},first),"revoked self-access grant")
-    sql(f"delete from auth.sessions where id='{uuid.UUID(c2['session_id'])}'")
-    deny(rpc(READ,{},second),"revoked signed session")
-    print("PASS: actual local OAuth PKCE, genuine Auth JWT and PostgREST self-only CAS (local issuer overlay; synthetic Person schema)",flush=True)
 
 if __name__=="__main__": main()

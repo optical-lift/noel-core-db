@@ -147,6 +147,22 @@ schema_clone="$runtime_dir/production-user-schema.sql"
 database_url='postgresql://postgres:postgres@127.0.0.1:54322/postgres'
 phase="preflight"
 local_started=false
+# Exact generated Neim candidate only: no arbitrary executable candidate inputs.
+signed_neim_musician_probe=false
+if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_neim_musician_v1[.]sql$ ]]; then
+  neim_source="$repo_root/candidates/shared_neim_musician_v1"
+  if [ "$lane" != shared ] || [ -n "$candidate_fixture" ] || [ -z "$candidate_validation" ] ||
+     [ "$(git hash-object "$candidate_migration")" != a7dd628ab886653ea3a5646cb3ae5f9f0e87ad97 ] ||
+     [ "$(git hash-object "$candidate_validation")" != 80a6d4836720c36727be189a64b996bc4dfd4481 ] ||
+     [ "$(git hash-object "$neim_source/candidate.sql")" != a7dd628ab886653ea3a5646cb3ae5f9f0e87ad97 ] ||
+     [ "$(git hash-object "$neim_source/postconditions.sql")" != 80a6d4836720c36727be189a64b996bc4dfd4481 ] ||
+     [ "$(git hash-object "$neim_source/local-oauth-proof.py")" != d536287928d955b403470fe6f08fe6e139f0df00 ] ||
+     [ "$(git hash-object "$neim_source/configure-local-oauth.py")" != d91bee925b9fa7b9c60cd7226df485a9fb50b3ad ]; then
+    echo 'Neim signed clone requires exact canonical candidate, postconditions and trusted local OAuth proof; no fixture input.' >&2
+    exit 2
+  fi
+  signed_neim_musician_probe=true
+fi
 signed_http_probe=false
 signed_date_http_probe=false
 signed_schedule_preflight_probe=false
@@ -2060,6 +2076,9 @@ config_path.write_text("".join(out), encoding="utf-8")
 print(f"Disposable local validation DB port: {port}")
 PY
 database_url="postgresql://postgres:postgres@127.0.0.1:${local_database_port}/postgres"
+if [ "$signed_neim_musician_probe" = true ]; then
+  python3 "$neim_source/configure-local-oauth.py" "$project_dir/supabase/config.toml"
+fi
 # ACCESS-03A: startup must use the default exposed schemas. The production-
 # shaped atlas schema does not exist until the later schema restore. Exposing
 # atlas before startup makes PostgREST health check fail (PGRST002 / 3F000).
@@ -2076,7 +2095,7 @@ while [ "$startup_attempt" -le "$startup_max_attempts" ]; do
   fi
 
   set +e
-  if [ "$t5_signed_study" = true ] || [ "$signed_titus_institution_foundation" = true ] || [ "$signed_titus_institutional_classroom_matrix" = true ]; then
+  if [ "$signed_neim_musician_probe" = true ] || [ "$t5_signed_study" = true ] || [ "$signed_titus_institution_foundation" = true ] || [ "$signed_titus_institutional_classroom_matrix" = true ]; then
     supabase start -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor >"$startup_log" 2>&1
   elif [ "$signed_sk101_course_management_probe" = true ] || [ "$signed_sk101_admission_probe" = true ] || [ "$signed_sk101_draft_fence_probe" = true ] || [ "$signed_sk101_standing_management_probe" = true ]; then
     # Same disposable PostgreSQL/Auth/REST footprint as the existing signed Course proof.
@@ -3954,6 +3973,16 @@ if [ "$signed_private_mp3_profile_probe" = true ]; then
     --output "$artifacts_dir/signed-private-mp3-profile-summary.txt") \
     >"$artifacts_dir/signed-private-mp3-profile.log" 2>&1
   test "$(cat "$artifacts_dir/signed-private-mp3-profile-summary.txt")" = 'PASS signed local native private MP3 profile: exact owner/editor, viewer/outsider/anonymous/service denial, idempotence, source conflict, revoked role/session; no media or publication.'
+fi
+
+if [ "$signed_neim_musician_probe" = true ]; then
+  phase="genuine signed Neim local OAuth and canonical Person isolation"
+  [[ "$database_url" == "postgresql://postgres:postgres@127.0.0.1:${local_database_port}/postgres" ]]
+  [[ "$local_database_port" =~ ^[0-9]+$ ]]
+  (( local_database_port >= 38000 && local_database_port <= 60999 ))
+  (cd "$project_dir"; python3 "$neim_source/local-oauth-proof.py" --clone-db-url "$database_url") \
+    >"$artifacts_dir/neim-signed-oauth.log" 2>&1
+  grep -Fxq 'PASS: actual local OAuth PKCE, genuine Auth JWT and PostgREST self-only CAS (local issuer overlay restored; canonical Person schema)' "$artifacts_dir/neim-signed-oauth.log"
 fi
 
 phase="candidate domain schema lint"
