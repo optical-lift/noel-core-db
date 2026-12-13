@@ -11,36 +11,81 @@ def required(name):
 
 def verify_local_admission_contract(database_url):
     query="""
-    select (
-      to_regclass('atlas.personal_atlas_complimentary_test_invitations') is not null
-      and (select count(*)=7 from information_schema.columns
-        where table_schema='atlas' and table_name='personal_atlas_complimentary_test_invitations'
-          and column_name in ('id','email','code_digest','state','expires_at','claimed_by_user_id','claimed_at'))
-      and not has_table_privilege('anon','atlas.personal_atlas_complimentary_test_invitations','SELECT')
-      and not has_table_privilege('authenticated','atlas.personal_atlas_complimentary_test_invitations','SELECT')
-      and exists (
-        select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-        where n.nspname='public' and p.proname='redeem_personal_atlas_complimentary_test_self_api_v1'
-          and pg_get_function_identity_arguments(p.oid)='p_code text'
-          and p.prosecdef
-          and has_function_privilege('authenticated',p.oid,'EXECUTE')
-          and p.prosrc ilike $m$%auth.uid()%$m$
-          and p.prosrc ilike $m$%email_confirmed_at%$m$
-          and p.prosrc ilike $m$%code_digest%$m$
-          and p.prosrc ilike $m$%extensions.digest(v_code,'sha256')%$m$
-          and p.prosrc ilike $m$%i.state='issued'%$m$
-          and p.prosrc ilike $m$%i.expires_at>now()%$m$
-          and p.prosrc ilike $m$%for update%$m$
-          and p.prosrc ilike $m$%claimed_by_user_id=v_user_id%$m$
-          and p.prosrc ilike $m$%createsstripeobligation',false%$m$
-      )
+    SELECT jsonb_build_object(
+      'table_present',
+        to_regclass('atlas.personal_atlas_complimentary_test_invitations') IS NOT NULL,
+      'required_columns',
+        (SELECT count(*)=7 FROM information_schema.columns
+         WHERE table_schema='atlas' AND table_name='personal_atlas_complimentary_test_invitations'
+           AND column_name IN ('id','email','code_digest','state','expires_at','claimed_by_user_id','claimed_at')),
+      'anon_cannot_read_table',
+        NOT has_table_privilege('anon','atlas.personal_atlas_complimentary_test_invitations','SELECT'),
+      'authenticated_cannot_read_table',
+        NOT has_table_privilege('authenticated','atlas.personal_atlas_complimentary_test_invitations','SELECT'),
+      'redemption_function_present',
+        EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+                WHERE n.nspname='public' AND p.proname='redeem_personal_atlas_complimentary_test_self_api_v1'),
+      'exact_signature',
+        EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+                WHERE n.nspname='public' AND p.proname='redeem_personal_atlas_complimentary_test_self_api_v1'
+                  AND pg_get_function_identity_arguments(p.oid)='p_code text'),
+      'security_definer',
+        EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+                WHERE n.nspname='public' AND p.proname='redeem_personal_atlas_complimentary_test_self_api_v1'
+                  AND pg_get_function_identity_arguments(p.oid)='p_code text' AND p.prosecdef),
+      'authenticated_can_execute',
+        EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+                WHERE n.nspname='public' AND p.proname='redeem_personal_atlas_complimentary_test_self_api_v1'
+                  AND pg_get_function_identity_arguments(p.oid)='p_code text'
+                  AND has_function_privilege('authenticated',p.oid,'EXECUTE')),
+      'anon_cannot_execute',
+        NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+                    WHERE n.nspname='public' AND p.proname='redeem_personal_atlas_complimentary_test_self_api_v1'
+                      AND pg_get_function_identity_arguments(p.oid)='p_code text'
+                      AND has_function_privilege('anon',p.oid,'EXECUTE')),
+      'auth_uid_guard',
+        EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+                WHERE n.nspname='public' AND p.proname='redeem_personal_atlas_complimentary_test_self_api_v1'
+                  AND pg_get_function_identity_arguments(p.oid)='p_code text' AND p.prosrc ILIKE '%auth.uid()%'),
+      'verified_email_guard',
+        EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+                WHERE n.nspname='public' AND p.proname='redeem_personal_atlas_complimentary_test_self_api_v1'
+                  AND pg_get_function_identity_arguments(p.oid)='p_code text' AND p.prosrc ILIKE '%email_confirmed_at%'),
+      'digest_match',
+        EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+                WHERE n.nspname='public' AND p.proname='redeem_personal_atlas_complimentary_test_self_api_v1'
+                  AND pg_get_function_identity_arguments(p.oid)='p_code text'
+                  AND p.prosrc ILIKE $m$%extensions.digest(v_code,'sha256')%$m$),
+      'issued_and_unexpired',
+        EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+                WHERE n.nspname='public' AND p.proname='redeem_personal_atlas_complimentary_test_self_api_v1'
+                  AND pg_get_function_identity_arguments(p.oid)='p_code text'
+                  AND p.prosrc ILIKE $m$%i.state='issued'%$m$
+                  AND p.prosrc ILIKE $m$%i.expires_at>now()%$m$),
+      'serialized_claim',
+        EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+                WHERE n.nspname='public' AND p.proname='redeem_personal_atlas_complimentary_test_self_api_v1'
+                  AND pg_get_function_identity_arguments(p.oid)='p_code text'
+                  AND p.prosrc ILIKE '%for update%'
+                  AND p.prosrc ILIKE '%claimed_by_user_id=v_user_id%'),
+      'no_stripe_obligation',
+        EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+                WHERE n.nspname='public' AND p.proname='redeem_personal_atlas_complimentary_test_self_api_v1'
+                  AND pg_get_function_identity_arguments(p.oid)='p_code text'
+                  AND p.prosrc ILIKE $m$%createsstripeobligation',false%$m$)
     )::text;
     """
     result=subprocess.run(["psql","--no-psqlrc","--tuples-only","--no-align","--set","ON_ERROR_STOP=1",
         database_url,"--command",query],check=True,capture_output=True,text=True)
-    if result.stdout.strip()!="t":
-        raise RuntimeError("installed local complimentary invitation schema or RPC contract does not match")
+    try:
+        checks=json.loads(result.stdout.strip())
+    except json.JSONDecodeError as exc:
+        raise RuntimeError("local complimentary invitation preflight returned a malformed bounded result") from exc
+    failures=sorted(name for name,value in checks.items() if value is not True)
+    if failures:
+        raise RuntimeError("local complimentary invitation contract failed checks: "+",".join(failures))
     return True
+
 def verify_evidence(root):
     allowed={"identity_receipt.json","household_receipt.json","browser-receipt.json",
         "runtime-receipt.json","home-desktop.png","home-mobile.png"}
