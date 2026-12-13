@@ -113,12 +113,18 @@ async function openHouseholdWork(page){
  const indexNav=page.getByRole("button",{name:"Index · up one level",exact:true});
  if(await indexNav.count()!==1)throw new Error("ordinary Index navigation absent");
  await indexNav.click();
- const expand=page.getByRole("button",{name:"Expand Household work",exact:true});
- if(await expand.count()===1)await expand.click();
- else if(await page.getByRole("button",{name:"Collapse Household work",exact:true}).count()!==1)throw new Error("Household work Index category absent");
- const pageEntry=page.getByRole("button",{name:"Open Household work page",exact:true});
- if(await pageEntry.count()!==1)throw new Error("authorized Household work page absent from Index");
+ // The signed notebook Index exposes the existing Home section, not a
+ // fabricated "Household work" category. Open that canonical Home page;
+ // Household work is the adjacent, already-composed operation page.
+ const expandHome=page.getByRole("button",{name:"Expand Home",exact:true});
+ if(await expandHome.count()===1)await expandHome.click();
+ else if(await page.getByRole("button",{name:"Collapse Home",exact:true}).count()!==1)throw new Error("authorized Home Index section absent");
+ const pageEntry=page.getByRole("button",{name:"Open Home page",exact:true});
+ if(await pageEntry.count()!==1)throw new Error("canonical Home page entry absent from Index");
  await pageEntry.click();
+ const workPage=page.getByRole("article",{name:"Household work",exact:true});
+ if(await workPage.count()!==1)throw new Error("Household work companion page absent after opening Home");
+ await workPage.waitFor({state:"visible"});
 }
 const browser=await chromium.launch({headless:true});
 try{
