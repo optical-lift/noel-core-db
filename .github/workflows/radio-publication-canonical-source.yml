@@ -8,6 +8,7 @@ on:
       - 'tests/test_moonwell_session_store.py'
       - 'tests/test_moonwell_written_export_pipeline.py'
       - 'tests/test_radio_publication_source_contract.py'
+      - 'tests/radio_publication_installed_acl_assertions.sql'
       - '.github/workflows/radio-publication-canonical-source.yml'
 
 permissions:
@@ -29,6 +30,67 @@ jobs:
       - run: python -m unittest discover -s tests -p 'test_radio_publication_source_contract.py' -v
       - run: python -m unittest discover -s tests -p 'test_moonwell_session_store.py' -v
       - run: python -m unittest discover -s tests -p 'test_moonwell_written_export_pipeline.py' -v
+
+
+  postgresql17-installation:
+    if: github.repository == 'optical-lift/noel-core-db'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install pinned Supabase CLI
+        run: |
+          curl -fsSL https://github.com/supabase/cli/releases/download/v2.116.0/supabase_linux_amd64.tar.gz -o "$RUNNER_TEMP/supabase-cli.tgz"
+          tar -xzf "$RUNNER_TEMP/supabase-cli.tgz" -C "$RUNNER_TEMP" supabase
+          chmod 755 "$RUNNER_TEMP/supabase"
+          test "$("$RUNNER_TEMP/supabase" --version | tail -n1)" = '2.116.0'
+      - name: Prepare isolated Supabase project with PostgreSQL 17
+        run: |
+          set -euo pipefail
+          check="$RUNNER_TEMP/titus-radio-pg17"
+          mkdir -p "$check"
+          cd "$check"
+          "$RUNNER_TEMP/supabase" init --force
+          rm -rf supabase/migrations
+          cp -R "$GITHUB_WORKSPACE/supabase/migrations" supabase/migrations
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("supabase/config.toml")
+          s=p.read_text()
+          if "[db]" not in s:
+              raise SystemExit("Supabase CLI config has no [db] section")
+          if "major_version" in s:
+              import re
+              s=re.sub(r"(?m)^major_version\\s*=.*$", "major_version = 17", s)
+          else:
+              s=s.replace("[db]", "[db]\\nmajor_version = 17", 1)
+          p.write_text(s)
+          PY
+          "$RUNNER_TEMP/supabase" start
+          "$RUNNER_TEMP/supabase" db reset --local
+      - name: Apply exact held worker prerequisite and corrected Radio composition
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+          work="$RUNNER_TEMP/titus-radio-pg17"
+          url='postgresql://postgres:postgres@127.0.0.1:54322/postgres'
+          worker="$RUNNER_TEMP/20261210221106_shared_transcript_outbound_worker_v1.sql"
+          curl -fsSL 'https://raw.githubusercontent.com/optical-lift/noel-core-db/aee4ade1025b1528cbd6a1141b5bbf7754199614/supabase/migrations/20261210221106_shared_transcript_outbound_worker_v1.sql' -o "$worker"
+          test "$(git hash-object "$worker")" = '3d80118077933fcd5d4e3a34a13c61dcaaa3c732'
+          psql "$url" -v ON_ERROR_STOP=1 -f "$worker"
+          psql "$url" -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/candidates/radio_publication_circulation_v1/radio_publication_circulation_production_candidate.sql"
+          psql "$url" -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/tests/radio_publication_installed_acl_assertions.sql"
+          printf 'PASS exact PG17 migration installation and ACL postconditions\\n'
+      - name: Stop disposable local stack
+        if: always()
+        run: |
+          if [ -x "$RUNNER_TEMP/supabase" ] && [ -d "$RUNNER_TEMP/titus-radio-pg17" ]; then
+            cd "$RUNNER_TEMP/titus-radio-pg17"
+            "$RUNNER_TEMP/supabase" stop --no-backup || true
+          fi
 
   macos-host-contract:
     if: github.repository == 'optical-lift/noel-core-db'
