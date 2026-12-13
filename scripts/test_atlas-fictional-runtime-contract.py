@@ -87,7 +87,7 @@ class RuntimeContract(unittest.TestCase):
         self.assertNotIn("localStorage.setItem",self.browser)
         self.assertIn("mailpitOtpFor",self.browser)
         self.assertIn('input[aria-label="Your name"]:visible',self.browser)
-        self.assertIn('button[aria-label="Pause Foundry"]:visible',self.browser)
+        self.assertIn('[aria-label="Optional personal email connection"] button[aria-label="Pause Foundry"]:visible',self.browser)
         self.assertIn('same governed',self.browser)
         self.assertNotIn('Not now · continue',self.browser)
         self.assertIn('visibleName.count()!==1',self.browser)
