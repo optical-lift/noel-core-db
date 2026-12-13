@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import os
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 import yaml
@@ -45,6 +46,33 @@ class FictionalWorkflowTests(unittest.TestCase):
         populated["NOEL_CORE_DATABASE_URL"]="postgresql://forbidden.invalid/never-use"
         denied=subprocess.run(["bash","-e","-c",command],env=populated,capture_output=True,text=True)
         self.assertNotEqual(denied.returncode,0,"populated forbidden credential was accepted")
+
+
+    def test_local_config_export_uses_shell_aware_parser(self):
+        step=next(step for step in self.workflow["jobs"]["runtime"]["steps"]
+                  if step.get("name")=="Export verified local public configuration")
+        self.assertIn("atlas-fictional-runtime-config.py",step["run"])
+        self.assertNotIn("sed -n 's/^API_URL=//p'",step["run"])
+
+    def test_config_parser_handles_cli_quoted_and_plain_values_and_rejects_invalid_input(self):
+        helper=ROOT/"scripts/atlas-fictional-runtime-config.py"
+        with tempfile.TemporaryDirectory() as temp:
+            path=Path(temp)/"local.env"
+            for content in (
+                'API_URL="http://127.0.0.1:54321"\\nANON_KEY="fictional-anon-key"\\n',
+                'API_URL=http://127.0.0.1:54321\\nANON_KEY=fictional-anon-key\\n',
+            ):
+                path.write_text(content)
+                parsed=subprocess.run(["python3",str(helper),str(path)],capture_output=True,text=True)
+                self.assertEqual(parsed.returncode,0,parsed.stderr)
+                self.assertEqual(parsed.stdout.splitlines(),
+                                 ["http://127.0.0.1:54321","fictional-anon-key"])
+            path.write_text('API_URL="http://127.0.0.1:54321"\\n')
+            missing=subprocess.run(["python3",str(helper),str(path)],capture_output=True,text=True)
+            self.assertNotEqual(missing.returncode,0)
+            path.write_text('API_URL="http://127.0.0.1:54322"\\nANON_KEY="fictional-anon-key"\\n')
+            wrong_url=subprocess.run(["python3",str(helper),str(path)],capture_output=True,text=True)
+            self.assertNotEqual(wrong_url.returncode,0)
 
 if __name__=="__main__":
     unittest.main()
