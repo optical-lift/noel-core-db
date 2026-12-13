@@ -207,8 +207,8 @@ AS $anchor_shape$
  SELECT coalesce(
    (p).ledger_id IS NULL AND (p).delegating_seat_id IS NULL
    AND (p).principal_id IS NOT NULL
-   AND (p).max_execution_class='read'
-   AND (p).allowed_command_keys=ARRAY['operational.context.discover']
+   AND (p).max_execution_class='commit'
+   AND (p).allowed_command_keys=ARRAY['operational.context.discover','personal.task.search','personal.task.read','personal.task.create','personal.task.update','personal.task.set_completion','personal.task.remove']
    AND (p).denied_command_keys=ARRAY[]::text[]
    AND (p).scope=jsonb_build_object('targetKinds',jsonb_build_array('principal'),
                          'targetIds',jsonb_build_array((p).principal_id::text))
@@ -310,6 +310,37 @@ BEGIN
 END
 $check$;
 
+CREATE FUNCTION atlas.operational_connection_commands_current_v1(p_authorization uuid,p_principal uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path='pg_catalog'
+AS $commands$
+ WITH required(command_key,execution_class) AS (VALUES
+  ('operational.context.discover','read'),
+  ('personal.task.search','read'),
+  ('personal.task.read','read'),
+  ('personal.task.create','commit'),
+  ('personal.task.update','commit'),
+  ('personal.task.set_completion','commit'),
+  ('personal.task.remove','commit')
+ )
+ SELECT NOT EXISTS(
+   SELECT 1 FROM required r LEFT JOIN atlas.agent_command_definitions d
+    ON d.command_key=r.command_key AND d.command_version=1
+   WHERE d.command_key IS NULL OR d.status<>'active' OR d.scope_kind<>'personal'
+    OR d.execution_class<>r.execution_class OR d.confirmation_requirement<>'none'
+    OR d.target_contract->>'kind'<>'principal'
+ ) AND NOT EXISTS(
+   SELECT 1 FROM required r
+   WHERE coalesce((atlas.evaluate_delegated_agent_command_target_authority_v1(
+    p_authorization,r.command_key,1,jsonb_build_object('kind','principal','id',p_principal::text)
+   )->>'allowed')::boolean,false) IS NOT TRUE
+   OR coalesce((atlas.evaluate_delegated_agent_command_target_authority_v1(
+    p_authorization,r.command_key,1,jsonb_build_object('kind','principal','id',p_principal::text)
+   )->>'confirmationRequired')::boolean,true) IS NOT FALSE
+ );
+$commands$;
+REVOKE ALL ON FUNCTION atlas.operational_connection_commands_current_v1(uuid,uuid)
+ FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE FUNCTION atlas.operational_connection_anchor_current_v1(p_id uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path='pg_catalog'
 AS $body$
@@ -336,10 +367,7 @@ AS $body$
  AND EXISTS(SELECT 1 FROM atlas.agent_command_definitions d WHERE d.command_key='operational.context.discover'
  AND d.command_version=1 AND d.status='active' AND d.scope_kind='personal'
  AND d.execution_class='read' AND d.confirmation_requirement='none' AND d.target_contract->>'kind'='principal')
- AND (atlas.evaluate_delegated_agent_command_target_authority_v1(a.id,'operational.context.discover',1,
- jsonb_build_object('kind','principal','id',p.id::text))->>'allowed')='true'
- AND (atlas.evaluate_delegated_agent_command_target_authority_v1(a.id,'operational.context.discover',1,
- jsonb_build_object('kind','principal','id',p.id::text))->>'confirmationRequired')='false'
+ AND atlas.operational_connection_commands_current_v1(a.id,p.id)
  );
 $body$;
 REVOKE ALL ON FUNCTION atlas.operational_connection_anchor_current_v1(uuid) FROM PUBLIC,anon,authenticated,service_role;
@@ -367,8 +395,8 @@ BEGIN
  replayed:=coalesce(cardinality(ids),0)=1;
  IF replayed THEN aid:=ids[1];
  ELSE
-  aid:=atlas.establish_delegated_agent_authorization_self_api_v1(c.id,NULL,NULL,'read',
-   ARRAY['operational.context.discover'],ARRAY[]::text[],
+  aid:=atlas.establish_delegated_agent_authorization_self_api_v1(c.id,NULL,NULL,'commit',
+   ARRAY['operational.context.discover','personal.task.search','personal.task.read','personal.task.create','personal.task.update','personal.task.set_completion','personal.task.remove'],ARRAY[]::text[],
    jsonb_build_object('targetKinds',jsonb_build_array('principal'),'targetIds',jsonb_build_array(p.id::text)),
    '{"forceAllCommits":false}'::jsonb,'Owner-approved private ChatGPT operational connection',NULL);
  END IF;
@@ -435,7 +463,7 @@ BEGIN
   IF (previous->>'window')::bigint>window_id THEN RETURN NULL; END IF;
   IF (previous->>'window')::bigint=window_id THEN used:=(previous->>'count')::int; END IF;
  END IF;
- IF used>=12 THEN RETURN NULL; END IF;
+ IF used>=60 THEN RETURN NULL; END IF;
  UPDATE atlas.delegated_agent_credentials SET metadata=jsonb_set(metadata,'{operationalConnectionAdmissionV1}',
  jsonb_build_object('window',window_id,'count',used+1),true),last_used_at=clock_timestamp() WHERE id=c.id;
  RETURN jsonb_build_object('contractVersion','atlas_operational_connection_context_v1',
@@ -464,9 +492,8 @@ REVOKE ALL ON FUNCTION public.shared_atlas_operational_connection_revoke_self_v1
 GRANT EXECUTE ON FUNCTION public.shared_atlas_operational_connection_revoke_self_v1(uuid) TO authenticated;
 
 
--- Register only the context read command carried by the independent private
--- anchor. This is a read-only registry entry; it creates no authorization,
--- carrier grant, credential, or Ledger/Course disclosure.
+-- One standing, revocable owner connection exposes a bounded native Task set.
+-- Each command is a typed adapter onto existing Atlas owner APIs.
 INSERT INTO atlas.agent_command_definitions
  (command_key,command_version,label,scope_kind,execution_class,confirmation_requirement,
   operation_class_key,capability_key,capability_version,handler_key,status,
@@ -474,10 +501,263 @@ INSERT INTO atlas.agent_command_definitions
 VALUES
  ('operational.context.discover',1,'Read authenticated operational context','personal','read','none',
   NULL,NULL,NULL,'operational.context.discover.v1','active',
-  jsonb_build_object('contractVersion','atlas_delegated_command_transport_v1','action','read','additionalProperties',false),
+  jsonb_build_object('contractVersion','atlas_delegated_command_transport_v1','additionalProperties',false),
   jsonb_build_object('kind','principal','required',jsonb_build_array()),
-  jsonb_build_object('serviceFunction','shared_atlas_operational_connection_context_service_v1',
-                     'authority','independent_operational_connection_anchor_v1',
-                     'receipt','atlas_operational_connection_context_v1'));
+  jsonb_build_object('serviceFunction','shared_atlas_operational_connection_context_service_v1','authority','standing_private_owner_connection_v1',
+                     'receipt','atlas_operational_connection_context_v1')),
+ ('personal.task.search',1,'Search my personal Tasks','personal','read','none',
+  NULL,NULL,NULL,'personal.task.search.v1','active',
+  jsonb_build_object('contractVersion','atlas_personal_task_search_v1','additionalProperties',false),
+  jsonb_build_object('kind','principal','required',jsonb_build_array()),
+  jsonb_build_object('serviceFunction','shared_atlas_personal_task_search_service_v1','authority','standing_private_owner_connection_v1',
+                     'receipt','atlas_personal_task_search_v1')),
+ ('personal.task.read',1,'Read my personal Task','personal','read','none',
+  NULL,NULL,NULL,'personal.task.read.v1','active',
+  jsonb_build_object('contractVersion','atlas_personal_task_read_v1','additionalProperties',false),
+  jsonb_build_object('kind','principal','required',jsonb_build_array()),
+  jsonb_build_object('serviceFunction','shared_atlas_personal_task_read_service_v1','authority','standing_private_owner_connection_v1',
+                     'receipt','personal_task_text_date_read_v1')),
+ ('personal.task.create',1,'Create a personal Task','personal','commit','none',
+  NULL,NULL,NULL,'personal.task.create.v1','active',
+  jsonb_build_object('contractVersion','atlas_personal_task_create_v1','additionalProperties',false),
+  jsonb_build_object('kind','principal','required',jsonb_build_array()),
+  jsonb_build_object('serviceFunction','shared_atlas_personal_task_create_service_v1','authority','standing_private_owner_connection_v1',
+                     'receipt','atlas_task_create_v1')),
+ ('personal.task.update',1,'Update or reschedule a personal Task','personal','commit','none',
+  NULL,NULL,NULL,'personal.task.update.v1','active',
+  jsonb_build_object('contractVersion','atlas_personal_task_update_v1','additionalProperties',false),
+  jsonb_build_object('kind','principal','required',jsonb_build_array()),
+  jsonb_build_object('serviceFunction','shared_atlas_personal_task_update_service_v1','authority','standing_private_owner_connection_v1',
+                     'receipt','personal_task_text_date_amend_v1')),
+ ('personal.task.set_completion',1,'Complete or reopen a personal Task','personal','commit','none',
+  NULL,NULL,NULL,'personal.task.set_completion.v1','active',
+  jsonb_build_object('contractVersion','atlas_personal_task_set_completion_v1','additionalProperties',false),
+  jsonb_build_object('kind','principal','required',jsonb_build_array()),
+  jsonb_build_object('serviceFunction','shared_atlas_personal_task_completion_service_v1','authority','standing_private_owner_connection_v1',
+                     'receipt','atlas_task_completion_v1')),
+ ('personal.task.remove',1,'Permanently remove an eligible personal Task','personal','commit','none',
+  NULL,NULL,NULL,'personal.task.remove.v1','active',
+  jsonb_build_object('contractVersion','atlas_personal_task_remove_v1','additionalProperties',false),
+  jsonb_build_object('kind','principal','required',jsonb_build_array()),
+  jsonb_build_object('serviceFunction','shared_atlas_personal_task_remove_service_v1','authority','standing_private_owner_connection_v1',
+                     'receipt','personal_task_permanent_delete_v1'));
+
+-- Search and lifecycle adapters invoke the canonical authenticated self APIs.
+-- The private source helper binds only the owner identity resolved from this
+-- separately issued, revocable operational credential. No request supplies user IDs.
+CREATE FUNCTION atlas.operational_connection_actor_service_v1(p_token_hash text,p_command text)
+RETURNS TABLE(authorization_id uuid,principal_id uuid,user_id uuid)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path='pg_catalog'
+AS $actor$
+DECLARE a atlas.delegated_agent_authorizations%ROWTYPE; c atlas.delegated_agent_credentials%ROWTYPE;
+ aid uuid; window_id bigint; used integer:=0; previous jsonb; decision jsonb;
+BEGIN
+ IF p_token_hash IS NULL OR p_token_hash !~ '^[0-9a-f]{64}$'
+   OR p_command NOT IN ('operational.context.discover','personal.task.search','personal.task.read','personal.task.create','personal.task.update','personal.task.set_completion','personal.task.remove') THEN
+   RAISE EXCEPTION 'Operational authority unavailable' USING ERRCODE='42501';
+ END IF;
+ SELECT authorization_id INTO aid FROM atlas.delegated_agent_credentials
+  WHERE token_hash=p_token_hash;
+ SELECT * INTO a FROM atlas.delegated_agent_authorizations WHERE id=aid FOR SHARE;
+ IF NOT FOUND OR NOT atlas.operational_connection_anchor_current_v1(a.id)
+   OR p_command <> ALL(a.allowed_command_keys) THEN
+   RAISE EXCEPTION 'Operational authority unavailable' USING ERRCODE='42501';
+ END IF;
+ SELECT * INTO c FROM atlas.delegated_agent_credentials
+  WHERE token_hash=p_token_hash AND authorization_id=a.id FOR UPDATE;
+ IF NOT FOUND OR c.credential_state<>'active' OR c.begins_at>clock_timestamp()
+  OR c.expires_at IS NOT NULL
+  OR c.metadata->>'operationalConnectionCredentialV1' IS DISTINCT FROM 'true'
+  OR NOT atlas.operational_connection_anchor_current_v1(a.id) THEN
+   RAISE EXCEPTION 'Operational credential unavailable' USING ERRCODE='42501';
+ END IF;
+ decision:=atlas.evaluate_delegated_agent_command_target_authority_v1(
+  a.id,p_command,1,jsonb_build_object('kind','principal','id',a.principal_id::text));
+ IF coalesce((decision->>'allowed')::boolean,false) IS NOT TRUE
+  OR coalesce((decision->>'confirmationRequired')::boolean,true) IS NOT FALSE THEN
+   RAISE EXCEPTION 'Operational command unavailable' USING ERRCODE='42501';
+ END IF;
+ window_id:=floor(extract(epoch FROM clock_timestamp())/60)::bigint;
+ previous:=c.metadata->'operationalConnectionAdmissionV1';
+ IF previous IS NOT NULL THEN
+  IF jsonb_typeof(previous)<>'object' OR coalesce(previous->>'window','') !~ '^[0-9]{1,18}$'
+   OR coalesce(previous->>'count','') !~ '^[0-9]{1,2}$' THEN
+   RAISE EXCEPTION 'Operational admission unavailable' USING ERRCODE='42501'; END IF;
+  IF (previous->>'window')::bigint>window_id THEN
+   RAISE EXCEPTION 'Operational admission unavailable' USING ERRCODE='42501'; END IF;
+  IF (previous->>'window')::bigint=window_id THEN used:=(previous->>'count')::integer; END IF;
+ END IF;
+ IF used>=60 THEN RAISE EXCEPTION 'Operational rate limit reached' USING ERRCODE='42501'; END IF;
+ UPDATE atlas.delegated_agent_credentials SET
+  metadata=jsonb_set(coalesce(metadata,'{}'::jsonb),'{operationalConnectionAdmissionV1}',
+   jsonb_build_object('window',window_id,'count',used+1),true),
+  last_used_at=clock_timestamp()
+ WHERE id=c.id;
+ authorization_id:=a.id;principal_id:=a.principal_id;user_id:=a.created_by_user_id;
+ RETURN NEXT;
+END
+$actor$;
+REVOKE ALL ON FUNCTION atlas.operational_connection_actor_service_v1(text,text)
+ FROM PUBLIC,anon,authenticated,service_role;
+
+-- This search is the canonical private-task read surface for the authenticated
+-- owner. It uses Atlas assignment rules and returns bounded source rows only.
+CREATE FUNCTION atlas.personal_task_search_self_api_v1(
+ p_query text DEFAULT NULL,p_status text DEFAULT NULL,p_include_archived boolean DEFAULT false,
+ p_limit integer DEFAULT 50,p_offset integer DEFAULT 0
+) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='pg_catalog','atlas','auth'
+AS $search$
+DECLARE v_principal uuid:=atlas.require_active_task_principal_v1(); q text:=nullif(btrim(coalesce(p_query,'')),'');
+ items jsonb; has_more boolean;
+BEGIN
+ IF auth.uid() IS NULL OR p_limit NOT BETWEEN 1 AND 100 OR p_offset NOT BETWEEN 0 AND 10000
+  OR p_status IS NOT NULL AND p_status NOT IN ('open','done')
+  OR q IS NOT NULL AND char_length(q)>200 THEN
+  RAISE EXCEPTION 'Valid bounded personal Task search required' USING ERRCODE='22023';
+ END IF;
+ WITH eligible AS (
+  SELECT t.id,t.sentence,t.due_date,t.status,t.archived_at,t.created_at,t.completed_at,
+   t.amendment_revision,
+   EXISTS(SELECT 1 FROM atlas.work_items w
+     WHERE w.source_object_type='personal_dated_task' AND w.source_object_id=t.id) AS linked_work,
+   NOT EXISTS(SELECT 1 FROM atlas.personal_task_assignment_revisions_v1 a
+     WHERE a.task_id=t.id) AS private_task
+  FROM atlas.task_entries t
+  WHERE atlas.personal_task_assigned_actor_v1(t.id,auth.uid(),v_principal)
+   AND (q IS NULL OR strpos(lower(t.sentence),lower(q))>0)
+   AND (p_status IS NULL OR t.status=p_status)
+   AND (p_include_archived OR t.archived_at IS NULL)
+  ORDER BY t.due_date ASC NULLS LAST,t.created_at DESC,t.id DESC
+  LIMIT p_limit+1 OFFSET p_offset
+ ), numbered AS (
+  SELECT e.*,row_number() OVER(ORDER BY due_date ASC NULLS LAST,created_at DESC,id DESC) rn
+  FROM eligible e
+ )
+ SELECT coalesce(jsonb_agg(jsonb_build_object(
+   'taskId',id,'sentence',sentence,'dueDate',due_date,'status',status,
+   'archived',archived_at IS NOT NULL,'createdAt',created_at,'completedAt',completed_at,
+   'amendmentRevision',amendment_revision,'linkedWork',linked_work,
+   'canRemove',private_task AND NOT linked_work
+  ) ORDER BY due_date ASC NULLS LAST,created_at DESC,id DESC) FILTER(WHERE rn<=p_limit),'[]'::jsonb),
+  coalesce(bool_or(rn>p_limit),false)
+ INTO items,has_more FROM numbered;
+ RETURN jsonb_build_object('contractVersion','atlas_personal_task_search_v1',
+   'query',q,'status',p_status,'includeArchived',p_include_archived,'items',items,
+   'limit',p_limit,'offset',p_offset,'hasMore',has_more);
+END
+$search$;
+REVOKE ALL ON FUNCTION atlas.personal_task_search_self_api_v1(text,text,boolean,integer,integer)
+ FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE FUNCTION atlas.bind_private_owner_task_service_v1(p_token_hash text,p_command text)
+RETURNS TABLE(authorization_id uuid,principal_id uuid,user_id uuid)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path='pg_catalog','atlas'
+AS $bind$
+DECLARE a record;
+BEGIN
+ SELECT * INTO a FROM atlas.operational_connection_actor_service_v1(p_token_hash,p_command);
+ IF NOT FOUND THEN RAISE EXCEPTION 'Operational authority unavailable' USING ERRCODE='42501'; END IF;
+ PERFORM set_config('request.jwt.claim.sub',a.user_id::text,true);
+ PERFORM set_config('request.jwt.claim.role','authenticated',true);
+ PERFORM set_config('request.jwt.claims',
+  jsonb_build_object('sub',a.user_id::text,'role','authenticated','aud','authenticated')::text,true);
+ authorization_id:=a.authorization_id;principal_id:=a.principal_id;user_id:=a.user_id;
+ RETURN NEXT;
+END
+$bind$;
+REVOKE ALL ON FUNCTION atlas.bind_private_owner_task_service_v1(text,text)
+ FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE FUNCTION public.shared_atlas_personal_task_search_service_v1(
+ p_token_hash text,p_query text DEFAULT NULL,p_status text DEFAULT NULL,
+ p_include_archived boolean DEFAULT false,p_limit integer DEFAULT 50,p_offset integer DEFAULT 0
+) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='pg_catalog'
+AS $service$
+DECLARE actor record;
+BEGIN
+ SELECT * INTO actor FROM atlas.bind_private_owner_task_service_v1(p_token_hash,'personal.task.search');
+ RETURN atlas.personal_task_search_self_api_v1(p_query,p_status,p_include_archived,p_limit,p_offset);
+END
+$service$;
+REVOKE ALL ON FUNCTION public.shared_atlas_personal_task_search_service_v1(text,text,text,boolean,integer,integer) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.shared_atlas_personal_task_search_service_v1(text,text,text,boolean,integer,integer) TO service_role;
+
+CREATE FUNCTION public.shared_atlas_personal_task_read_service_v1(p_token_hash text,p_task_id uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='pg_catalog'
+AS $service$
+DECLARE actor record;
+BEGIN
+ SELECT * INTO actor FROM atlas.bind_private_owner_task_service_v1(p_token_hash,'personal.task.read');
+ RETURN atlas.read_personal_task_text_date_self_api_v1(p_task_id);
+END
+$service$;
+REVOKE ALL ON FUNCTION public.shared_atlas_personal_task_read_service_v1(text,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.shared_atlas_personal_task_read_service_v1(text,uuid) TO service_role;
+
+CREATE FUNCTION public.shared_atlas_personal_task_create_service_v1(
+ p_token_hash text,p_sentence text,p_due_date date,p_source_action_id text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='pg_catalog'
+AS $service$
+DECLARE actor record;
+BEGIN
+ SELECT * INTO actor FROM atlas.bind_private_owner_task_service_v1(p_token_hash,'personal.task.create');
+ RETURN atlas.create_atlas_task_self_api_v1(p_sentence,p_due_date,p_source_action_id);
+END
+$service$;
+REVOKE ALL ON FUNCTION public.shared_atlas_personal_task_create_service_v1(text,text,date,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.shared_atlas_personal_task_create_service_v1(text,text,date,text) TO service_role;
+
+CREATE FUNCTION public.shared_atlas_personal_task_update_service_v1(
+ p_token_hash text,p_task_id uuid,p_expected_revision bigint,
+ p_change_sentence boolean,p_new_sentence text,p_change_due_date boolean,p_new_due_date date)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='pg_catalog'
+AS $service$
+DECLARE actor record; v_current jsonb; new_sentence text; new_due_date date;
+BEGIN
+ SELECT * INTO actor FROM atlas.bind_private_owner_task_service_v1(p_token_hash,'personal.task.update');
+ IF NOT coalesce(p_change_sentence,false) AND NOT coalesce(p_change_due_date,false)
+  OR p_change_sentence IS NULL OR p_change_due_date IS NULL
+  OR p_change_sentence AND p_new_sentence IS NULL
+  OR NOT p_change_sentence AND p_new_sentence IS NOT NULL
+  OR NOT p_change_due_date AND p_new_due_date IS NOT NULL THEN
+  RAISE EXCEPTION 'One exact Task change required' USING ERRCODE='22023';
+ END IF;
+ v_current:=atlas.read_personal_task_text_date_self_api_v1(p_task_id);
+ IF v_current IS NULL OR coalesce((v_current->>'canEdit')::boolean,false) IS NOT TRUE THEN
+  RAISE EXCEPTION 'Task is not editable in this authority' USING ERRCODE='42501';
+ END IF;
+ new_sentence:=CASE WHEN p_change_sentence THEN p_new_sentence ELSE v_current->>'sentence' END;
+ new_due_date:=CASE WHEN p_change_due_date THEN p_new_due_date ELSE nullif(v_current->>'dueDate','')::date END;
+ RETURN atlas.amend_personal_task_text_date_self_api_v1(p_task_id,p_expected_revision,new_sentence,new_due_date);
+END
+$service$;
+REVOKE ALL ON FUNCTION public.shared_atlas_personal_task_update_service_v1(text,uuid,bigint,boolean,text,boolean,date) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.shared_atlas_personal_task_update_service_v1(text,uuid,bigint,boolean,text,boolean,date) TO service_role;
+
+CREATE FUNCTION public.shared_atlas_personal_task_completion_service_v1(p_token_hash text,p_task_id uuid,p_done boolean)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='pg_catalog'
+AS $service$
+DECLARE actor record;
+BEGIN
+ SELECT * INTO actor FROM atlas.bind_private_owner_task_service_v1(p_token_hash,'personal.task.set_completion');
+ RETURN atlas.set_atlas_task_done_self_api_v1(p_task_id,p_done);
+END
+$service$;
+REVOKE ALL ON FUNCTION public.shared_atlas_personal_task_completion_service_v1(text,uuid,boolean) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.shared_atlas_personal_task_completion_service_v1(text,uuid,boolean) TO service_role;
+
+CREATE FUNCTION public.shared_atlas_personal_task_remove_service_v1(p_token_hash text,p_task_id uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='pg_catalog'
+AS $service$
+DECLARE actor record;
+BEGIN
+ SELECT * INTO actor FROM atlas.bind_private_owner_task_service_v1(p_token_hash,'personal.task.remove');
+ RETURN atlas.delete_unlinked_personal_task_self_api_v1(p_task_id);
+END
+$service$;
+REVOKE ALL ON FUNCTION public.shared_atlas_personal_task_remove_service_v1(text,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.shared_atlas_personal_task_remove_service_v1(text,uuid) TO service_role;
+
 
 COMMIT;
