@@ -107,6 +107,14 @@ required = [
     'Checkout held canonical recurrence correction',
     'path: recurrence-correction',
     'candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/candidate.sql',
+    'Production schema validation request: Atlas Person/day correspondence and fit signed current-schema',
+    'atlas_person_day_correspondence_and_fit_signed_clone_only_v1',
+    '7ad60b3e5a5b35a2c1275ff0531ea0057f5c47db',
+    'e8796142cd9856dd01b4a07346d789c044f23011',
+    '9296a825d63e14316012837bb74944e47b569e23',
+    '78e2dcccd75d9634a4b736eac9b6de7b8ae0c7ed',
+    'PERSON_DAY_ARBITRATION_PROBE',
+    'person_day_arbitration_probe',
     'd81fafd42e4165104f393226d24c3ed4825fe323',
     '90a7489ff0b032db091581b473b159d32e0881f9',
 ]
@@ -137,6 +145,10 @@ harness_required = [
     'signed_connected_work_prerequisite_probe',
     'validate-atlas-connected-work-prerequisite-signed-http.py',
     'signed-connected-work-prerequisite.log',
+    '--person-day-arbitration-probe',
+    'validate_signed_person_day_arbitration.py',
+    'person-day-signed-receipt.json',
+    'person_day_arbitration_probe',
 ]
 for fragment in harness_required:
     if fragment not in harness:
