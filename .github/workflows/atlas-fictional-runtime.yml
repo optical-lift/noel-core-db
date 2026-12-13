@@ -4,13 +4,14 @@ on:
     paths:
       - '.github/workflows/atlas-fictional-runtime.yml'
       - 'scripts/atlas_fictional_runtime.py'
-            - 'scripts/atlas-fictional-browser_test.mjs'
+      - 'scripts/atlas-fictional-browser_test.mjs'
       - 'scripts/atlas-fictional-schema-restore.sh'
       - 'scripts/atlas-fictional-schema-sanitize.py'
       - 'scripts/test_atlas-fictional-schema-sanitize.py'
       - 'scripts/test_atlas-fictional-runtime-contract.py'
       - 'scripts/atlas-fictional-request-parser.py'
       - 'scripts/test_atlas-fictional-request-parser.py'
+      - 'scripts/test_atlas-fictional-workflow.py'
   issues:
     types: [opened, edited, reopened]
 permissions:
@@ -30,10 +31,11 @@ jobs:
       - name: Verify fictional runtime source contract
         run: |
           set -euo pipefail
-          python3 -m py_compile scripts/atlas_fictional_runtime.py scripts/test_atlas-fictional-runtime-contract.py scripts/atlas-fictional-request-parser.py scripts/test_atlas-fictional-request-parser.py
-          python3 -m unittest -v scripts/test_atlas-fictional-request-parser.py scripts/test_atlas-fictional-schema-sanitize.py
-          python3 -m unittest -v scripts/test_atlas-fictional-request-parser.py scripts/test_atlas-fictional-schema-sanitize.py
-          python3 scripts/test_atlas-fictional-runtime-contract.py
+          python3 -m venv "$RUNNER_TEMP/runtime-contract-venv"
+          "$RUNNER_TEMP/runtime-contract-venv/bin/pip" install --quiet PyYAML==6.0.2
+          "$RUNNER_TEMP/runtime-contract-venv/bin/python" -m py_compile scripts/atlas_fictional_runtime.py scripts/test_atlas-fictional-runtime-contract.py scripts/atlas-fictional-request-parser.py scripts/test_atlas-fictional-request-parser.py scripts/atlas-fictional-schema-sanitize.py scripts/test_atlas-fictional-schema-sanitize.py scripts/test_atlas-fictional-workflow.py
+          "$RUNNER_TEMP/runtime-contract-venv/bin/python" -m unittest -v scripts/test_atlas-fictional-request-parser.py scripts/test_atlas-fictional-schema-sanitize.py scripts/test_atlas-fictional-workflow.py
+          "$RUNNER_TEMP/runtime-contract-venv/bin/python" scripts/test_atlas-fictional-runtime-contract.py
           node --check scripts/atlas-fictional-browser_test.mjs
           bash -n scripts/atlas-fictional-schema-restore.sh
 
@@ -205,7 +207,7 @@ jobs:
           ATLAS_HOUSEHOLD_INVITATION_ACCEPT_RPC: household_identity_invite_accept_self_api_v1
         run: |
           set -euo pipefail
-          test -z "\${NOEL_CORE_DATABASE_URL:-}"
+          test -z "${NOEL_CORE_DATABASE_URL:-}"
           test ! -e "$RUNNER_TEMP/atlas-schema-capture"
           test ! -e "$HOME/.docker/config.json"
           python3 scripts/atlas_fictional_runtime.py
