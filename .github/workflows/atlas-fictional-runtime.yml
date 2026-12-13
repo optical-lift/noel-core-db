@@ -193,20 +193,24 @@ jobs:
           anon_key="${runtime_values[1]}"
           test "$api_url" = "http://127.0.0.1:54321"
           test -n "$anon_key"
-          curl --fail --silent --show-error "$api_url/auth/v1/health" >/dev/null
-          curl --fail --silent --show-error "$api_url/rest/v1/" --header "apikey: $anon_key" >/dev/null
-          mailpit_ready=0
-          for attempt in $(seq 1 30); do
-            if curl --fail --silent --show-error "http://127.0.0.1:54324/api/v1/messages?limit=1" >/dev/null 2>&1; then
-              mailpit_ready=1
-              break
-            fi
-            sleep 2
-          done
-          if [[ "$mailpit_ready" != 1 ]]; then
-            echo "Local Mailpit API did not become ready."
-            exit 1
-          fi
+          wait_http_200() {
+            local name="$1"
+            local url="$2"
+            shift 2
+            local status=""
+            for attempt in $(seq 1 30); do
+              status="$(curl --silent --output /dev/null --write-out '%{http_code}' "$@" "$url" 2>/dev/null || true)"
+              if [[ "$status" == "200" ]]; then
+                return 0
+              fi
+              sleep 2
+            done
+            echo "Local $name endpoint did not become ready with HTTP 200." >&2
+            return 1
+          }
+          wait_http_200 "Supabase Auth" "$api_url/auth/v1/health"
+          wait_http_200 "Supabase REST" "$api_url/rest/v1/" --header "apikey: $anon_key"
+          wait_http_200 "Mailpit" "http://127.0.0.1:54324/api/v1/messages?limit=1"
           printf 'NEXT_PUBLIC_SUPABASE_URL=%s\n' "$api_url" >> "$GITHUB_ENV"
           printf 'NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=%s\n' "$anon_key" >> "$GITHUB_ENV"
           printf 'ATLAS_DISPOSABLE_SUPABASE_URL=%s\n' "$api_url" >> "$GITHUB_ENV"
