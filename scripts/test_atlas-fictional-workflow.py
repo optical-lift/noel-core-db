@@ -59,18 +59,18 @@ class FictionalWorkflowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             path=Path(temp)/"local.env"
             for content in (
-                'API_URL="http://127.0.0.1:54321"\\nANON_KEY="fictional-anon-key"\\n',
-                'API_URL=http://127.0.0.1:54321\\nANON_KEY=fictional-anon-key\\n',
+                'API_URL="http://127.0.0.1:54321"\nANON_KEY="fictional-anon-key"\n',
+                'API_URL=http://127.0.0.1:54321\nANON_KEY=fictional-anon-key\n',
             ):
                 path.write_text(content)
                 parsed=subprocess.run(["python3",str(helper),str(path)],capture_output=True,text=True)
                 self.assertEqual(parsed.returncode,0,parsed.stderr)
                 self.assertEqual(parsed.stdout.splitlines(),
                                  ["http://127.0.0.1:54321","fictional-anon-key"])
-            path.write_text('API_URL="http://127.0.0.1:54321"\\n')
+            path.write_text('API_URL="http://127.0.0.1:54321"\n')
             missing=subprocess.run(["python3",str(helper),str(path)],capture_output=True,text=True)
             self.assertNotEqual(missing.returncode,0)
-            path.write_text('API_URL="http://127.0.0.1:54322"\\nANON_KEY="fictional-anon-key"\\n')
+            path.write_text('API_URL="http://127.0.0.1:54322"\nANON_KEY="fictional-anon-key"\n')
             wrong_url=subprocess.run(["python3",str(helper),str(path)],capture_output=True,text=True)
             self.assertNotEqual(wrong_url.returncode,0)
 
