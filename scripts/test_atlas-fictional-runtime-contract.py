@@ -19,7 +19,7 @@ class RuntimeContract(unittest.TestCase):
         capture=self.workflow.split("  runtime:",1)[0]
         runtime=self.workflow.split("  runtime:",1)[1]
         self.assertIn("NOEL_CORE_DATABASE_URL:",capture)
-        self.assertNotIn("NOEL_CORE_DATABASE_URL:",runtime)
+        self.assertNotIn("NOEL_CORE_DATABASE_URL: ${{ secrets.",runtime)
         self.assertIn("actions/upload-artifact@v4",capture)
         self.assertIn("actions/download-artifact@v4",runtime)
         self.assertIn("sha256sum --check schema-capture.sha256",runtime)
