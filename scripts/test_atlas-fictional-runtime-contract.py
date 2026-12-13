@@ -7,9 +7,11 @@ class RuntimeContract(unittest.TestCase):
         self.workflow=(ROOT/".github/workflows/atlas-fictional-runtime.yml").read_text()
         self.runner=(ROOT/"scripts/atlas_fictional_runtime.py").read_text()
         self.browser=(ROOT/"scripts/atlas-fictional-browser_test.mjs").read_text()
+        self.request_parser=(ROOT/"scripts/atlas-fictional-request-parser.py").read_text()
     def test_exact_source_and_protected_environment(self):
-        for marker in ("environment: production","a18118e0d475bc26d0d2bc18285cd84ad75869df","NOEL_CORE_DATABASE_URL:","ATLAS_ROLES_DUMP:","ATLAS_SCHEMA_DUMP:"):
+        for marker in ("environment: production","NOEL_CORE_DATABASE_URL:","ATLAS_ROLES_DUMP:","ATLAS_SCHEMA_DUMP:"):
             self.assertIn(marker,self.workflow)
+        self.assertIn("a18118e0d475bc26d0d2bc18285cd84ad75869df",self.request_parser)
         self.assertNotIn("--schema-only",self.workflow)
         self.assertIn("scripts/atlas-fictional-browser_test.mjs",self.workflow)
         self.assertEqual(self.workflow.count("ATLAS_HOUSEHOLD_WRITER_URL:"),1)
@@ -25,7 +27,7 @@ class RuntimeContract(unittest.TestCase):
     def test_runtime_requires_distinct_canonical_stages(self):
         for name in ("ATLAS_COMPLIMENTARY_ADMISSION_RPC","ATLAS_PERSON_VERIFY_RPC","ATLAS_HOUSEHOLD_INVITATION_PREVIEW_RPC","ATLAS_HOUSEHOLD_INVITATION_ACCEPT_RPC","ATLAS_HOUSEHOLD_INVITATION_TOKEN"):
             self.assertIn(name,self.runner)
-        self.assertIn("state") ; self.assertIn("hasPrincipal",self.runner)
+        self.assertIn("state",self.runner) ; self.assertIn("hasPrincipal",self.runner)
         for marker in ("identity_receipt","household_receipt","runtime-receipt"):
             self.assertIn(marker,self.runner)
     def test_browser_requires_actual_home_contract(self):
