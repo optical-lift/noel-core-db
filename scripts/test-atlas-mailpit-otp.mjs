@@ -4,6 +4,11 @@ import { mailpitMessageHasRecipient, mailpitOtpFromMessage } from "./atlas-mailp
 
 const recipient = "fictional.home@example.invalid";
 
+function assertExtracted(detail, expected) {
+  const actual = mailpitOtpFromMessage(detail);
+  if (actual !== expected) throw new Error("Mailpit OTP extraction did not match the synthetic fixture");
+}
+
 test("matches only an exact Mailpit To address", () => {
   const message = { To: [{ Name: "Fictional Person", Address: recipient }] };
   assert.equal(mailpitMessageHasRecipient(message, recipient.toUpperCase()), true);
@@ -17,20 +22,20 @@ test("extracts the fictional Supabase email verification token from Mailpit Text
     Text: "Enter your verification code: 123456",
     HTML: "<p>Verification code: 123456</p>",
   };
-  assert.equal(mailpitOtpFromMessage(detail), "123456");
+  assertExtracted(detail, "123456");
 });
 
 test("accepts the Atlas verification contract of six through ten digits", () => {
   for (const token of ["123456", "1234567890"]) {
-    assert.equal(mailpitOtpFromMessage({ Text: `Your sign-in code is ${token}` }), token);
+    assertExtracted({ Text: `Your sign-in code is ${token}` }, token);
   }
 });
 
 test("uses the HTML body when Text is empty and decodes harmless markup", () => {
-  assert.equal(mailpitOtpFromMessage({
+  assertExtracted({
     Text: "",
     HTML: "<p>Your one-time code is:</p><strong>12345678</strong>",
-  }), "12345678");
+  }, "12345678");
 });
 
 test("rejects conflicting labeled tokens without disclosing either token", () => {
