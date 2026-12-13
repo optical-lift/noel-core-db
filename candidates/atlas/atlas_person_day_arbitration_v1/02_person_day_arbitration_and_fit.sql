@@ -39,6 +39,7 @@ DECLARE
   v_adjustments integer := 0;
   v_other_unplaced integer := 0;
   v_other_on_day integer := 0;
+  v_attention_sequence jsonb := '[]'::jsonb;
   v_state text;
 BEGIN
   IF auth.uid() IS NULL THEN
@@ -135,12 +136,77 @@ BEGIN
     v_state := 'window_candidate_from_recorded_blocks';
   END IF;
 
+  WITH entries AS (
+    SELECT
+      'household_event'::text AS source_kind,
+      item->>'sourceId' AS source_id,
+      item->>'title' AS title,
+      nullif(item->>'startsAt','')::timestamptz AS known_time,
+      jsonb_build_object(
+        'sourceKind','household_event','sourceId',item->>'sourceId','title',item->>'title',
+        'startsAt',item->'startsAt','endsAt',item->'endsAt',
+        'floorClass',item->'floorClass','protectionLevel',item->'protectionLevel',
+        'orderingBasis','recorded_fixed_or_capacity_block_interval',
+        'priorityRank',null
+      ) AS entry
+    FROM jsonb_array_elements(coalesce(v_context->'fixedHouseholdEvents','[]'::jsonb)) item
+    UNION ALL
+    SELECT
+      'household_rhythm',item->>'sourceId',item->>'title',
+      nullif(item->>'windowStart','')::timestamptz,
+      jsonb_build_object(
+        'sourceKind','household_rhythm','sourceId',item->>'sourceId','title',item->>'title',
+        'windowStart',item->'windowStart','windowEnd',item->'windowEnd',
+        'expectedMinutes',item->'expectedMinutes','floorClass',item->'floorClass',
+        'orderingBasis','recorded_household_window','priorityRank',null
+      )
+    FROM jsonb_array_elements(coalesce(v_context->'activeHouseholdRhythms','[]'::jsonb)) item
+    UNION ALL
+    SELECT
+      'owner_obligation',item->>'sourceId',item->>'title',
+      coalesce(nullif(item->>'fixedAt','')::timestamptz,
+               nullif(item->>'mustBeginBy','')::timestamptz,
+               nullif(item->>'mustFinishBy','')::timestamptz),
+      jsonb_build_object(
+        'sourceKind','owner_obligation','sourceId',item->>'sourceId','title',item->>'title',
+        'fixedAt',item->'fixedAt','mustBeginBy',item->'mustBeginBy',
+        'mustFinishBy',item->'mustFinishBy','preferredWindow',item->'preferredWindow',
+        'expectedMinutes',item->'expectedMinutes','protectionLevel',item->'protectionLevel',
+        'orderingBasis',CASE WHEN item->>'fixedAt' IS NOT NULL THEN 'recorded_fixed_time'
+          WHEN item->>'mustFinishBy' IS NOT NULL THEN 'recorded_start_or_deadline'
+          ELSE 'recorded_obligation_window' END,
+        'priorityRank',null
+      )
+    FROM jsonb_array_elements(coalesce(v_context->'inWindowOwnerObligations','[]'::jsonb)) item
+    UNION ALL
+    SELECT
+      'canonical_work_responsibility',item->>'canonicalWorkItemId',item->>'canonicalWorkItemId',
+      NULL::timestamptz,
+      jsonb_build_object(
+        'sourceKind','canonical_work_responsibility',
+        'canonicalWorkItemId',item->>'canonicalWorkItemId',
+        'responsibilityAllocationId',item->>'responsibilityAllocationId',
+        'currentPlanId',item->>'currentPlanId','plannedServiceDate',item->'plannedServiceDate',
+        'dayCorrespondence',item->>'dayCorrespondence',
+        'durationState','unknown_unless_supplied_for_this_fit_request',
+        'orderingBasis','recorded_work_responsibility_and_date_only_plan',
+        'priorityRank',null
+      )
+    FROM jsonb_array_elements(coalesce(v_context->'activeCanonicalWorkResponsibilities','[]'::jsonb)) item
+  )
+  SELECT coalesce(jsonb_agg(entry ORDER BY known_time NULLS LAST,source_kind,source_id),'[]'::jsonb)
+    INTO v_attention_sequence
+  FROM entries;
+
   RETURN jsonb_build_object(
     'ok',true,
     'contractVersion','personal_day_arbitration_and_fit_self_api_v1',
     'personEntityId',v_person,'principalId',v_principal,
     'serviceDate',p_service_date,'timezone',v_context->>'timezone',
     'target',v_target,
+    'commonAttentionSequence',v_attention_sequence,
+    'commonAttentionSequenceBasis','chronological_order_of_recorded_time_constraints_then_date_only_responsibilities',
+    'priorityRankingState','not_ranked_without_source_priority_evidence',
     'arbitrationInputs',jsonb_build_object(
       'fixedHouseholdEvents',v_context->'fixedHouseholdEvents',
       'activeHouseholdRhythms',v_context->'activeHouseholdRhythms',
