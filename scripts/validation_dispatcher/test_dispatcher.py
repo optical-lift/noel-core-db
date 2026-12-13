@@ -37,7 +37,7 @@ class DispatcherPrototypeTests(unittest.TestCase):
         for role, path, data in (("candidate", "candidate.sql", b"select 1;\n"),
                                  ("migration", "migration.sql", b"begin; select 1; commit;\n"),
                                  ("fixture", "fixture.sql", b"-- fictional fixture\n"),
-                                 ("proof", "proof.py", b"# signed witness pin\n")):
+                                 ("proof", "proof.py", b"-- signed witness pin\n")):
             (self.package / "payload" / path).write_bytes(data)
             self.manifest[role] = {"repository": "optical-lift/noel-core-db", "commit": "a"*40,
                                    "path": path, "blob_sha": "b"*40,
