@@ -50,30 +50,7 @@ $written_object$;
 REVOKE ALL ON FUNCTION transcript_core.require_verified_written_object_v1(uuid,uuid,text,bigint)
  FROM PUBLIC,anon,authenticated,service_role;
 
-
-
--- Signed editor read for the native exporter. It selects the exact revision
--- already attached to the production; it does not bind WNPH identity or rights.
-CREATE FUNCTION public.transcript_core_written_export_snapshot_self_api_v1(
- p_production uuid,p_revision uuid
-) RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
-SET search_path TO pg_catalog AS $written_snapshot$
-DECLARE uid uuid; claims jsonb; sid uuid; workspace uuid; revision_hash text;
- title text; units jsonb; units_sha text;
-BEGIN
- uid:=auth.uid(); claims:=auth.jwt();
- IF uid IS NULL OR claims->>'role' IS DISTINCT FROM 'authenticated'
-  OR coalesce(claims->>'is_anonymous','true')<>'false'
-  OR coalesce(claims->>'session_id','') !~ '^[a-f0-9-]{36} in the
--- exact selected production's private written namespace. Staging is not custody.
-CREATE FUNCTION transcript_core.written_render_storage_authorized_self_v1(
- p_bucket text,p_name text
-) RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER
-SET search_path TO pg_catalog AS $written_upload$
-DECLARE uid uuid; claims jsonb; sid uuid; w uuid; p uuid;
-BEGIN
- IF p_bucket IS DISTINCT FROM 'transcript-core-generated-renders' OR p_name IS NULL OR
-  p_name !~ '^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}/written/[0-9a-f]{64}\.pdf (
+CREATE TABLE transcript_core.written_delivery_packages_v1 (
  package_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
  operation_request_id uuid NOT NULL,
  workspace_id uuid NOT NULL REFERENCES transcript_core.workspaces(id) ON DELETE RESTRICT,
@@ -406,8 +383,127 @@ GRANT EXECUTE ON FUNCTION transcript_core_callback_v1.private_admit_radio_writte
  uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid,text,text,text,text,bigint,text,jsonb)
  TO transcript_core_private_callback_executor_v1;
 
--- Fixed callback resolves the current Storage object identity internally. The
--- credentialed host cannot nominate an unrelated object or version.
+
+-- Signed editor read for exactly the native manuscript revision selected by the
+-- production. This returns a rendering snapshot only; it does not bind rights
+-- or approve publication.
+CREATE FUNCTION public.transcript_core_written_export_snapshot_self_api_v1(
+ p_production uuid,p_revision uuid
+) RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
+SET search_path TO pg_catalog AS $written_snapshot$
+DECLARE uid uuid; claims jsonb; sid uuid; exp_epoch bigint; workspace uuid;
+ revision_hash text; title text; units jsonb; units_sha text;
+BEGIN
+ uid:=auth.uid(); claims:=auth.jwt();
+ IF uid IS NULL OR claims->>'role' IS DISTINCT FROM 'authenticated'
+  OR coalesce(claims->>'is_anonymous','true')<>'false'
+  OR coalesce(claims->>'session_id','') !~ '^[a-f0-9-]{36}$'
+  OR coalesce(claims->>'exp','') !~ '^[0-9]{1,12}$'
+ THEN RAISE EXCEPTION 'current signed manuscript session required' USING ERRCODE='42501'; END IF;
+ sid:=(claims->>'session_id')::uuid; exp_epoch:=(claims->>'exp')::bigint;
+ IF exp_epoch<=extract(epoch FROM statement_timestamp()) THEN
+  RAISE EXCEPTION 'current signed manuscript session required' USING ERRCODE='42501'; END IF;
+ PERFORM 1 FROM auth.users u JOIN auth.sessions s ON s.user_id=u.id
+ WHERE u.id=uid AND s.id=sid AND u.deleted_at IS NULL
+  AND u.email_confirmed_at IS NOT NULL
+  AND (u.banned_until IS NULL OR u.banned_until<=statement_timestamp())
+  AND (s.not_after IS NULL OR s.not_after>statement_timestamp());
+ IF NOT FOUND THEN RAISE EXCEPTION 'current signed manuscript session required' USING ERRCODE='42501'; END IF;
+ SELECT p.workspace_id,mr.content_hash,md.title
+ INTO workspace,revision_hash,title
+ FROM transcript_core.productions p
+ JOIN transcript_core.production_sources ps ON ps.production_id=p.id
+  AND ps.manuscript_revision_id=p_revision AND ps.script_revision_id IS NULL
+ JOIN transcript_core.manuscript_revisions mr ON mr.id=ps.manuscript_revision_id
+ JOIN transcript_core.manuscript_documents md ON md.id=mr.manuscript_document_id
+ WHERE p.id=p_production AND p.status<>'archived' AND md.workspace_id=p.workspace_id;
+ IF workspace IS NULL THEN RAISE EXCEPTION 'selected native manuscript revision required' USING ERRCODE='42501'; END IF;
+ PERFORM 1 FROM transcript_core.workspace_memberships m
+ WHERE m.workspace_id=workspace AND m.user_id=uid AND m.role IN ('owner','editor');
+ IF NOT FOUND THEN RAISE EXCEPTION 'current manuscript editor required' USING ERRCODE='42501'; END IF;
+ SELECT coalesce(jsonb_agg(jsonb_build_object(
+  'sequence',n.sequence,'chapterTitle',n.chapter_title,'text',n.text
+ ) ORDER BY n.sequence),'[]'::jsonb),
+ encode(sha256(convert_to(coalesce(jsonb_agg(jsonb_build_object(
+  'sequence',n.sequence,'kind',n.unit_kind,'chapterKey',n.chapter_key,
+  'chapterTitle',n.chapter_title,'povKey',n.pov_key,'povDisplayName',n.pov_display_name,
+  'text',n.text,'sourceAnchor',n.source_anchor) ORDER BY n.sequence)::text,'[]'),'UTF8')),'hex')
+ INTO units,units_sha FROM transcript_core.narration_units n
+ WHERE n.manuscript_revision_id=p_revision;
+ RETURN jsonb_build_object('productionId',p_production,'manuscriptRevisionId',p_revision,
+  'workspaceId',workspace,'sourceRevisionSha256',revision_hash,
+  'unitSnapshotSha256',units_sha,'title',title,'units',units,
+  'publication_approved',false);
+END
+$written_snapshot$;
+REVOKE ALL ON FUNCTION public.transcript_core_written_export_snapshot_self_api_v1(uuid,uuid)
+ FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION public.transcript_core_written_export_snapshot_self_api_v1(uuid,uuid)
+ TO authenticated;
+
+-- Editors may stage immutable, content-addressed PDFs in a production-specific
+-- private namespace. Staging confers no verified custody or Radio admission.
+CREATE FUNCTION transcript_core.written_render_storage_authorized_self_v1(
+ p_bucket text,p_name text
+) RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER
+SET search_path TO pg_catalog AS $written_storage_auth$
+DECLARE uid uuid; claims jsonb; sid uuid; workspace uuid; production uuid;
+BEGIN
+ IF p_bucket IS DISTINCT FROM 'transcript-core-generated-renders' OR p_name IS NULL
+  OR p_name !~ '^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}/written/[0-9a-f]{64}\.pdf$'
+ THEN RETURN false; END IF;
+ uid:=auth.uid(); claims:=auth.jwt();
+ IF uid IS NULL OR claims->>'role' IS DISTINCT FROM 'authenticated'
+  OR coalesce(claims->>'is_anonymous','true')<>'false'
+  OR coalesce(claims->>'session_id','') !~ '^[a-f0-9-]{36}$'
+  OR coalesce(claims->>'exp','') !~ '^[0-9]{1,12}$' THEN RETURN false; END IF;
+ IF (claims->>'exp')::bigint<=extract(epoch FROM statement_timestamp()) THEN RETURN false; END IF;
+ sid:=(claims->>'session_id')::uuid;
+ workspace:=split_part(p_name,'/',1)::uuid; production:=split_part(p_name,'/',2)::uuid;
+ RETURN EXISTS(
+  SELECT 1 FROM auth.users u JOIN auth.sessions s ON s.user_id=u.id
+  JOIN transcript_core.workspace_memberships m ON m.user_id=u.id
+  JOIN transcript_core.productions p ON p.id=production AND p.workspace_id=workspace
+  JOIN transcript_core.production_sources ps ON ps.production_id=p.id
+  JOIN transcript_core.manuscript_revisions mr ON mr.id=ps.manuscript_revision_id
+  JOIN transcript_core.manuscript_documents md ON md.id=mr.manuscript_document_id
+  JOIN transcript_core.assets a ON a.id=mr.source_asset_id
+  JOIN storage.buckets b ON b.id=p_bucket AND b.public IS FALSE
+  WHERE u.id=uid AND u.deleted_at IS NULL AND u.email_confirmed_at IS NOT NULL
+   AND (u.banned_until IS NULL OR u.banned_until<=statement_timestamp())
+   AND s.id=sid AND (s.not_after IS NULL OR s.not_after>statement_timestamp())
+   AND m.workspace_id=workspace AND m.role IN ('owner','editor')
+   AND p.status<>'archived' AND ps.script_revision_id IS NULL
+   AND md.workspace_id=workspace AND a.workspace_id=workspace
+   AND a.provenance_class='manuscript_source'
+   AND a.storage_bucket='transcript-core-script-sources');
+END
+$written_storage_auth$;
+REVOKE ALL ON FUNCTION transcript_core.written_render_storage_authorized_self_v1(text,text)
+ FROM PUBLIC,anon,service_role;
+GRANT EXECUTE ON FUNCTION transcript_core.written_render_storage_authorized_self_v1(text,text)
+ TO authenticated;
+CREATE POLICY transcript_core_written_render_insert_v1 ON storage.objects
+ FOR INSERT TO authenticated WITH CHECK (
+  transcript_core.written_render_storage_authorized_self_v1(bucket_id,name));
+CREATE POLICY transcript_core_written_render_read_guard_v1 ON storage.objects
+ AS RESTRICTIVE FOR SELECT TO authenticated USING (
+  bucket_id IS DISTINCT FROM 'transcript-core-generated-renders'
+  OR split_part(name,'/',3) IS DISTINCT FROM 'written'
+  OR transcript_core.written_render_storage_authorized_self_v1(bucket_id,name));
+CREATE POLICY transcript_core_written_render_update_guard_v1 ON storage.objects
+ AS RESTRICTIVE FOR UPDATE TO authenticated USING (
+  bucket_id IS DISTINCT FROM 'transcript-core-generated-renders'
+  OR split_part(name,'/',3) IS DISTINCT FROM 'written') WITH CHECK (
+  bucket_id IS DISTINCT FROM 'transcript-core-generated-renders'
+  OR split_part(name,'/',3) IS DISTINCT FROM 'written');
+CREATE POLICY transcript_core_written_render_delete_guard_v1 ON storage.objects
+ AS RESTRICTIVE FOR DELETE TO authenticated USING (
+  bucket_id IS DISTINCT FROM 'transcript-core-generated-renders'
+  OR split_part(name,'/',3) IS DISTINCT FROM 'written');
+
+
+
 CREATE FUNCTION transcript_core_callback_v1.private_admit_radio_written_pdf_by_path_v1(
  p_ledger uuid,p_production uuid,p_revision uuid,
  p_work uuid,p_expression uuid,p_manifestation uuid,p_request_id uuid,
