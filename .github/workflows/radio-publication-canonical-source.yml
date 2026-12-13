@@ -108,13 +108,12 @@ jobs:
           swiftc host/moonwell/keychain_secret.swift -o "$helper"
           codesign --force --sign - "$helper"
           codesign --verify --strict "$helper"
-          service="com.titus-radio.ci-test.${GITHUB_RUN_ID}"
-          account="roundtrip"
-          fixture="fictional-keychain-roundtrip-${GITHUB_RUN_ID}"
-          cleanup() { "$helper" delete "$service" "$account" >/dev/null 2>&1 || true; }
+          account="producer-session:00000000-0000-4000-8000-000000000001"
+          fixture='{"session_id":"00000000-0000-4000-8000-000000000001","access_token":"fictional-access","refresh_token":"fictional-refresh","expires_at":"2099-01-01T00:00:00+00:00"}'
+          cleanup() { "$helper" delete "$account" >/dev/null 2>&1 || true; }
           trap cleanup EXIT
-          printf '%s' "$fixture" | "$helper" set "$service" "$account"
-          returned="$("$helper" get "$service" "$account")"
+          printf '%s' "$fixture" | "$helper" set "$account"
+          returned="$("$helper" get "$account")"
           test "$returned" = "$fixture"
           cleanup
           trap - EXIT
