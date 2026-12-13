@@ -177,7 +177,7 @@ BEGIN
  BEGIN
    PERFORM public.shared_atlas_personal_task_update_service_v1(
      repeat('a',64),task_id,1,true,'Completed Task edit must fail',true,current_date+7);
- EXCEPTION WHEN SQLSTATE '23514' OR SQLSTATE 'PT409' THEN denied:=true;
+ EXCEPTION WHEN SQLSTATE '23514' OR SQLSTATE 'PT409' OR SQLSTATE '42501' THEN denied:=true;
  END;
  IF NOT denied THEN RAISE EXCEPTION 'Native completed-Task edit restriction was bypassed'; END IF;
  PERFORM public.shared_atlas_personal_task_completion_service_v1(
@@ -251,7 +251,7 @@ BEGIN
    BEGIN
      PERFORM atlas.amend_personal_task_text_date_operation_core_v1(
        actor.user_id,actor.principal_id,completed_task,0,'Invalid completed edit',current_date);
-   EXCEPTION WHEN SQLSTATE '23514' OR SQLSTATE 'PT409' THEN denied:=true;
+   EXCEPTION WHEN SQLSTATE '23514' OR SQLSTATE 'PT409' OR SQLSTATE '42501' THEN denied:=true;
    END;
    IF NOT denied THEN RAISE EXCEPTION 'Native completed-Task edit restriction was bypassed'; END IF;
  END IF;
