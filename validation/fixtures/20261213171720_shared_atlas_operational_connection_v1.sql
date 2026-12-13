@@ -18,7 +18,7 @@ INSERT INTO atlas.person_auth_credentials(person_id,credential_kind,auth_user_id
  ('e5210000-0000-4000-8000-000000000102','supabase_auth_user','e5210000-0000-4000-8000-000000000002','active','{"cloneFixture":"atlas_operational_task_v1"}');
 INSERT INTO atlas.principals(id,user_id,person_id,stable_key,name,status) VALUES
  ('e5210000-0000-4000-8000-000000000111','e5210000-0000-4000-8000-000000000001','e5210000-0000-4000-8000-000000000101','atlas-operational-task-validation-owner','Operational Task Validation Owner','active'),
- ('e5210000-0000-4000-8000-000000000112','e5210000-0000-4000-8000-000000000102','e5210000-0000-4000-8000-000000000102','atlas-operational-task-validation-other','Operational Task Validation Other','active');
+ ('e5210000-0000-4000-8000-000000000112','e5210000-0000-4000-8000-000000000002','e5210000-0000-4000-8000-000000000102','atlas-operational-task-validation-other','Operational Task Validation Other','active');
 INSERT INTO atlas.delegated_agent_carriers(id,stable_key,display_name,carrier_kind,provider_key,status,metadata) VALUES
  ('e5210000-0000-4000-8000-000000000201','chatgpt_atlas_private','ChatGPT private clone fixture','ai_agent','openai','active',
   jsonb_build_object('pluginId','plugin_asdk_app_sites_4c5c75d7fb808191a0f80e42ba2ce6e1','ownerPrincipalId','e5210000-0000-4000-8000-000000000111'));
