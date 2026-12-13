@@ -501,43 +501,43 @@ INSERT INTO atlas.agent_command_definitions
 VALUES
  ('operational.context.discover',1,'Read authenticated operational context','personal','read','none',
   NULL,NULL,NULL,'operational.context.discover.v1','active',
-  jsonb_build_object('contractVersion','atlas_delegated_command_transport_v1','additionalProperties',false),
+  jsonb_build_object('contractVersion','atlas_delegated_command_transport_v1','action','read','additionalProperties',false),
   jsonb_build_object('kind','principal','required',jsonb_build_array()),
   jsonb_build_object('serviceFunction','shared_atlas_operational_connection_context_service_v1','authority','standing_private_owner_connection_v1',
                      'receipt','atlas_operational_connection_context_v1')),
  ('personal.task.search',1,'Search my personal Tasks','personal','read','none',
   NULL,NULL,NULL,'personal.task.search.v1','active',
-  jsonb_build_object('contractVersion','atlas_personal_task_search_v1','additionalProperties',false),
+  jsonb_build_object('contractVersion','atlas_delegated_command_transport_v1','action','read','additionalProperties',false),
   jsonb_build_object('kind','principal','required',jsonb_build_array()),
   jsonb_build_object('serviceFunction','shared_atlas_personal_task_search_service_v1','authority','standing_private_owner_connection_v1',
                      'receipt','atlas_personal_task_search_v1')),
  ('personal.task.read',1,'Read my personal Task','personal','read','none',
   NULL,NULL,NULL,'personal.task.read.v1','active',
-  jsonb_build_object('contractVersion','atlas_personal_task_read_v1','additionalProperties',false),
+  jsonb_build_object('contractVersion','atlas_delegated_command_transport_v1','action','read','additionalProperties',false),
   jsonb_build_object('kind','principal','required',jsonb_build_array()),
   jsonb_build_object('serviceFunction','shared_atlas_personal_task_read_service_v1','authority','standing_private_owner_connection_v1',
                      'receipt','personal_task_text_date_read_v1')),
  ('personal.task.create',1,'Create a personal Task','personal','commit','none',
   NULL,NULL,NULL,'personal.task.create.v1','active',
-  jsonb_build_object('contractVersion','atlas_personal_task_create_v1','additionalProperties',false),
+  jsonb_build_object('contractVersion','atlas_delegated_command_transport_v1','action','create','additionalProperties',false),
   jsonb_build_object('kind','principal','required',jsonb_build_array()),
   jsonb_build_object('serviceFunction','shared_atlas_personal_task_create_service_v1','authority','standing_private_owner_connection_v1',
                      'receipt','atlas_task_create_v1')),
  ('personal.task.update',1,'Update or reschedule a personal Task','personal','commit','none',
   NULL,NULL,NULL,'personal.task.update.v1','active',
-  jsonb_build_object('contractVersion','atlas_personal_task_update_v1','additionalProperties',false),
+  jsonb_build_object('contractVersion','atlas_delegated_command_transport_v1','action','update','additionalProperties',false),
   jsonb_build_object('kind','principal','required',jsonb_build_array()),
   jsonb_build_object('serviceFunction','shared_atlas_personal_task_update_service_v1','authority','standing_private_owner_connection_v1',
                      'receipt','personal_task_text_date_amend_v1')),
  ('personal.task.set_completion',1,'Complete or reopen a personal Task','personal','commit','none',
   NULL,NULL,NULL,'personal.task.set_completion.v1','active',
-  jsonb_build_object('contractVersion','atlas_personal_task_set_completion_v1','additionalProperties',false),
+  jsonb_build_object('contractVersion','atlas_delegated_command_transport_v1','action','set_completion','additionalProperties',false),
   jsonb_build_object('kind','principal','required',jsonb_build_array()),
   jsonb_build_object('serviceFunction','shared_atlas_personal_task_completion_service_v1','authority','standing_private_owner_connection_v1',
                      'receipt','atlas_task_completion_v1')),
  ('personal.task.remove',1,'Permanently remove an eligible personal Task','personal','commit','none',
   NULL,NULL,NULL,'personal.task.remove.v1','active',
-  jsonb_build_object('contractVersion','atlas_personal_task_remove_v1','additionalProperties',false),
+  jsonb_build_object('contractVersion','atlas_delegated_command_transport_v1','action','remove','additionalProperties',false),
   jsonb_build_object('kind','principal','required',jsonb_build_array()),
   jsonb_build_object('serviceFunction','shared_atlas_personal_task_remove_service_v1','authority','standing_private_owner_connection_v1',
                      'receipt','personal_task_permanent_delete_v1'));
@@ -699,10 +699,14 @@ CREATE FUNCTION public.shared_atlas_personal_task_create_service_v1(
  p_token_hash text,p_sentence text,p_due_date date,p_source_action_id text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='pg_catalog'
 AS $service$
-DECLARE actor record;
+DECLARE actor record; result jsonb;
 BEGIN
  SELECT * INTO actor FROM atlas.bind_private_owner_task_service_v1(p_token_hash,'personal.task.create');
- RETURN atlas.create_atlas_task_self_api_v1(p_sentence,p_due_date,p_source_action_id);
+ result:=atlas.create_atlas_task_self_api_v1(p_sentence,p_due_date,p_source_action_id);
+ IF coalesce((result->>'ok')::boolean,false) IS NOT TRUE OR jsonb_typeof(result->'task')<>'object' THEN
+  RAISE EXCEPTION 'Canonical Task receipt unavailable' USING ERRCODE='PT409';
+ END IF;
+ RETURN jsonb_build_object('ok',true,'contractVersion','atlas_task_create_v1','task',result->'task');
 END
 $service$;
 REVOKE ALL ON FUNCTION public.shared_atlas_personal_task_create_service_v1(text,text,date,text) FROM PUBLIC,anon,authenticated,service_role;
@@ -738,10 +742,14 @@ GRANT EXECUTE ON FUNCTION public.shared_atlas_personal_task_update_service_v1(te
 CREATE FUNCTION public.shared_atlas_personal_task_completion_service_v1(p_token_hash text,p_task_id uuid,p_done boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='pg_catalog'
 AS $service$
-DECLARE actor record;
+DECLARE actor record; result jsonb;
 BEGIN
  SELECT * INTO actor FROM atlas.bind_private_owner_task_service_v1(p_token_hash,'personal.task.set_completion');
- RETURN atlas.set_atlas_task_done_self_api_v1(p_task_id,p_done);
+ result:=atlas.set_atlas_task_done_self_api_v1(p_task_id,p_done);
+ IF coalesce((result->>'ok')::boolean,false) IS NOT TRUE OR jsonb_typeof(result->'task')<>'object' THEN
+  RAISE EXCEPTION 'Canonical Task completion receipt unavailable' USING ERRCODE='PT409';
+ END IF;
+ RETURN result||jsonb_build_object('contractVersion','atlas_task_completion_v1');
 END
 $service$;
 REVOKE ALL ON FUNCTION public.shared_atlas_personal_task_completion_service_v1(text,uuid,boolean) FROM PUBLIC,anon,authenticated,service_role;
