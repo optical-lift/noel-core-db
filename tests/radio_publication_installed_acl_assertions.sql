@@ -17,26 +17,26 @@ BEGIN
  IF audio IS NULL OR written IS NULL OR rights_api IS NULL THEN
   RAISE EXCEPTION 'required canonical admission operation was not installed';
  END IF;
- IF NOT has_function_privilege('transcript_core_private_callback_executor_v1',audio,'EXECUTE')
+ IF EXISTS(SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE p.oid=audio AND a.grantee=0 AND a.privilege_type='EXECUTE')
+  OR NOT has_function_privilege('transcript_core_private_callback_executor_v1',audio,'EXECUTE')
   OR has_function_privilege('transcript_core_private_callback_runtime_v1',audio,'EXECUTE')
   OR has_function_privilege('transcript_core_moonwell_job_runtime_v1',audio,'EXECUTE')
-  OR has_function_privilege('PUBLIC',audio,'EXECUTE')
   OR has_function_privilege('anon',audio,'EXECUTE')
   OR has_function_privilege('authenticated',audio,'EXECUTE')
   OR has_function_privilege('service_role',audio,'EXECUTE')
  THEN RAISE EXCEPTION 'audio callback catalog privileges differ from restricted executor contract'; END IF;
- IF NOT has_function_privilege('transcript_core_private_callback_executor_v1',written,'EXECUTE')
+ IF EXISTS(SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE p.oid=written AND a.grantee=0 AND a.privilege_type='EXECUTE')
+  OR NOT has_function_privilege('transcript_core_private_callback_executor_v1',written,'EXECUTE')
   OR has_function_privilege('transcript_core_private_callback_runtime_v1',written,'EXECUTE')
   OR has_function_privilege('transcript_core_moonwell_job_runtime_v1',written,'EXECUTE')
-  OR has_function_privilege('PUBLIC',written,'EXECUTE')
   OR has_function_privilege('anon',written,'EXECUTE')
   OR has_function_privilege('authenticated',written,'EXECUTE')
   OR has_function_privilege('service_role',written,'EXECUTE')
  THEN RAISE EXCEPTION 'written callback catalog privileges differ from restricted executor contract'; END IF;
- IF NOT has_function_privilege('authenticated',rights_api,'EXECUTE')
+ IF EXISTS(SELECT 1 FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE p.oid=rights_api AND a.grantee=0 AND a.privilege_type='EXECUTE')
+  OR NOT has_function_privilege('authenticated',rights_api,'EXECUTE')
   OR has_function_privilege('anon',rights_api,'EXECUTE')
   OR has_function_privilege('service_role',rights_api,'EXECUTE')
-  OR has_function_privilege('PUBLIC',rights_api,'EXECUTE')
  THEN RAISE EXCEPTION 'rights API catalog privileges do not require authenticated caller'; END IF;
  IF NOT EXISTS(SELECT 1 FROM pg_proc p WHERE p.oid=audio AND p.prosecdef
    AND p.proowner='postgres'::regrole AND p.proconfig @> ARRAY['search_path=pg_catalog'])
