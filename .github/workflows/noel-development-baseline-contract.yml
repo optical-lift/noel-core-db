@@ -65,3 +65,49 @@ jobs:
           DO $$ BEGIN IF EXISTS (SELECT 1 FROM fictional.items) THEN RAISE EXCEPTION 'RLS denial failed'; END IF; END $$;
           RESET ROLE;
           SQL
+
+  supabase-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pinned local validation tools
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check pglast==8.7
+          sudo apt-get update -qq
+          sudo apt-get install -y postgresql-client
+          curl -fsSL https://github.com/supabase/cli/releases/download/v2.116.0/supabase_linux_amd64.tar.gz -o "$RUNNER_TEMP/supabase.tgz"
+          tar -xzf "$RUNNER_TEMP/supabase.tgz" -C "$RUNNER_TEMP" supabase
+          sudo install -m 0755 "$RUNNER_TEMP/supabase" /usr/local/bin/supabase
+          test "$(supabase --version | tail -n1)" = 2.116.0
+      - name: Authenticate read-only image pulls
+        env:
+          GHCR_USERNAME: ${{ github.actor }}
+          GHCR_TOKEN: ${{ github.token }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_USERNAME" --password-stdin
+      - name: Reuse actual canonical clone harness against fictional schema
+        run: |
+          set -euo pipefail
+          umask 077
+          root="$(mktemp -d)"
+          trap 'rm -rf "$root"' EXIT
+          mkdir "$root/input" "$root/diagnostics"
+          printf '%s\n' 'CREATE ROLE fictional_reader NOLOGIN;' >"$root/input/roles.sql"
+          printf '%s\n' 'CREATE SCHEMA atlas; CREATE TABLE atlas.work_items(id int); CREATE SCHEMA reality; CREATE TABLE reality.entities(id int); CREATE SCHEMA ledger; CREATE TABLE ledger.ledgers(id int);' >"$root/input/schema.sql"
+          pin="$(python scripts/noel_dev_baseline.py seal "$root/input" "$root/approved" --source-commit aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --acquisition-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --review-ref fictional-supabase-smoke)"
+          if ! bash scripts/noel-dev-baseline-smoke.sh "$root/approved" "$pin" "$root/diagnostics"; then
+            # Only this job uses explicitly fictional data; publish failure phase.
+            if test -f "$root/diagnostics/summary.md"; then cat "$root/diagnostics/summary.md"; fi
+            if test -f "$root/diagnostics/development-baseline-smoke.log"; then tail -n 60 "$root/diagnostics/development-baseline-smoke.log"; fi
+            exit 1
+          fi
+          test -s "$root/diagnostics/summary.md"

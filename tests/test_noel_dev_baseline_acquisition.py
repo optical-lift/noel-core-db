@@ -58,7 +58,7 @@ assert args[4] in ('--role-only','--file')
 assert '--data-only' not in args
 if '--role-only' in args:
     assert args[4:-1]==['--role-only','--file']
-    data='CREATE ROLE fictional_reader NOLOGIN;\\n'
+    data='CREATE ROLE fictional_reader NOLOGIN;\\n' if os.getenv('MOCK_ROLE_PASSWORD')!='1' else "CREATE ROLE fictional_reader PASSWORD 'fictional-password';\\n"
 else:
     assert args[4:-1]==['--file']
     data='CREATE SCHEMA fictional;\\n'
@@ -82,6 +82,12 @@ pathlib.Path(args[-1]).write_text(data)
                 sha,name=line.split()
                 self.assertEqual(hashlib.sha256(archive.extractfile(name).read()).hexdigest(),sha)
             self.assertEqual(archive.extractfile("controller.sha").read(),(PIN+"\n").encode())
+        shutil.rmtree(out)
+        denied=subprocess.run(["bash","-c",ACQUIRE],env={**env,"MOCK_ROLE_PASSWORD":"1"},capture_output=True)
+        self.assertNotEqual(denied.returncode,0)
+        self.assertFalse((out/"quarantine.tar.age").exists())
+        self.assertFalse(list(self.root.glob("noel-baseline-raw.*")))
+        self.assertNotIn(b"fictional-password",denied.stdout+denied.stderr)
 
 if __name__=="__main__":
     unittest.main()
