@@ -6,12 +6,14 @@ from pglast import parse_sql
 
 ROOT=Path(__file__).resolve().parents[3]
 SQL=ROOT/"candidates/atlas/atlas_person_day_arbitration_v1/01_person_day_commitment_correspondence.sql"
+FIT_SQL=ROOT/"candidates/atlas/atlas_person_day_arbitration_v1/02_person_day_arbitration_and_fit.sql"
 
 class PersonDayCorrespondenceContract(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.source=SQL.read_text(encoding="utf-8")
         cls.lower=cls.source.lower()
+        cls.fit_source=FIT_SQL.read_text(encoding="utf-8")
 
     def test_sql_parses_and_is_source_only(self):
         statements=parse_sql(self.source)
@@ -63,6 +65,37 @@ class PersonDayCorrespondenceContract(unittest.TestCase):
             self.assertNotIn(forbidden,function)
         self.assertIn("noContiguousWindowFit",self.source)
         self.assertIn("noPlacementAuthority",self.source)
+
+
+    def test_arbitration_and_contiguous_fit_are_executable_and_bounded(self):
+        parsed=parse_sql(self.fit_source)
+        self.assertGreaterEqual(len(parsed),8)
+        lower=self.fit_source.lower()
+        for marker in (
+            "atlas.personal_day_commitment_correspondence_self_api_v1(p_service_date)",
+            "atlas.principal_capacity_blocks_v1",
+            "atlas.principal_capacity_adjustments",
+            "range_agg(tstzrange",
+            "tstzmultirange",
+            "unknown_duration",
+            "no_contiguous_known_window",
+            "window_candidate_with_unarbitrated_work",
+            "'knownWindowCandidateIsNotPlacementAuthority',true",
+            "'noReservationOrPlanMutation',true",
+            "'externalCalendarCoverageEstablished',false",
+            "'dateOnlyPlansAreTimeIntervals',false",
+            "'nominalCapacityAdjustmentMinutesAreNotContiguousTime',true",
+        ):
+            self.assertIn(marker.lower(),lower)
+        body=self.fit_source.split("CREATE FUNCTION atlas.personal_day_arbitration_and_fit_self_api_v1(",1)[1].split("$function$;",1)[0].lower()
+        for forbidden in ("insert into atlas.work_", "update atlas.work_", "delete from atlas.work_"):
+            self.assertNotIn(forbidden,body)
+
+    def test_fit_rpc_is_authenticated_only(self):
+        self.assertIn("REVOKE ALL ON FUNCTION atlas.personal_day_arbitration_and_fit_self_api_v1(date,uuid,integer)",self.fit_source)
+        self.assertIn("FROM PUBLIC,anon,authenticated,service_role;",self.fit_source)
+        grants=re.findall(r"(?im)^grant\\s+execute\\s+on\\s+function\\s+([^\\n]+?)\\s+to\\s+([^;]+);",self.fit_source)
+        self.assertEqual(grants,[("public.personal_day_arbitration_and_fit_self_api_v1(date,uuid,integer)","authenticated")])
 
 if __name__=="__main__":
     unittest.main()
