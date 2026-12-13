@@ -94,4 +94,8 @@ class RuntimeContract(unittest.TestCase):
         self.assertIn("changed the pending invitation state",self.browser)
         self.assertIn("changed the affected Household member state",self.browser)
         self.assertIn('denial_invariants:"rhythm_invitation_member_state_unchanged"',self.browser)
+        self.assertIn('"principal_upsert_household_rhythm_api_v1"',self.browser)
+        self.assertIn("outsider care record crossed into the owner's canonical Household read",self.browser)
+        self.assertIn("owner care record crossed into the independent Person's canonical Household read",self.browser)
+        self.assertIn("care_record_isolation:",self.browser)
 if __name__=="__main__":unittest.main()
