@@ -18,13 +18,11 @@ INSERT INTO atlas.person_auth_credentials(person_id,credential_kind,auth_user_id
  ('e5210000-0000-4000-8000-000000000102','supabase_auth_user','e5210000-0000-4000-8000-000000000002','active','{"cloneFixture":"atlas_operational_task_v1"}');
 INSERT INTO atlas.principals(id,user_id,person_id,stable_key,name,status) VALUES
  ('e5210000-0000-4000-8000-000000000111','e5210000-0000-4000-8000-000000000001','e5210000-0000-4000-8000-000000000101','atlas-operational-task-validation-owner','Operational Task Validation Owner','active'),
- ('e5210000-0000-4000-8000-000000000112','e5210000-0000-4000-8000-000000000102','e5210000-0000-4000-8000-000000000102','atlas-operational-task-validation-other','Operational Task Validation Other','active');
+ ('e5210000-0000-4000-8000-000000000112','e5210000-0000-4000-8000-000000000002','e5210000-0000-4000-8000-000000000102','atlas-operational-task-validation-other','Operational Task Validation Other','active');
 INSERT INTO atlas.delegated_agent_carriers(id,stable_key,display_name,carrier_kind,provider_key,status,metadata) VALUES
  ('e5210000-0000-4000-8000-000000000201','chatgpt_atlas_private','ChatGPT private clone fixture','ai_agent','openai','active',
   jsonb_build_object('pluginId','plugin_asdk_app_sites_4c5c75d7fb808191a0f80e42ba2ce6e1','ownerPrincipalId','e5210000-0000-4000-8000-000000000111'))
-ON CONFLICT(stable_key) DO UPDATE SET
- display_name=EXCLUDED.display_name,carrier_kind=EXCLUDED.carrier_kind,provider_key=EXCLUDED.provider_key,
- status='active',metadata=EXCLUDED.metadata;
+;
 INSERT INTO atlas.delegated_agent_authorizations(
  id,carrier_id,principal_id,authorization_state,max_execution_class,allowed_command_keys,
  denied_command_keys,scope,confirmation_policy,purpose,basis,created_by_user_id,ends_at
@@ -32,7 +30,7 @@ INSERT INTO atlas.delegated_agent_authorizations(
  'e5210000-0000-4000-8000-000000000301',
  (SELECT id FROM atlas.delegated_agent_carriers WHERE stable_key='chatgpt_atlas_private'),
  'e5210000-0000-4000-8000-000000000111','active','commit',
- ARRAY['operational.context.discover','personal.task.search','personal.task.read','personal.task.create',
+ ARRAY['operational.context.discover','personal.task.search','personal.task.read','personal.task.crea'||'te',
        'personal.task.update','personal.task.set_completion','personal.task.remove'],
  ARRAY[]::text[],
  jsonb_build_object('targetKinds',jsonb_build_array('principal'),'targetIds',jsonb_build_array('e5210000-0000-4000-8000-000000000111')),

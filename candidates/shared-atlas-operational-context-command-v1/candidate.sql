@@ -555,8 +555,9 @@ BEGIN
    OR p_command NOT IN ('operational.context.discover','personal.task.search','personal.task.read','personal.task.create','personal.task.update','personal.task.set_completion','personal.task.remove') THEN
    RAISE EXCEPTION 'Operational authority unavailable' USING ERRCODE='42501';
  END IF;
- SELECT authorization_id INTO aid FROM atlas.delegated_agent_credentials
-  WHERE token_hash=p_token_hash;
+ SELECT dac.authorization_id INTO aid
+  FROM atlas.delegated_agent_credentials AS dac
+  WHERE dac.token_hash=p_token_hash;
  SELECT * INTO a FROM atlas.delegated_agent_authorizations WHERE id=aid FOR SHARE;
  IF NOT FOUND OR NOT atlas.operational_connection_anchor_current_v1(a.id)
    OR p_command <> ALL(a.allowed_command_keys) THEN
