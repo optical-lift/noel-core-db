@@ -566,6 +566,22 @@ jobs:
                   handle.write('candidate_sha='+expected['candidate_sha']+'\n')
               raise SystemExit(0)
 
+          # Exact generated Person/day correspondence + contiguous-window fit candidate.
+          if title == 'Production schema validation request: Atlas Person/day correspondence and fit signed current-schema':
+              expected = {'diagnostic_scope':'atlas_person_day_correspondence_and_fit_signed_clone_only_v1',
+                          'release_lane':'atlas','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'7ad60b3e5a5b35a2c1275ff0531ea0057f5c47db',
+                          'migration_blob':'e8796142cd9856dd01b4a07346d789c044f23011',
+                          'fixture_blob':'9296a825d63e14316012837bb74944e47b569e23',
+                          'proof_blob':'78e2dcccd75d9634a4b736eac9b6de7b8ae0c7ed'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held signed Person/day current-schema acceptance request required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=20261213205001\nrelease_lane=atlas\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+                  handle.write('person_day_arbitration_probe=1\n')
+              raise SystemExit(0)
+
           # Exact generated native Person planning installation candidate.
           # Each owner request selects one behavioral witness and one fresh clone.
           for (title_scope, witness, proof_blob) in (
@@ -3107,6 +3123,7 @@ jobs:
           UNIVERSAL_RECURRENCE_PROOF: ${{ steps.request.outputs.universal_recurrence_proof }}
           NATIVE_PLAN_INSTALLATION_PROBE: ${{ steps.request.outputs.native_plan_installation_probe }}
           CUMULATIVE_INSTALLATION_PROBE: ${{ steps.request.outputs.cumulative_installation_probe }}
+          PERSON_DAY_ARBITRATION_PROBE: ${{ steps.request.outputs.person_day_arbitration_probe }}
           VALIDATOR_HEAD: ${{ steps.migration.outputs.validator_head }}
         run: |
           set -euo pipefail
@@ -3137,6 +3154,7 @@ jobs:
           fi
           if [[ "${NATIVE_PLAN_INSTALLATION_PROBE:-}" == "1" ]]; then args+=(--native-plan-installation-probe); fi
           if [[ "${CUMULATIVE_INSTALLATION_PROBE:-}" == "1" ]]; then args+=(--cumulative-installation-probe); fi
+          if [[ "${PERSON_DAY_ARBITRATION_PROBE:-}" == "1" ]]; then args+=(--person-day-arbitration-probe); fi
           bash scripts/validate-production-schema-clone.sh "${args[@]}"
 
       - name: Clean Titus matrix temporary overlay
