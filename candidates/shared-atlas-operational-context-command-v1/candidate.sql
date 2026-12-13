@@ -1,7 +1,6 @@
 -- HELD SOURCE ONLY. Install only on an independently authorized disposable clone.
--- Not a migration, grant enrollment, or carrier endpoint. This candidate adds only a
--- personal read registry row; the fixed context service admits only the enrolled anchor.
--- General delegated command dispatch is deliberately NOT implemented here.
+-- Not a migration, grant enrollment, or carrier endpoint. This candidate adds
+-- the fixed private-owner connection anchor and bounded personal Task adapters.
 BEGIN;
 DO $preflight$
 DECLARE x record; actual text;
@@ -542,12 +541,12 @@ VALUES
   jsonb_build_object('serviceFunction','shared_atlas_personal_task_remove_service_v1','authority','standing_private_owner_connection_v1',
                      'receipt','personal_task_permanent_delete_v1'));
 
--- Search and lifecycle adapters invoke the canonical authenticated self APIs.
--- The private source helper binds only the owner identity resolved from this
--- separately issued, revocable operational credential. No request supplies user IDs.
+-- Service adapters resolve an actor from the separate revocable owner credential.
+-- Shared operation cores receive that verified actor explicitly; no Auth claims
+-- are synthesized and no request supplies user or Principal identifiers.
 CREATE FUNCTION atlas.operational_connection_actor_service_v1(p_token_hash text,p_command text)
 RETURNS TABLE(authorization_id uuid,principal_id uuid,user_id uuid)
-LANGUAGE plpgsql SECURITY DEFINER SET search_path='pg_catalog'
+LANGUAGE plpgsql SECURITY INVOKER SET search_path='pg_catalog'
 AS $actor$
 DECLARE a atlas.delegated_agent_authorizations%ROWTYPE; c atlas.delegated_agent_credentials%ROWTYPE;
  aid uuid; window_id bigint; used integer:=0; previous jsonb; decision jsonb;
@@ -602,16 +601,16 @@ REVOKE ALL ON FUNCTION atlas.operational_connection_actor_service_v1(text,text)
 
 -- This search is the canonical private-task read surface for the authenticated
 -- owner. It uses Atlas assignment rules and returns bounded source rows only.
-CREATE FUNCTION atlas.personal_task_search_self_api_v1(
+CREATE FUNCTION atlas.personal_task_search_operation_core_v1(p_actor_user_id uuid,p_principal_id uuid,
  p_query text DEFAULT NULL,p_status text DEFAULT NULL,p_include_archived boolean DEFAULT false,
  p_limit integer DEFAULT 50,p_offset integer DEFAULT 0
 ) RETURNS jsonb
-LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='pg_catalog','atlas','auth'
-AS $search$
-DECLARE v_principal uuid:=atlas.require_active_task_principal_v1(); q text:=nullif(btrim(coalesce(p_query,'')),'');
+LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path='pg_catalog'
+AS $search_core$
+DECLARE v_principal uuid:=p_principal_id; q text:=nullif(btrim(coalesce(p_query,'')),'');
  items jsonb; has_more boolean;
 BEGIN
- IF auth.uid() IS NULL OR p_limit NOT BETWEEN 1 AND 100 OR p_offset NOT BETWEEN 0 AND 10000
+ IF p_actor_user_id IS NULL OR p_limit NOT BETWEEN 1 AND 100 OR p_offset NOT BETWEEN 0 AND 10000
   OR p_status IS NOT NULL AND p_status NOT IN ('open','done')
   OR q IS NOT NULL AND char_length(q)>200 THEN
   RAISE EXCEPTION 'Valid bounded personal Task search required' USING ERRCODE='22023';
@@ -624,7 +623,7 @@ BEGIN
    NOT EXISTS(SELECT 1 FROM atlas.personal_task_assignment_revisions_v1 a
      WHERE a.task_id=t.id) AS private_task
   FROM atlas.task_entries t
-  WHERE atlas.personal_task_assigned_actor_v1(t.id,auth.uid(),v_principal)
+  WHERE atlas.personal_task_assigned_actor_v1(t.id,p_actor_user_id,v_principal)
    AND (q IS NULL OR strpos(lower(t.sentence),lower(q))>0)
    AND (p_status IS NULL OR t.status=p_status)
    AND (p_include_archived OR t.archived_at IS NULL)
@@ -646,22 +645,28 @@ BEGIN
    'query',q,'status',p_status,'includeArchived',p_include_archived,'items',items,
    'limit',p_limit,'offset',p_offset,'hasMore',has_more);
 END
+$search_core$;
+CREATE FUNCTION atlas.personal_task_search_self_api_v1(
+ p_query text DEFAULT NULL,p_status text DEFAULT NULL,p_include_archived boolean DEFAULT false,
+ p_limit integer DEFAULT 50,p_offset integer DEFAULT 0
+) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY INVOKER SET search_path='pg_catalog','atlas','auth'
+AS $search$
+ SELECT atlas.personal_task_search_operation_core_v1(
+  auth.uid(),atlas.require_active_task_principal_v1(),
+  p_query,p_status,p_include_archived,p_limit,p_offset);
 $search$;
 REVOKE ALL ON FUNCTION atlas.personal_task_search_self_api_v1(text,text,boolean,integer,integer)
  FROM PUBLIC,anon,authenticated,service_role;
 
 CREATE FUNCTION atlas.bind_private_owner_task_service_v1(p_token_hash text,p_command text)
 RETURNS TABLE(authorization_id uuid,principal_id uuid,user_id uuid)
-LANGUAGE plpgsql SECURITY DEFINER SET search_path='pg_catalog','atlas'
+LANGUAGE plpgsql SECURITY INVOKER SET search_path='pg_catalog','atlas'
 AS $bind$
 DECLARE a record;
 BEGIN
  SELECT * INTO a FROM atlas.operational_connection_actor_service_v1(p_token_hash,p_command);
  IF NOT FOUND THEN RAISE EXCEPTION 'Operational authority unavailable' USING ERRCODE='42501'; END IF;
- PERFORM set_config('request.jwt.claim.sub',a.user_id::text,true);
- PERFORM set_config('request.jwt.claim.role','authenticated',true);
- PERFORM set_config('request.jwt.claims',
-  jsonb_build_object('sub',a.user_id::text,'role','authenticated','aud','authenticated')::text,true);
  authorization_id:=a.authorization_id;principal_id:=a.principal_id;user_id:=a.user_id;
  RETURN NEXT;
 END
@@ -677,7 +682,7 @@ AS $service$
 DECLARE actor record;
 BEGIN
  SELECT * INTO actor FROM atlas.bind_private_owner_task_service_v1(p_token_hash,'personal.task.search');
- RETURN atlas.personal_task_search_self_api_v1(p_query,p_status,p_include_archived,p_limit,p_offset);
+ RETURN atlas.personal_task_search_operation_core_v1(actor.user_id,actor.principal_id,p_query,p_status,p_include_archived,p_limit,p_offset);
 END
 $service$;
 REVOKE ALL ON FUNCTION public.shared_atlas_personal_task_search_service_v1(text,text,text,boolean,integer,integer) FROM PUBLIC,anon,authenticated,service_role;
@@ -689,7 +694,7 @@ AS $service$
 DECLARE actor record;
 BEGIN
  SELECT * INTO actor FROM atlas.bind_private_owner_task_service_v1(p_token_hash,'personal.task.read');
- RETURN atlas.read_personal_task_text_date_self_api_v1(p_task_id);
+ RETURN atlas.read_personal_task_text_date_operation_core_v1(actor.user_id,actor.principal_id,p_task_id);
 END
 $service$;
 REVOKE ALL ON FUNCTION public.shared_atlas_personal_task_read_service_v1(text,uuid) FROM PUBLIC,anon,authenticated,service_role;
@@ -702,7 +707,7 @@ AS $service$
 DECLARE actor record; result jsonb;
 BEGIN
  SELECT * INTO actor FROM atlas.bind_private_owner_task_service_v1(p_token_hash,'personal.task.create');
- result:=atlas.create_atlas_task_self_api_v1(p_sentence,p_due_date,p_source_action_id);
+ result:=atlas.create_atlas_task_initial_details_operation_core_v1(actor.user_id,actor.principal_id,p_sentence,p_due_date,p_source_action_id,NULL);
  IF coalesce((result->>'ok')::boolean,false) IS NOT TRUE OR jsonb_typeof(result->'task')<>'object' THEN
   RAISE EXCEPTION 'Canonical Task receipt unavailable' USING ERRCODE='PT409';
  END IF;
@@ -727,13 +732,13 @@ BEGIN
   OR NOT p_change_due_date AND p_new_due_date IS NOT NULL THEN
   RAISE EXCEPTION 'One exact Task change required' USING ERRCODE='22023';
  END IF;
- v_current:=atlas.read_personal_task_text_date_self_api_v1(p_task_id);
+ v_current:=atlas.read_personal_task_text_date_operation_core_v1(actor.user_id,actor.principal_id,p_task_id);
  IF v_current IS NULL OR coalesce((v_current->>'canEdit')::boolean,false) IS NOT TRUE THEN
   RAISE EXCEPTION 'Task is not editable in this authority' USING ERRCODE='42501';
  END IF;
  new_sentence:=CASE WHEN p_change_sentence THEN p_new_sentence ELSE v_current->>'sentence' END;
  new_due_date:=CASE WHEN p_change_due_date THEN p_new_due_date ELSE nullif(v_current->>'dueDate','')::date END;
- RETURN atlas.amend_personal_task_text_date_self_api_v1(p_task_id,p_expected_revision,new_sentence,new_due_date);
+ RETURN atlas.amend_personal_task_text_date_operation_core_v1(actor.user_id,actor.principal_id,p_task_id,p_expected_revision,new_sentence,new_due_date);
 END
 $service$;
 REVOKE ALL ON FUNCTION public.shared_atlas_personal_task_update_service_v1(text,uuid,bigint,boolean,text,boolean,date) FROM PUBLIC,anon,authenticated,service_role;
@@ -745,7 +750,7 @@ AS $service$
 DECLARE actor record; result jsonb;
 BEGIN
  SELECT * INTO actor FROM atlas.bind_private_owner_task_service_v1(p_token_hash,'personal.task.set_completion');
- result:=atlas.set_atlas_task_done_self_api_v1(p_task_id,p_done);
+ result:=atlas.set_atlas_task_done_operation_core_v1(actor.user_id,actor.principal_id,p_task_id,p_done);
  IF coalesce((result->>'ok')::boolean,false) IS NOT TRUE OR jsonb_typeof(result->'task')<>'object' THEN
   RAISE EXCEPTION 'Canonical Task completion receipt unavailable' USING ERRCODE='PT409';
  END IF;
@@ -761,11 +766,360 @@ AS $service$
 DECLARE actor record;
 BEGIN
  SELECT * INTO actor FROM atlas.bind_private_owner_task_service_v1(p_token_hash,'personal.task.remove');
- RETURN atlas.delete_unlinked_personal_task_self_api_v1(p_task_id);
+ RETURN atlas.delete_unlinked_personal_task_operation_core_v1(actor.user_id,actor.principal_id,p_task_id);
 END
 $service$;
 REVOKE ALL ON FUNCTION public.shared_atlas_personal_task_remove_service_v1(text,uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.shared_atlas_personal_task_remove_service_v1(text,uuid) TO service_role;
 
+
+-- Share canonical Task operation logic between the authenticated Atlas API
+-- and the delegated ChatGPT adapter. Actor coordinates are supplied only by
+-- these two closed entrypoint families; core functions are not directly granted.
+BEGIN;
+CREATE FUNCTION atlas.amend_personal_task_text_date_operation_core_v1(p_actor_user_id uuid,p_principal_id uuid,p_task_id uuid, p_expected_revision bigint, p_new_sentence text, p_new_due_date date)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY INVOKER
+ SET search_path TO 'pg_catalog'
+AS $operation_core$;
+DECLARE
+ v_principal uuid := p_principal_id;
+ v_old atlas.task_entries%ROWTYPE;
+ v_new atlas.task_entries%ROWTYPE;
+ v_sentence text := btrim(coalesce(p_new_sentence,''));
+ v_event uuid;
+ v_original_day date;
+BEGIN
+ IF p_task_id IS NULL OR p_expected_revision IS NULL OR p_expected_revision<0
+   OR char_length(v_sentence) NOT BETWEEN 1 AND 500 THEN
+   RAISE EXCEPTION 'Exact task, revision and text required' USING ERRCODE='22023';
+ END IF;
+ -- Company Work promotion locks this same original row before linking it.
+ SELECT * INTO v_old FROM atlas.task_entries t
+ WHERE t.id=p_task_id AND t.owner_user_id=p_actor_user_id
+   AND t.principal_id=v_principal FOR UPDATE;
+ IF NOT FOUND THEN
+   RAISE EXCEPTION 'Owned task unavailable' USING ERRCODE='42501';
+ END IF;
+ IF v_old.status<>'open' OR v_old.archived_at IS NOT NULL THEN
+   RAISE EXCEPTION 'Only open unarchived tasks may be amended' USING ERRCODE='23514';
+ END IF;
+ IF EXISTS(SELECT 1 FROM atlas.work_items w
+   WHERE w.source_object_type='personal_dated_task'
+   AND w.source_object_id=v_old.id) THEN
+   RAISE EXCEPTION 'Transferred task text and date remain source evidence'
+     USING ERRCODE='23514';
+ END IF;
+ IF v_old.amendment_revision<>p_expected_revision THEN
+   -- Lost-response retry: only the IMMEDIATELY prior revision, the exact
+   -- desired state, and its recorded original event may replay as success.
+   -- A later mutation, changed payload or different actor cannot replay.
+   IF v_old.amendment_revision=p_expected_revision+1
+      AND v_old.sentence IS NOT DISTINCT FROM v_sentence
+      AND v_old.due_date IS NOT DISTINCT FROM p_new_due_date THEN
+     SELECT e.id,e.before_due_date INTO v_event,v_original_day
+     FROM atlas.personal_task_amendment_events_v1 e
+     WHERE e.task_id=v_old.id
+       AND e.owner_user_id=v_old.owner_user_id
+       AND e.principal_id=v_old.principal_id
+       AND e.before_revision=p_expected_revision
+       AND e.after_revision=v_old.amendment_revision
+       AND e.after_sentence IS NOT DISTINCT FROM v_sentence
+       AND e.after_due_date IS NOT DISTINCT FROM p_new_due_date;
+     IF v_event IS NOT NULL THEN
+       RETURN jsonb_build_object(
+         'ok',true,'contractVersion','personal_task_text_date_amend_v1',
+         'taskId',v_old.id,'sentence',v_old.sentence,
+         'oldDueDate',v_original_day,'dueDate',v_old.due_date,
+         'amendmentRevision',v_old.amendment_revision,
+         'changed',true,'idempotent',true,
+         'amendmentEventId',v_event,
+         'oneOriginalTaskId',true,'noInstitutionalWorkChanged',true);
+     END IF;
+   END IF;
+   RAISE EXCEPTION 'Task changed; read again before editing' USING ERRCODE='PT409';
+ END IF;
+ IF v_old.sentence IS NOT DISTINCT FROM v_sentence
+    AND v_old.due_date IS NOT DISTINCT FROM p_new_due_date THEN
+   RETURN jsonb_build_object(
+    'ok',true,'contractVersion','personal_task_text_date_amend_v1',
+    'taskId',v_old.id,'sentence',v_old.sentence,'dueDate',v_old.due_date,
+    'amendmentRevision',v_old.amendment_revision,'changed',false,'idempotent',true,
+    'oneOriginalTaskId',true,'noInstitutionalWorkChanged',true);
+ END IF;
+ UPDATE atlas.task_entries t
+ SET sentence=v_sentence,due_date=p_new_due_date,
+     amendment_revision=v_old.amendment_revision+1
+ WHERE t.id=v_old.id AND t.owner_user_id=p_actor_user_id
+   AND t.principal_id=v_principal
+ RETURNING * INTO v_new;
+ IF v_new.id IS NULL THEN
+   RAISE EXCEPTION 'Original task write unavailable' USING ERRCODE='PT409';
+ END IF;
+ INSERT INTO atlas.personal_task_amendment_events_v1 (
+  task_id,owner_user_id,principal_id,before_sentence,after_sentence,
+  before_due_date,after_due_date,before_revision,after_revision)
+ VALUES (v_old.id,v_old.owner_user_id,v_old.principal_id,
+  v_old.sentence,v_new.sentence,v_old.due_date,v_new.due_date,
+  v_old.amendment_revision,v_new.amendment_revision)
+ RETURNING id INTO v_event;
+ RETURN jsonb_build_object(
+  'ok',true,'contractVersion','personal_task_text_date_amend_v1',
+  'taskId',v_new.id,'sentence',v_new.sentence,
+  'oldDueDate',v_old.due_date,'dueDate',v_new.due_date,
+  'amendmentRevision',v_new.amendment_revision,'changed',true,'idempotent',false,
+  'amendmentEventId',v_event,'oneOriginalTaskId',true,
+  'noInstitutionalWorkChanged',true);
+END
+$operation_core$;
+
+REVOKE ALL ON FUNCTION atlas.amend_personal_task_text_date_operation_core_v1(uuid,uuid,uuid,bigint,text,date) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE FUNCTION atlas.create_atlas_task_initial_details_operation_core_v1(p_actor_user_id uuid,p_principal_id uuid,p_sentence text, p_due_date date, p_source_action_id text, p_details text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY INVOKER
+ SET search_path TO 'pg_catalog'
+AS $operation_core$;
+declare
+  v_principal uuid := p_principal_id;
+  v_user uuid := p_actor_user_id;
+  v_sentence text := btrim(coalesce(p_sentence,''));
+  v_key text := btrim(coalesce(p_source_action_id,''));
+  v_task atlas.task_entries%rowtype;
+  v_details text:=nullif(btrim(coalesce(p_details,'')),'');
+begin
+  if length(v_sentence) not between 1 and 500 then
+    raise exception 'Enter one sentence (1-500 characters).' using errcode='22023';
+  end if;
+  if char_length(v_details)>10000 then raise exception 'Details too long' using errcode='22023'; end if;
+  if length(v_key) not between 1 and 128 then
+    raise exception 'Source action ID is required.' using errcode='22023';
+  end if;
+
+  insert into atlas.task_entries(owner_user_id,principal_id,sentence,due_date,source_action_id,details)
+  values (v_user,v_principal,v_sentence,p_due_date,v_key,v_details)
+  on conflict (owner_user_id,source_action_id) do nothing
+  returning * into v_task;
+
+  if v_task.id is null then
+    select * into v_task from atlas.task_entries
+      where owner_user_id=v_user and source_action_id=v_key;
+    if v_task.id is null or v_task.principal_id<>v_principal
+       or v_task.sentence<>v_sentence or v_task.due_date IS DISTINCT FROM p_due_date OR v_task.details IS DISTINCT FROM v_details then
+      raise exception 'The submission key belongs to a different task.' using errcode='23505';
+    end if;
+  end if;
+
+  return jsonb_build_object('ok',true,'task',jsonb_build_object(
+    'id',v_task.id,'sentence',v_task.sentence,'dueDate',v_task.due_date,
+    'status',v_task.status,'details',v_task.details));
+end;
+$operation_core$;
+
+REVOKE ALL ON FUNCTION atlas.create_atlas_task_initial_details_operation_core_v1(uuid,uuid,text,date,text,text) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE FUNCTION atlas.delete_unlinked_personal_task_operation_core_v1(p_actor_user_id uuid,p_principal_id uuid,p_task_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY INVOKER
+ SET search_path TO 'pg_catalog'
+AS $operation_core$;
+declare
+  v_task atlas.task_entries%rowtype;
+  v_principal uuid:=p_principal_id;
+begin
+  if p_actor_user_id is null or p_task_id is null then
+    raise exception 'Signed-in Person and exact original task required.'
+      using errcode='42501';
+  end if;
+  select * into v_task from atlas.task_entries
+    where id=p_task_id and owner_user_id=p_actor_user_id
+      and principal_id=v_principal for update;
+  if v_task.id is null then
+    raise exception 'Personal task was not found in your authenticated source.'
+      using errcode='42501';
+  end if;
+  if exists (
+    select 1 from atlas.work_items w
+    where w.source_object_type='personal_dated_task'
+      and w.source_object_id=v_task.id
+  ) then
+    raise exception 'Institutional Work has this source; use governed Work retirement.'
+      using errcode='23514';
+  end if;
+  IF EXISTS(SELECT 1 FROM atlas.personal_task_assignment_revisions_v1 a WHERE a.task_id=v_task.id)
+  THEN RAISE EXCEPTION 'Shared original history cannot be permanently deleted' USING ERRCODE='23514'; END IF;
+  delete from atlas.task_entries
+    where id=v_task.id and owner_user_id=p_actor_user_id and principal_id=v_principal;
+  if not found then raise exception 'Original task deletion could not be confirmed.'
+    using errcode='40001'; end if;
+  return jsonb_build_object(
+    'ok',true,'contractVersion','personal_task_permanent_delete_v1',
+    'deletedTaskId',v_task.id,'previousDate',v_task.due_date,
+    'noInstitutionalWorkDeleted',true,'permanentlyDeleted',true);
+end
+$operation_core$;
+
+REVOKE ALL ON FUNCTION atlas.delete_unlinked_personal_task_operation_core_v1(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE FUNCTION atlas.read_personal_task_text_date_operation_core_v1(p_actor_user_id uuid,p_principal_id uuid,p_task_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY INVOKER
+ SET search_path TO 'pg_catalog'
+AS $operation_core$;
+DECLARE
+ v_principal uuid := p_principal_id;
+ v_task atlas.task_entries%ROWTYPE;
+ v_linked boolean;
+BEGIN
+ IF p_task_id IS NULL THEN
+   RAISE EXCEPTION 'Exact task required' USING ERRCODE='22023';
+ END IF;
+ SELECT * INTO v_task FROM atlas.task_entries t
+ WHERE t.id=p_task_id AND t.owner_user_id=p_actor_user_id
+   AND t.principal_id=v_principal;
+ IF NOT FOUND THEN
+   RAISE EXCEPTION 'Owned task unavailable' USING ERRCODE='42501';
+ END IF;
+ SELECT EXISTS(SELECT 1 FROM atlas.work_items w
+  WHERE w.source_object_type='personal_dated_task'
+    AND w.source_object_id=v_task.id) INTO v_linked;
+ RETURN jsonb_build_object(
+  'ok',true,'contractVersion','personal_task_text_date_read_v1',
+  'taskId',v_task.id,'sentence',v_task.sentence,'dueDate',v_task.due_date,
+  'status',v_task.status,'amendmentRevision',v_task.amendment_revision,
+  'archived',v_task.archived_at IS NOT NULL,'linkedCompanyWork',v_linked,
+  'canEdit',v_task.status='open' AND v_task.archived_at IS NULL AND NOT v_linked,
+  'oneOriginalTaskId',true);
+END
+$operation_core$;
+
+REVOKE ALL ON FUNCTION atlas.read_personal_task_text_date_operation_core_v1(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE FUNCTION atlas.set_atlas_task_done_operation_core_v1(p_actor_user_id uuid,p_principal_id uuid,p_task_id uuid, p_done boolean)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY INVOKER
+ SET search_path TO 'pg_catalog'
+AS $operation_core$;
+DECLARE
+  v_principal uuid:=p_principal_id;
+  v_task atlas.task_entries%ROWTYPE;
+  v_assignment_revision bigint;v_actor uuid;v_prior_status text;v_event uuid;
+  v_original_owner boolean;
+BEGIN
+  IF p_task_id IS NULL OR p_done IS NULL THEN
+    RAISE EXCEPTION 'Task and completion state required.' USING ERRCODE='22023';
+  END IF;
+  -- Serialize with the institutional promotion's SELECT FOR UPDATE:
+  -- neither request can inspect a stale source state while the other acts.
+  SELECT * INTO v_task FROM atlas.task_entries t
+  WHERE t.id=p_task_id AND (
+    (t.owner_user_id=p_actor_user_id AND t.principal_id=v_principal)
+    OR atlas.personal_task_assignment_recipient_current_v1(t.id,p_actor_user_id)) FOR UPDATE;
+  IF v_task.id IS NULL THEN
+    RAISE EXCEPTION 'Task not found.' USING ERRCODE='42501';
+  END IF;
+
+  v_original_owner:=v_task.owner_user_id=p_actor_user_id AND v_task.principal_id=v_principal;
+  IF NOT atlas.personal_task_assigned_actor_v1(v_task.id,p_actor_user_id,v_principal)
+    OR (NOT v_original_owner AND NOT atlas.personal_task_lock_recipient_v1(v_task.id,p_actor_user_id))
+  THEN RAISE EXCEPTION 'Current assigned Person required' USING ERRCODE='42501'; END IF;
+  SELECT max(revision) INTO v_assignment_revision FROM atlas.personal_task_assignment_revisions_v1
+   WHERE task_id=v_task.id;
+  IF v_assignment_revision IS NOT NULL THEN
+   v_actor:=atlas.personal_task_ready_person_v1(p_actor_user_id);
+   IF v_actor IS NULL OR v_task.archived_at IS NOT NULL THEN
+    RAISE EXCEPTION 'Active assigned Person and unarchived original required' USING ERRCODE='42501'; END IF;
+   -- Reopening shared completed Work is limited to the actual completing
+   -- actor or original owner who is still assigned. Unassigned sender cannot.
+   IF NOT p_done AND v_task.status='done' AND NOT v_original_owner AND NOT EXISTS(
+    SELECT 1 FROM (SELECT e.* FROM atlas.personal_task_shared_completion_events_v1 e
+     WHERE e.task_id=v_task.id ORDER BY e.recorded_at DESC,e.id DESC LIMIT 1) recent
+    WHERE recent.after_status='done' AND recent.actor_person_id=v_actor
+   ) THEN RAISE EXCEPTION 'Only the completing Person or assigned owner may reopen' USING ERRCODE='42501'; END IF;
+  END IF;
+  v_prior_status:=v_task.status;
+
+  -- Do not permit independent success/failure state on original Person
+  -- evidence once Company Work has accepted custody of execution.
+  IF EXISTS (
+    SELECT 1 FROM atlas.task_entries t
+    JOIN atlas.work_items w ON w.source_object_type='personal_dated_task'
+     AND w.source_object_id=t.id
+    WHERE t.id=p_task_id AND t.owner_user_id=p_actor_user_id
+      AND t.principal_id=v_principal
+  ) THEN
+    RAISE EXCEPTION 'Transferred Company Work cannot be completed as a personal dated task.'
+      USING ERRCODE='23514';
+  END IF;
+  IF v_assignment_revision IS NOT NULL AND v_prior_status=(CASE WHEN p_done THEN 'done' ELSE 'open' END) THEN
+    RETURN jsonb_build_object('ok',true,'idempotent',true,'task',jsonb_build_object(
+      'id',v_task.id,'sentence',v_task.sentence,'dueDate',v_task.due_date,'status',v_task.status));
+  END IF;
+  UPDATE atlas.task_entries
+    SET status=CASE WHEN p_done THEN 'done' ELSE 'open' END,
+        completed_at=CASE WHEN p_done THEN now() ELSE NULL END
+  WHERE id=v_task.id
+  RETURNING * INTO v_task;
+  IF v_task.id IS NULL THEN
+    RAISE EXCEPTION 'Task not found.' USING ERRCODE='42501';
+  END IF;
+  IF v_assignment_revision IS NOT NULL THEN
+   INSERT INTO atlas.personal_task_shared_completion_events_v1(task_id,assignment_revision,
+     actor_person_id,actor_principal_id,actor_user_id,before_status,after_status)
+   VALUES(v_task.id,v_assignment_revision,v_actor,v_principal,p_actor_user_id,v_prior_status,v_task.status)
+   RETURNING id INTO v_event;
+  END IF;
+  RETURN jsonb_build_object('ok',true,'completionEventId',v_event,'task',jsonb_build_object(
+    'id',v_task.id,'sentence',v_task.sentence,'dueDate',v_task.due_date,
+    'status',v_task.status));
+END
+$operation_core$;
+
+REVOKE ALL ON FUNCTION atlas.set_atlas_task_done_operation_core_v1(uuid,uuid,uuid,boolean) FROM PUBLIC,anon,authenticated,service_role;
+
+REVOKE ALL ON FUNCTION atlas.personal_task_search_operation_core_v1(uuid,uuid,text,text,boolean,integer,integer)
+ FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION atlas.create_atlas_task_initial_details_internal_v1(
+ p_sentence text,p_due_date date,p_source_action_id text,p_details text)
+RETURNS jsonb LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path TO 'pg_catalog'
+AS $native_core$
+ SELECT atlas.create_atlas_task_initial_details_operation_core_v1(
+  auth.uid(),atlas.require_active_task_principal_v1(),p_sentence,p_due_date,p_source_action_id,p_details);
+$native_core$;
+
+CREATE OR REPLACE FUNCTION atlas.read_personal_task_text_date_self_api_v1(p_task_id uuid)
+RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog'
+AS $native_core$
+ SELECT atlas.read_personal_task_text_date_operation_core_v1(
+  auth.uid(),atlas.require_active_task_principal_v1(),p_task_id);
+$native_core$;
+
+CREATE OR REPLACE FUNCTION atlas.amend_personal_task_text_date_self_api_v1(
+ p_task_id uuid,p_expected_revision bigint,p_new_sentence text,p_new_due_date date)
+RETURNS jsonb LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path TO 'pg_catalog'
+AS $native_core$
+ SELECT atlas.amend_personal_task_text_date_operation_core_v1(
+  auth.uid(),atlas.require_active_task_principal_v1(),p_task_id,p_expected_revision,p_new_sentence,p_new_due_date);
+$native_core$;
+
+CREATE OR REPLACE FUNCTION atlas.set_atlas_task_done_self_api_v1(p_task_id uuid,p_done boolean)
+RETURNS jsonb LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path TO 'pg_catalog'
+AS $native_core$
+ SELECT atlas.set_atlas_task_done_operation_core_v1(
+  auth.uid(),atlas.require_active_task_principal_v1(),p_task_id,p_done);
+$native_core$;
+
+CREATE OR REPLACE FUNCTION atlas.delete_unlinked_personal_task_self_api_v1(p_task_id uuid)
+RETURNS jsonb LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path TO 'pg_catalog'
+AS $native_core$
+ SELECT atlas.delete_unlinked_personal_task_operation_core_v1(
+  auth.uid(),atlas.require_active_task_principal_v1(),p_task_id);
+$native_core$;
 
 COMMIT;
