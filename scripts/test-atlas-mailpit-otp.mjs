@@ -1,0 +1,48 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mailpitMessageHasRecipient, mailpitOtpFromMessage } from "./atlas-mailpit-otp.mjs";
+
+const recipient = "fictional.home@example.invalid";
+
+test("matches only an exact Mailpit To address", () => {
+  const message = { To: [{ Name: "Fictional Person", Address: recipient }] };
+  assert.equal(mailpitMessageHasRecipient(message, recipient.toUpperCase()), true);
+  assert.equal(mailpitMessageHasRecipient(message, "other@example.invalid"), false);
+  assert.equal(mailpitMessageHasRecipient({ To: [{ Address: "prefix-fictional.home@example.invalid" }] }, recipient), false);
+});
+
+test("extracts the fictional Supabase email verification token from Mailpit Text", () => {
+  const detail = {
+    Subject: "Confirm your signup",
+    Text: "Enter your verification code: 123456",
+    HTML: "<p>Verification code: 123456</p>",
+  };
+  assert.equal(mailpitOtpFromMessage(detail), "123456");
+});
+
+test("accepts the Atlas verification contract of six through ten digits", () => {
+  for (const token of ["123456", "1234567890"]) {
+    assert.equal(mailpitOtpFromMessage({ Text: `Your sign-in code is ${token}` }), token);
+  }
+});
+
+test("uses the HTML body when Text is empty and decodes harmless markup", () => {
+  assert.equal(mailpitOtpFromMessage({
+    Text: "",
+    HTML: "<p>Your one-time code is:</p><strong>12345678</strong>",
+  }), "12345678");
+});
+
+test("rejects conflicting labeled tokens without disclosing either token", () => {
+  assert.throws(
+    () => mailpitOtpFromMessage({ Text: "Verification code: 123456; sign-in code: 654321" }),
+    error => error.message === "local OTP message has conflicting labeled codes",
+  );
+});
+
+test("rejects ambiguous unlabeled numeric content without disclosing it", () => {
+  assert.throws(
+    () => mailpitOtpFromMessage({ Text: "Reference 123456. Code reference 654321" }),
+    error => error.message === "local OTP message did not contain one unambiguous code",
+  );
+});
