@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+from pathlib import Path
+import re
+import unittest
+from pglast import parse_sql
+
+ROOT=Path(__file__).resolve().parents[3]
+SQL=ROOT/"candidates/atlas/atlas_person_day_arbitration_v1/01_person_day_commitment_correspondence.sql"
+
+class PersonDayCorrespondenceContract(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.source=SQL.read_text(encoding="utf-8")
+        cls.lower=cls.source.lower()
+
+    def test_sql_parses_and_is_source_only(self):
+        statements=parse_sql(self.source)
+        self.assertGreaterEqual(len(statements),7)
+        self.assertIn("HELD SOURCE-ONLY",self.source)
+        self.assertNotIn("supabase/migrations",str(SQL))
+        self.assertRegex(self.lower,r"to_regprocedure\('atlas[.]personal_day_commitment_correspondence_self_api_v1\(date\)'\) is not null")
+
+    def test_exact_person_and_responsibility_correspondence(self):
+        for marker in (
+            "atlas.current_person_id_v1()",
+            "atlas.personal_atlas_compatibility_principal_id_v1(v_person)",
+            "a.assignee_canonical_person_id=v_person",
+            "a.assignee_membership_id IS NULL",
+            "a.allocation_role='responsible'",
+            "a.state='active'",
+            "'canonicalWorkItemId',w.id",
+            "'responsibilityAllocationId',a.id",
+            "'currentPlanId',p.id",
+        ):
+            self.assertIn(marker,self.source)
+
+    def test_capacity_and_source_bounds_are_explicit(self):
+        for marker in (
+            "atlas.principal_capacity_day_state_v1(v_principal,p_service_date)",
+            "atlas.household_events",
+            "atlas.household_rhythms",
+            "atlas.owner_obligations",
+            "'estimatedMinutes',null",
+            "'noContiguousWindowFit',true",
+            "'noPlacementAuthority',true",
+            "'noScheduleMutation',true",
+            "'noActualOrResultAssertion',true",
+        ):
+            self.assertIn(marker,self.source)
+        self.assertIn("'dateOnlyPlansAreNotTimeIntervals',true",self.source)
+        self.assertIn("'activeAllocationIsCorrespondenceNotNewConsent',true",self.source)
+
+    def test_transport_grant_is_authenticated_only(self):
+        self.assertIn("REVOKE ALL ON FUNCTION atlas.personal_day_commitment_correspondence_self_api_v1(date)",self.source)
+        self.assertIn("FROM PUBLIC,anon,authenticated,service_role;",self.source)
+        self.assertIn("FROM PUBLIC,anon,service_role;",self.source)
+        grants=re.findall(r"(?im)^grant\s+execute\s+on\s+function\s+([^\n]+?)\s+to\s+([^;]+);",self.source)
+        self.assertEqual(grants,[("public.personal_day_commitment_correspondence_self_api_v1(date)","authenticated")])
+
+    def test_reader_does_not_mutate_work_or_claim_fit(self):
+        function=self.source.split("CREATE OR REPLACE FUNCTION atlas.",1)[1].split("$function$;",1)[0].lower()
+        for forbidden in ("insert into atlas.work_", "update atlas.work_", "delete from atlas.work_"):
+            self.assertNotIn(forbidden,function)
+        self.assertIn("noContiguousWindowFit",self.source)
+        self.assertIn("noPlacementAuthority",self.source)
+
+if __name__=="__main__":
+    unittest.main()
