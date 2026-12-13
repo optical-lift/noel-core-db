@@ -80,3 +80,11 @@ acquisition; edits/reopens do not. Ciphertext expires after one day.
 Do not submit until recipient ownership, private storage, controller review
 and protected read scope are confirmed. No release, migration generation,
 credential issuance, grant or production write is authorized.
+
+## Ordinary candidate iteration (local only)
+
+After private review, explicit approval of the manifest and a successful baseline smoke, run a reviewed candidate against the exact same baseline without another production acquisition:
+
+    bash scripts/noel-dev-baseline-test.sh BUNDLE MANIFEST_SHA256 PRIVATE_ARTIFACT_PARENT LANE VERSION CANDIDATE SQL_SHA256 [FIXTURE SHA256 [POSTCONDITIONS SHA256]]
+
+This uses the existing disposable Supabase clone harness, checks all exact input digests, rejects inherited hosted credentials and non-local Docker endpoints, and keeps its scratch inputs and diagnostics under the private artifact parent. It does not create a persistent app server, authorize executing quarantine, or grant production release. Candidate SQL and fixtures must be independently reviewed, fictional, and safe for local execution; this is not a network sandbox. Docker storage may be unencrypted. Keep the baseline and diagnostic directory on approved encrypted storage; do not execute anything containing private literals or real records. The retained receipt identifies inputs and local pass/fail only.
