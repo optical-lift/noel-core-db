@@ -181,6 +181,7 @@ jobs:
           sed 's/^API_URL=/NEXT_PUBLIC_SUPABASE_URL=/' "$RUNNER_TEMP/public.env" >> "$GITHUB_ENV"
           sed 's/^ANON_KEY=/NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=/' "$RUNNER_TEMP/public.env" >> "$GITHUB_ENV"
           echo 'ATLAS_DISPOSABLE_SUPABASE_URL=http://127.0.0.1:54321' >> "$GITHUB_ENV"
+          echo 'NEXT_PUBLIC_ATLAS_COMPLIMENTARY_TESTING_ENABLED=true' >> "$GITHUB_ENV"
           echo "ATLAS_DISPOSABLE_ANON_KEY=$(grep '^ANON_KEY=' "$RUNNER_TEMP/local.env" | cut -d= -f2-)" >> "$GITHUB_ENV"
       - name: Build exact Atlas application
         working-directory: atlas-source
@@ -191,7 +192,7 @@ jobs:
         env:
           ATLAS_SOURCE_DIR: atlas-source
           ATLAS_RUNTIME_ROOT: runtime-evidence
-          ATLAS_FICTIONAL_PASSWORD: fictional-only-password-20261212
+          ATLAS_DISPOSABLE_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
           ATLAS_HOUSEHOLD_WRITER_URL: http://127.0.0.1:54321/rest/v1/rpc/principal_upsert_household_rhythm_api_v1
           ATLAS_HOME_READBACK_URL: http://127.0.0.1:54321/rest/v1/rpc/personal_setup_self_api_v1
           ATLAS_COMPLIMENTARY_ADMISSION_RPC: admit_existing_verified_person_self_api_v1

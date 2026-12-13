@@ -14,6 +14,8 @@ class RuntimeContract(unittest.TestCase):
         self.assertIn("487ad627e240b372b44962a9f3b411ca25eb446a",self.request_parser)
         self.assertNotIn("--schema-only",self.workflow)
         self.assertIn("scripts/atlas-fictional-browser_test.mjs",self.workflow)
+        self.assertIn("NEXT_PUBLIC_ATLAS_COMPLIMENTARY_TESTING_ENABLED=true",self.workflow)
+        self.assertIn("ATLAS_DISPOSABLE_DATABASE_URL:",self.workflow)
         self.assertIn("capture-schema:",self.workflow)
         self.assertIn("needs: capture-schema",self.workflow)
         capture=self.workflow.split("  runtime:",1)[0]
@@ -35,26 +37,39 @@ class RuntimeContract(unittest.TestCase):
         self.assertIn("raise RuntimeError",self.runner)
         self.assertIn('with_name("atlas-fictional-browser_test.mjs")',self.runner)
         self.assertIn("node --check scripts/atlas-fictional-browser_test.mjs",self.workflow)
-    def test_runtime_requires_distinct_canonical_stages(self):
-        for name in ("ATLAS_COMPLIMENTARY_ADMISSION_RPC","ATLAS_PERSON_VERIFY_RPC","ATLAS_HOUSEHOLD_MEMBER_UPSERT_RPC","ATLAS_HOUSEHOLD_INVITATION_CREATE_RPC","ATLAS_HOUSEHOLD_INVITATION_PREVIEW_RPC","ATLAS_HOUSEHOLD_INVITATION_ACCEPT_RPC"):
-            self.assertIn(name,self.runner)
-        self.assertIn("state",self.runner) ; self.assertIn("hasPrincipal",self.runner)
-        self.assertNotIn("ATLAS_FICTIONAL_HOUSEHOLD_INVITATION_TOKEN",self.workflow)
-        self.assertNotIn("ATLAS_HOUSEHOLD_INVITATION_TOKEN",self.runner)
-        self.assertIn('invite_create,{"p_member_id":member_result["member"]["id"]},sessions[0]',self.runner)
-        self.assertIn('preview,{"p_token":invitation},sessions[1]',self.runner)
-        self.assertIn('accept,{"p_token":invitation},sessions[1]',self.runner)
-        self.assertIn('"token_persisted":False',self.runner)
-        for marker in ("identity_receipt","household_receipt","runtime-receipt"):
-            self.assertIn(marker,self.runner)
-    def test_browser_requires_actual_home_contract(self):
-        for marker in ("principal_upsert_household_rhythm_api_v1","personal_setup_self_api_v1","Save weekly work","principal_household_rhythm_authoring_v1","canonical readback","signed outsider"):
+    def test_runtime_issues_only_local_disposable_complimentary_codes(self):
+        self.assertIn("personal_atlas_complimentary_test_invitations",self.runner)
+        self.assertIn("code_digest",self.runner)
+        self.assertIn("expires_at",self.runner)
+        self.assertIn("psql",self.runner)
+        self.assertIn("ATLAS_DISPOSABLE_DATABASE_URL",self.runner)
+        self.assertIn("fictional admission seed target must be the exact loopback clone",self.runner)
+        self.assertIn('env.pop(name,None)',self.runner)
+        self.assertNotIn("/auth/v1/signup",self.runner)
+        self.assertNotIn("access_token",self.runner)
+        self.assertNotIn("ATLAS_FICTIONAL_PASSWORD",self.workflow)
+        self.assertNotIn("NOEL_CORE_DATABASE_URL: ${{ secrets.NOEL_CORE_DATABASE_URL }}",self.workflow.split("  runtime:",1)[1])
+        self.assertIn("Atlas email OTP and local disposable invitation",self.runner)
+    def test_canonical_household_identity_stages_use_two_signed_people(self):
+        for marker in ("personal_household_upsert_member_self_api_v1","household_identity_invite_create_self_api_v1","household_identity_invite_preview_self_api_v1","household_identity_invite_accept_self_api_v1"):
             self.assertIn(marker,self.browser)
-        self.assertIn("home-desktop.png",self.browser); self.assertIn("home-mobile.png",self.browser)
-        self.assertIn('getByRole("button",{name:"Index · up one level",exact:true})',self.browser)
-        self.assertIn('getByRole("button",{name:"Open Household work page",exact:true})',self.browser)
-        self.assertNotIn('getByRole("button",{name:/Household work/i})',self.browser)
-        self.assertIn('"Authorization":"Bearer "+token',self.browser)
+        self.assertIn('preview.data.accessGranted!==false',self.browser)
+        self.assertIn('accepted.data.notebookMerged!==false',self.browser)
+        self.assertIn('accepted.data.householdMemberModified!==false',self.browser)
+        self.assertIn("token_persisted:false",self.browser)
+    def test_browser_uses_supported_atlas_email_and_bookplate_ui(self):
+        for marker in ('Have an Atlas access code?','Your Atlas email','Complimentary access code','Email verification code','Verify code →','Your name','continue →','Pause guided pass'):
+            self.assertIn(marker,self.browser)
+        self.assertIn("/api/v1/messages",self.browser)
+        self.assertIn("/api/v1/message/",self.browser)
+        self.assertNotIn("auth/v1/token?grant_type=password",self.browser)
+        self.assertNotIn("localStorage.setItem",self.browser)
+        self.assertIn("mailpitOtpFor",self.browser)
+    def test_browser_requires_actual_home_contract_and_signed_denial(self):
+        for marker in ("principal_upsert_household_rhythm_api_v1","personal_setup_self_api_v1","Save weekly work","principal_household_rhythm_authoring_v1","Open Household work page","signed second Person owner-bound Household operation","denied with 403","changed owner's Household rhythm state"):
+            self.assertIn(marker,self.browser)
+        self.assertIn("home-desktop.png",self.browser)
+        self.assertIn("home-mobile.png",self.browser)
         self.assertIn("writer request payload was not captured",self.browser)
-        self.assertIn("signed outsider denial changed Household rhythm state",self.browser)
+        self.assertIn("canonical readback identity failed",self.browser)
 if __name__=="__main__":unittest.main()
