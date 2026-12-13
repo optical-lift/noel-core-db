@@ -32,9 +32,14 @@ jobs:
           from pglast import parse_sql
 
           root = Path("candidates/atlas/atlas_personal_operating_journey_v1")
+          combined = root / "03_canonical_native_person_planning.sql"
+          expected = (root / "01_native_plan_transition_consolidation.sql").read_text() + (root / "02_cumulative_nominal_planning_evidence.sql").read_text()
+          if combined.read_text() != expected:
+              raise SystemExit("canonical migration package must be exact ordered concatenation of accepted sources")
           for name in (
               "01_native_plan_transition_consolidation.sql",
               "02_cumulative_nominal_planning_evidence.sql",
+              "03_canonical_native_person_planning.sql",
           ):
               sql = (root / name).read_text()
               statements = parse_sql(sql)
