@@ -48,14 +48,14 @@ class FictionalWorkflowTests(unittest.TestCase):
         self.assertNotEqual(denied.returncode,0,"populated forbidden credential was accepted")
 
 
-    def test_mailpit_readiness_retries_transient_local_api_failures(self):
+    def test_local_service_readiness_retries_transient_http_failures(self):
         runtime_steps=self.workflow["jobs"]["runtime"]["steps"]
         export=next(step for step in runtime_steps
                     if step.get("name")=="Export verified local public configuration")
         run=export["run"]
-        start=run.index("mailpit_ready=0")
-        end=run.index("printf 'NEXT_PUBLIC_SUPABASE_URL",start)
-        fragment=run[start:end]
+        start=run.index("wait_http_200() {")
+        end=run.index('wait_http_200 "Supabase Auth"',start)
+        fragment=run[start:end] + '\nwait_http_200 "Mailpit" "http://127.0.0.1:54324/api/v1/messages?limit=1"\n'
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary)
             bin_dir=root/"bin";bin_dir.mkdir()
@@ -63,19 +63,33 @@ class FictionalWorkflowTests(unittest.TestCase):
             curl=bin_dir/"curl"
             curl.write_text(chr(10).join([
                 "#!/usr/bin/env bash",
-                'count=0; [[ -f "$MAILPIT_TEST_COUNTER" ]] && count=$(cat "$MAILPIT_TEST_COUNTER")',
-                'count=$((count+1)); echo "$count" > "$MAILPIT_TEST_COUNTER"',
-                '[ "$count" -ge 3 ]',
+                'count=0; [[ -f "$READINESS_TEST_COUNTER" ]] && count=$(cat "$READINESS_TEST_COUNTER")',
+                'count=$((count+1)); echo "$count" > "$READINESS_TEST_COUNTER"',
+                'if [ "$count" -ge 3 ]; then printf 200; exit 0; fi',
+                'exit 22',
             ])+chr(10))
             curl.chmod(0o755)
             sleep=bin_dir/"sleep"
             sleep.write_text(chr(10).join(["#!/usr/bin/env bash","exit 0"])+chr(10))
             sleep.chmod(0o755)
             env=os.environ.copy()
-            env.update({"PATH":f"{bin_dir}:{env['PATH']}","MAILPIT_TEST_COUNTER":str(state)})
+            env.update({"PATH":f"{bin_dir}:{env['PATH']}","READINESS_TEST_COUNTER":str(state)})
             result=subprocess.run(["bash","-e","-c",fragment],env=env,capture_output=True,text=True)
             self.assertEqual(result.returncode,0,result.stderr)
             self.assertEqual(state.read_text().strip(),"3")
+
+    def test_local_service_readiness_names_each_endpoint_and_suppresses_body(self):
+        export=next(step for step in self.workflow["jobs"]["runtime"]["steps"]
+                    if step.get("name")=="Export verified local public configuration")
+        run=export["run"]
+        for name,url in (
+            ('"Supabase Auth"','$api_url/auth/v1/health'),
+            ('"Supabase REST"','$api_url/rest/v1/'),
+            ('"Mailpit"','http://127.0.0.1:54324/api/v1/messages?limit=1'),
+        ):
+            self.assertIn(f"wait_http_200 {name} \\"{url}\\"",run)
+        self.assertIn("--output /dev/null --write-out '%{http_code}'",run)
+        self.assertNotIn("--show-error",run)
 
     def test_local_config_export_uses_shell_aware_parser(self):
         step=next(step for step in self.workflow["jobs"]["runtime"]["steps"]
