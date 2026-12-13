@@ -164,6 +164,23 @@ try{
  await page.reload({waitUntil:"networkidle"});
  if(await page.getByText(title,{exact:true}).count()!==1)throw new Error("reload presentation failed");
  await page.screenshot({path:root+"/home-desktop.png",fullPage:true});
+ const outsiderCareInput={
+  stableKey:"fictional-second-person-"+crypto.randomUUID(),
+  area:"household",
+  title:"Fictional independent care record",
+  cadenceRule:"weekly",
+  nextWindowStart:null,nextWindowEnd:null,
+  expectedMinutes:15,protectionLevel:"protected",floorClass:3,
+  interruptibility:"interruptible",principalRequired:true,blocksCapacity:true,
+  reasonForFloor:"Fictional independent Person isolation witness.",
+ };
+ const outsiderCare=await rpc(outsider.request,outsiderToken,"principal_upsert_household_rhythm_api_v1",{p_input:outsiderCareInput});
+ if(!outsiderCare.response.ok()||outsiderCare.data.contractVersion!=="principal_household_rhythm_authoring_v1"||!outsiderCare.data.rhythm?.id)throw new Error("independent signed Person care record creation failed");
+ const [ownerIsolationRead,outsiderIsolationRead]=await Promise.all([
+  read(page.request,token),read(outsider.request,outsiderToken),
+ ]);
+ if(!ownerIsolationRead.rhythms.some(x=>x.id===receipt.rhythm.id)||ownerIsolationRead.rhythms.some(x=>x.id===outsiderCare.data.rhythm.id))throw new Error("outsider care record crossed into the owner's canonical Household read");
+ if(!outsiderIsolationRead.rhythms.some(x=>x.id===outsiderCare.data.rhythm.id)||outsiderIsolationRead.rhythms.some(x=>x.id===receipt.rhythm.id))throw new Error("owner care record crossed into the independent Person's canonical Household read");
  const guardedMemberResult=await rpc(page.request,token,"personal_household_upsert_member_self_api_v1",{
   p_input:{displayName:"Fictional denial target",relationship:"household member",requestKey:crypto.randomUUID()},
  });
@@ -201,7 +218,7 @@ try{
  await page.screenshot({path:root+"/home-mobile.png",fullPage:true});
  fs.writeFileSync(root+"/browser-receipt.json",JSON.stringify({
   status:"passed",authenticated_navigation:"Atlas email OTP and Bookplate UI",genuine_distinct_GoTrue_sessions:true,
-  household_invitation:"canonical_identity_only_acceptance",home_encounter:"ordinary Index to Household work",
+  household_invitation:"canonical_identity_only_acceptance",home_encounter:"ordinary Index to Household work",care_record_isolation:"two independently signed Persons read only their own canonical rhythms",
   writer_contract:"principal_household_rhythm_authoring_v1",rhythm_id:receipt.rhythm.id,
   stable_key:receipt.rhythm.stable_key,canonical_readback:"passed",reload_presentation:"passed",
   viewports:["desktop","mobile"],signed_permission_negative:"403_owner_bound_household_operation_denied",denial_invariants:"rhythm_invitation_member_state_unchanged",
