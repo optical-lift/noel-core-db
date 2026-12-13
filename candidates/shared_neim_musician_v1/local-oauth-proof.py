@@ -73,6 +73,12 @@ def password(name):
     check(c["sub"]==uid and c.get("session_id"),"Fixture signed session absent")
     return uid,token
 
+def authorization_path(values):
+    check(isinstance(values,list) and len(values)==1,"Exactly one authorization identifier required")
+    value=values[0]
+    check(isinstance(value,str) and 1<=len(value)<=512 and re.fullmatch(r"[A-Za-z0-9_-]+",value),"Invalid opaque authorization identifier")
+    return urllib.parse.quote(value,safe="")
+
 def oauth(user_token,client):
     verifier=secrets.token_urlsafe(48)
     state=secrets.token_urlsafe(32)
@@ -84,7 +90,8 @@ def oauth(user_token,client):
     check(loc.scheme=="http" and loc.hostname=="127.0.0.1" and loc.port==3000,"Consent redirect not local")
     args=urllib.parse.parse_qs(loc.query)
     if "authorization_id" in args:
-        authorization_id=str(uuid.UUID(args["authorization_id"][0]))
+        # Auth authorization_id is an opaque string, not the UUID of a session or user.
+        authorization_id=authorization_path(args["authorization_id"])
         detail=expect(request("/auth/v1/oauth/authorizations/"+authorization_id,token=user_token),200,"consent details")
         # Previously granted consent can return a redirect immediately.
         redirect=detail.get("redirect_url")

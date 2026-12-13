@@ -1,7 +1,5 @@
 name: Neim local OAuth signed rehearsal
 on:
-  push:
-    branches: ['candidate/shared-neim-musician-v1']
   pull_request:
     paths:
       - 'candidates/shared_neim_musician_v1/**'
@@ -14,6 +12,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+      - name: Check opaque authorization path regression
+        run: python3 candidates/shared_neim_musician_v1/test-local-oauth-proof.py
       - uses: supabase/setup-cli@v1
         with:
           version: 2.116.0
