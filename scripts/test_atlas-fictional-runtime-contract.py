@@ -8,6 +8,8 @@ class RuntimeContract(unittest.TestCase):
         self.runner=(ROOT/"scripts/atlas_fictional_runtime.py").read_text()
         self.browser=(ROOT/"scripts/atlas-fictional-browser_test.mjs").read_text()
         self.request_parser=(ROOT/"scripts/atlas-fictional-request-parser.py").read_text()
+        self.restore=(ROOT/"scripts/atlas-fictional-schema-restore.sh").read_text()
+        self.sanitizer=(ROOT/"scripts/atlas-fictional-schema-sanitize.py").read_text()
     def test_exact_source_and_protected_environment(self):
         for marker in ("environment: production","NOEL_CORE_DATABASE_URL:","ATLAS_ROLES_DUMP:","ATLAS_SCHEMA_DUMP:"):
             self.assertIn(marker,self.workflow)
@@ -33,6 +35,9 @@ class RuntimeContract(unittest.TestCase):
         self.assertIn("rm -f \"$HOME/.docker/config.json\"",runtime)
         self.assertEqual(self.workflow.count("ATLAS_HOUSEHOLD_WRITER_URL:"),1)
         self.assertEqual(self.workflow.count("ATLAS_HOME_READBACK_URL:"),1)
+        self.assertIn("atlas-fictional-schema-sanitize.py",self.restore)
+        self.assertIn("disabled != enabled",self.sanitizer)
+        self.assertIn("unbalanced restore-only trigger toggles",self.sanitizer)
     def test_no_placeholder_or_unconditional_receipts(self):
         for source in (self.workflow,self.runner,self.browser):
             self.assertNotIn("synthetic-anon-key",source)
