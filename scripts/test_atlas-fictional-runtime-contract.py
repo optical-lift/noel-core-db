@@ -11,12 +11,17 @@ class RuntimeContract(unittest.TestCase):
         for marker in ("environment: production","a18118e0d475bc26d0d2bc18285cd84ad75869df","NOEL_CORE_DATABASE_URL:","ATLAS_ROLES_DUMP:","ATLAS_SCHEMA_DUMP:"):
             self.assertIn(marker,self.workflow)
         self.assertNotIn("--schema-only",self.workflow)
+        self.assertIn("scripts/atlas-fictional-browser_test.mjs",self.workflow)
+        self.assertEqual(self.workflow.count("ATLAS_HOUSEHOLD_WRITER_URL:"),1)
+        self.assertEqual(self.workflow.count("ATLAS_HOME_READBACK_URL:"),1)
     def test_no_placeholder_or_unconditional_receipts(self):
         for source in (self.workflow,self.runner,self.browser):
             self.assertNotIn("synthetic-anon-key",source)
             self.assertNotIn('negative_permission_case:"verified"',source)
             self.assertNotIn('readback:"verified"',source)
         self.assertIn("raise RuntimeError",self.runner)
+        self.assertIn('with_name("atlas-fictional-browser_test.mjs")',self.runner)
+        self.assertIn("node --check scripts/atlas-fictional-browser_test.mjs",self.workflow)
     def test_runtime_requires_distinct_canonical_stages(self):
         for name in ("ATLAS_COMPLIMENTARY_ADMISSION_RPC","ATLAS_PERSON_VERIFY_RPC","ATLAS_HOUSEHOLD_INVITATION_PREVIEW_RPC","ATLAS_HOUSEHOLD_INVITATION_ACCEPT_RPC","ATLAS_HOUSEHOLD_INVITATION_TOKEN"):
             self.assertIn(name,self.runner)
@@ -27,4 +32,7 @@ class RuntimeContract(unittest.TestCase):
         for marker in ("principal_upsert_household_rhythm_api_v1","personal_setup_self_api_v1","Save weekly work","principal_household_rhythm_authoring_v1","canonical readback","signed outsider"):
             self.assertIn(marker,self.browser)
         self.assertIn("home-desktop.png",self.browser); self.assertIn("home-mobile.png",self.browser)
+        self.assertIn('"Authorization":"Bearer "+token',self.browser)
+        self.assertIn("writer request payload was not captured",self.browser)
+        self.assertIn("signed outsider denial changed Household rhythm state",self.browser)
 if __name__=="__main__":unittest.main()
