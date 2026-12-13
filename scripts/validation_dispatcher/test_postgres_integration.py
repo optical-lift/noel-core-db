@@ -45,5 +45,21 @@ def main():
     root2=Path(td)/"package-fail"; root2.mkdir(); key2=package(root2,"insert into dispatcher_receipt_test values (3);","select 1;","select 1/0;")
     h2=dispatcher.admit(root2,key2,store); failed=dispatcher.dispatch(h2,store,key2,snap,state); print("failure receipt:",json.dumps(failed,sort_keys=True))
     assert failed["status"]=="failure" and psql("select count(*) from dispatcher_receipt_test;")=="1"
-    print("PASS: identity pin, snapshot recheck, transaction rollback, tamper rejection, and receipts")
+    attacks = [
+      ("commented-commit", "/* parser must see through comments */ COMMIT WORK;"),
+      ("psql-client-command", r"\! touch /tmp/dispatcher-client-command-escaped"),
+      ("server-copy-program", "COPY (SELECT 1) TO PROGRAM 'touch /tmp/dispatcher-copy-escaped';"),
+      ("plpgsql-transaction-control", "DO $tag$ BEGIN INSERT INTO dispatcher_receipt_test VALUES (9); COMMIT; END $tag$;"),
+    ]
+    for index,(label,attack) in enumerate(attacks):
+      bad_root=Path(td)/("package-"+label); bad_root.mkdir()
+      bad_key=package(bad_root,attack,"select 1;","select 1;")
+      bad_hash=dispatcher.admit(bad_root,bad_key,store)
+      rejected=dispatcher.dispatch(bad_hash,store,bad_key,snap,state)
+      print(label+" rejection receipt:",json.dumps(rejected,sort_keys=True))
+      assert rejected["status"]=="failure", label+" unexpectedly executed"
+      assert psql("select count(*) from dispatcher_receipt_test;")=="1", label+" changed database state"
+    assert not Path("/tmp/dispatcher-client-command-escaped").exists()
+    assert not Path("/tmp/dispatcher-copy-escaped").exists()
+    print("PASS: identity pin, transaction AST boundary, psql/COPY rejection, rollback, tamper rejection, and receipts")
 if __name__=="__main__": main()

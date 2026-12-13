@@ -9,6 +9,7 @@ This prototype separates admission, schema acquisition, and disposable candidate
 - The package digest covers the canonical manifest and exact file bytes. Admission verifies each SHA-256 and an Ed25519 signature over the digest using an externally provisioned owner public key. Admitted bytes are copied into a content-addressed read-only directory.
 - Schema acquisition is an independent operation. Its caller may use the protected credential boundary, but the resulting immutable role/schema snapshots are data-only inputs. Candidate execution receives no production credentials.
 - Dispatch takes a global advisory file lock, verifies the signed package and snapshot digests again, then invokes one fixed executor interface. Receipts are append-only JSON records with package, snapshot, runner, outcome, and timestamps.
+- The PostgreSQL executor parses package SQL with a PostgreSQL grammar parser and rejects transaction-control AST nodes, psql backslash commands, and server-side COPY statements before opening the execution path. The fixed psql `--single-transaction` boundary remains in force; an actual synthetic PostgreSQL integration exercises SQL transaction escape attempts and confirms rollback/state preservation.
 - The prototype executor deliberately stops at a fixed dry-run boundary unless a separately reviewed disposable-clone backend is configured. It never evaluates a manifest-supplied command.
 
 ## Running the demonstrations

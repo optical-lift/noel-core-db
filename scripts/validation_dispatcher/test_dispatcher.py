@@ -141,10 +141,30 @@ class DispatcherPrototypeTests(unittest.TestCase):
             result = dispatcher.postgres_executor(store / package_hash, self.snapshot, "postgresql://fictional", self.key)
         self.assertEqual(result["state"], "executed")
         sql = run.call_args.kwargs["input"]
-        self.assertTrue(sql.startswith("BEGIN;"))
+        self.assertTrue(sql.startswith("SET LOCAL statement_timeout"))
         self.assertIn("select 1;", sql)
         self.assertIn("select 3;", sql)
-        self.assertTrue(sql.rstrip().endswith("COMMIT;"))
+        self.assertNotIn("BEGIN;", sql)
+        self.assertNotIn("COMMIT;", sql)
+        args = run.call_args.args[0]
+        self.assertIn("--single-transaction", args)
+
+    def test_executor_parser_rejects_transaction_escape_and_client_commands(self):
+        for sql in (
+            "/* padded */\n  COMMIT WORK;",
+            "ROLLBACK TO SAVEPOINT surprise;",
+            r"\\! touch /tmp/dispatcher-should-never-run",
+            "COPY (SELECT 1) TO PROGRAM 'touch /tmp/dispatcher-should-never-run';",
+        ):
+            with self.subTest(sql=sql), self.assertRaises(ValueError):
+                dispatcher.validate_executor_sql(sql)
+
+    def test_executor_parser_accepts_transactional_sql_with_comments(self):
+        dispatcher.validate_executor_sql(
+            "-- COMMIT here is only a comment\n"
+            "CREATE TABLE parser_acceptance (id integer);\n"
+            "INSERT INTO parser_acceptance VALUES (1);"
+        )
 
     def test_postgres_executor_surfaces_sql_failure_without_claiming_success(self):
         with patch("dispatcher.subprocess.run", return_value=__import__("subprocess").CompletedProcess([], 1, "", "syntax error")):

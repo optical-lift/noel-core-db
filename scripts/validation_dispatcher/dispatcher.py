@@ -15,8 +15,9 @@ import tempfile
 import time
 import uuid
 import subprocess
-import re
 from urllib.parse import urlparse
+
+from pglast.parser import parse_sql_json
 from pathlib import Path
 from typing import Any
 
@@ -175,6 +176,36 @@ def _database_identity(database_url: str) -> dict[str, str]:
     if probe.returncode != 0 or probe.stdout.strip() != expected: raise ValueError("database identity probe failed")
     return {"database": probe.stdout.strip(), "host": parsed.hostname or ""}
 
+def validate_executor_sql(sql: str) -> None:
+    """Reject psql client commands and SQL transaction escape statements.
+
+    libpg_query parses the PostgreSQL grammar, so comments, whitespace and
+    keyword casing cannot bypass the transaction-command check. The executor
+    still owns the actual transaction through psql --single-transaction.
+    """
+    for line in sql.splitlines():
+        if line.lstrip().startswith("\\"):
+            raise ValueError("package SQL may not contain psql client commands")
+    try:
+        tree = json.loads(parse_sql_json(sql))
+    except Exception as exc:
+        raise ValueError("package SQL did not parse as PostgreSQL") from exc
+
+    forbidden = {"TransactionStmt", "CopyStmt"}
+    def walk(node: Any) -> None:
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key in forbidden:
+                    reason = "transaction control" if key == "TransactionStmt" else "server-side COPY"
+                    raise ValueError(f"package SQL may not contain {reason}")
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+
+    walk(tree)
+
+
 def postgres_executor(package_dir: Path, snapshot_dir: Path, database_url: str, key_path: Path) -> dict[str, Any]:
     if any(k.startswith(SECRET_ENV) for k in os.environ): raise RuntimeError("executor environment contains protected credentials")
     if not database_url or "NOEL_CORE_DATABASE_URL" in database_url: raise ValueError("a disposable database URL is required")
@@ -184,9 +215,9 @@ def postgres_executor(package_dir: Path, snapshot_dir: Path, database_url: str, 
     paths = [_confined_payload(package_dir, manifest[r]["path"]) for r in ("migration", "fixture", "proof")]
     sql_parts = [p.read_text() for p in paths]
     if sum(len(x.encode()) for x in sql_parts) > 1_000_000: raise ValueError("package SQL exceeds resource limit")
-    if re.search(r"(?im)^\s*(begin|commit|rollback|savepoint|prepare transaction)\s*;?", "\n".join(sql_parts)):
-        raise ValueError("package SQL may not control the executor transaction")
-    sql = "SET LOCAL statement_timeout = '5000ms';\n" + "\n".join(sql_parts) + "\n"
+    sql = "\n".join(sql_parts) + "\n"
+    validate_executor_sql(sql)
+    sql = "SET LOCAL statement_timeout = '5000ms';\n" + sql
     proc = subprocess.run(["psql", "--no-psqlrc", "--set", "ON_ERROR_STOP=1", "--single-transaction", "--quiet", database_url], input=sql, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False, timeout=15)
     if proc.returncode != 0: raise RuntimeError("disposable PostgreSQL execution failed")
     return {"state":"executed", "executor_profile":manifest["executor_profile"], "candidate_sha":manifest["candidate"]["commit"], "snapshot_sha256":snapshot_sha256, "database_identity":identity, "stdout_sha256":digest(proc.stdout.encode()), "postcondition":"passed"}
