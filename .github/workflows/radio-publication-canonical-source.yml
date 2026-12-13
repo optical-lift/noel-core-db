@@ -61,12 +61,14 @@ jobs:
           s=p.read_text()
           if "[db]" not in s:
               raise SystemExit("Supabase CLI config has no [db] section")
-          if "major_version" in s:
-              import re
-              s=re.sub(r"(?m)^major_version\\s*=.*$", "major_version = 17", s)
+          lines=s.splitlines()
+          section=lines.index("[db]")
+          found=next((i for i,line in enumerate(lines) if i>section and line.strip().startswith("major_version")),None)
+          if found is not None:
+              lines[found]="major_version = 17"
           else:
-              s=s.replace("[db]", "[db]\\nmajor_version = 17", 1)
-          p.write_text(s)
+              lines.insert(section+1,"major_version = 17")
+          p.write_text("\n".join(lines)+"\n")
           PY
           "$RUNNER_TEMP/supabase" start
           "$RUNNER_TEMP/supabase" db reset --local
