@@ -1,0 +1,51 @@
+name: Neim v1 clone ACL parity
+on:
+  pull_request:
+    paths:
+      - 'scripts/*neim*v1*acl*'
+      - 'scripts/validate-production-schema-clone.sh'
+      - '.github/workflows/production-schema-clone-validation.yml'
+      - '.github/workflows/neim-v1-clone-acl-parity.yml'
+permissions:
+  contents: read
+jobs:
+  parity:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: synthetic-only
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: synthetic-only
+      PGDATABASE: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - name: Exercise comparison and real disposable SQL parity
+        run: |
+          set -euo pipefail
+          bash -n scripts/validate-production-schema-clone.sh
+          python3 scripts/test-neim-v1-acl-parity.py
+          test "$PGHOST" = 127.0.0.1
+          command -v psql || (sudo apt-get update && sudo apt-get install -y postgresql-client)
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared_neim_musician_v1/synthetic-schema.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261213182653_shared_neim_musician_v1.sql
+          psql -X -qAt -f scripts/neim-v1-acl-snapshot.sql > /tmp/neim-source.json
+          psql -X -v ON_ERROR_STOP=1 -c 'GRANT EXECUTE ON FUNCTION public.neim_musician_self_read_v1(),public.neim_musician_self_compare_and_set_v1(uuid,jsonb) TO anon,service_role'
+          psql -X -qAt -f scripts/neim-v1-acl-snapshot.sql > /tmp/neim-restored.json
+          test "$(python3 scripts/compare-neim-v1-acl.py /tmp/neim-source.json /tmp/neim-restored.json --gate before)" = repair
+          if psql -X -v ON_ERROR_STOP=1 -f scripts/neim-v1-disposable-acl-parity.sql; then exit 1; fi
+          PGOPTIONS="-c neim.disposable_acl_parity=true" psql -X -v ON_ERROR_STOP=1 -f scripts/neim-v1-disposable-acl-parity.sql
+          psql -X -qAt -f scripts/neim-v1-acl-snapshot.sql > /tmp/neim-parity.json
+          test "$(python3 scripts/compare-neim-v1-acl.py /tmp/neim-source.json /tmp/neim-parity.json --gate after)" = match
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared_neim_continuity_v2/candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared_neim_continuity_v2/postconditions.sql
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared_neim_continuity_v2/synthetic-acceptance.sql
+          echo 'PASS exact source ACL parity, real local restoration and unchanged v2 acceptance'

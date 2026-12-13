@@ -952,6 +952,19 @@ jobs:
             }
             ordinary_source_acl before
           fi
+          # Exact held Neim v2 package only: compare narrow v1 function ACL metadata across the restore.
+          if [[ "$SK101_VERSION" == 20261213190836 ]]; then
+            [[ "$SK101_CANDIDATE" == 5a0baebebd986d18ff0dff548aa34c5ce1eb7394 ]]
+            [[ "$(git hash-object scripts/neim-v1-acl-snapshot.sql)" == b2e08837ae20f03e43068e7ca72d67714153371b ]]
+            neim_acl_artifacts="$RUNNER_TEMP/production-schema-validation-artifacts"
+            mkdir -p "$neim_acl_artifacts"
+            neim_source_acl() {
+              PGOPTIONS="-c default_transaction_read_only=on" \
+                psql "$NOEL_CORE_DATABASE_URL" -X -qAt -v ON_ERROR_STOP=1 \
+                -f scripts/neim-v1-acl-snapshot.sql >"$neim_acl_artifacts/neim-v1-source-acl-$1.json" 2>"$neim_acl_artifacts/neim-v1-source-acl-$1.log"
+            }
+            neim_source_acl before
+          fi
           supabase db dump \
             --db-url "$NOEL_CORE_DATABASE_URL" \
             --role-only \
@@ -963,6 +976,10 @@ jobs:
           test -s "$RUNNER_TEMP/production-user-schema.sql"
           sha256sum "$RUNNER_TEMP/production-custom-roles.sql"
           sha256sum "$RUNNER_TEMP/production-user-schema.sql"
+          if [[ "$SK101_VERSION" == 20261213190836 ]]; then
+            neim_source_acl after
+            cmp "$neim_acl_artifacts/neim-v1-source-acl-before.json" "$neim_acl_artifacts/neim-v1-source-acl-after.json"
+          fi
           if [[ "$SK101_VERSION" == 20261203021156 ]]; then
             sk101_source_acl after
             cmp "$acl_artifacts/sk101-source-acl-before.json" "$acl_artifacts/sk101-source-acl-after.json"
