@@ -18,6 +18,20 @@ class RadioPublicationSourceContract(unittest.TestCase):
         cls.operator = OPERATOR.read_text(encoding="utf-8")
         cls.postconditions = POSTCONDITIONS.read_text(encoding="utf-8")
 
+    def test_held_completed_binding_lineage_source(self):
+        # Source checks only; signed negative and replay witnesses remain required.
+        binding = (CANDIDATE.parent / "radio_completed_production_binding_candidate.sql").read_text(encoding="utf-8")
+        self.assertGreater(len(parse_sql(binding)), 0)
+        self.assertIn("em.relationship_type='embodied_in'", binding)
+        self.assertIn("successor.supersedes_relationship_id=em.id", binding)
+        self.assertIn("successor.supersedes_relationship_id=current_em.id", binding)
+        self.assertIn("SELECT count(*) FROM wnph.expression_manifestations current_em", binding)
+        runner = (ROOT / "scripts/run-radio-completed-preview-private.py").read_text(encoding="utf-8")
+        compile(runner, "run-radio-completed-preview-private.py", "exec")
+        self.assertNotIn("ON CONFLICT(expression_id,manifestation_id,relationship_type)", runner)
+        self.assertIn("completed-fictional-wem-v1:relationship", runner)
+        self.assertIn("c.supersedes_relationship_id=em.id", runner)
+
     def test_postgresql_outer_sql_parses(self):
         self.assertGreater(len(parse_sql(self.sql)), 0)
 

@@ -104,6 +104,19 @@ BEGIN
  JOIN wnph.manifestations m ON m.id=p_manifestation_id AND m.status='established'
  WHERE w.id=p_work_id AND w.canonical_label=v_intake.title
  AND w.status='established' AND e.status='established' AND em.status='established'
+ AND em.relationship_type='embodied_in'
+ AND NOT EXISTS (
+  SELECT 1 FROM wnph.expression_manifestations successor
+  WHERE successor.supersedes_relationship_id=em.id
+ )
+ AND 1=(
+  SELECT count(*) FROM wnph.expression_manifestations current_em
+  WHERE current_em.expression_id=e.id AND current_em.manifestation_id=m.id
+   AND NOT EXISTS (
+    SELECT 1 FROM wnph.expression_manifestations successor
+    WHERE successor.supersedes_relationship_id=current_em.id
+   )
+ )
  FOR SHARE OF w,e,em,m;
  IF NOT FOUND THEN RAISE EXCEPTION 'exact established native WEM and title required' USING ERRCODE='42501'; END IF;
  SELECT * INTO v_prior FROM titus.radio_completed_production_bindings_v1 b WHERE b.intake_id=p_intake_id;

@@ -20,6 +20,8 @@ WORK=Path.home()/"Development/TitusRadio"
 NOEL=WORK/"noel-radio"
 TITUS=WORK/"titus"
 OLD_REF="efa0e3636e87bf3e5215632bd8182c1fade85bdd"
+# Historical exact component exercised by the owner; never relabel a retained installation.
+# The later lineage-hardened candidate requires its own installation/witness.
 BIND_REF="f7dacac747a27c417e49afe15c479aee01637a0d"
 BIND_BLOB="1176bea1bbb299e437378a3acf79a3285ebd3cef"
 TITUS_REF="b25668cd94ab890b1a55847800f3906d0bdb6ea8"
@@ -85,6 +87,7 @@ def fictional_wem(old,runtime,native,intake):
     lit=native.literal
     key="fictional-completed-radio:"+intake
     work,expression,edition=[lit(ids[k])+"::uuid" for k in ("work","expression","manifestation")]
+    relationship=lit(str(uuid.uuid5(uuid.UUID(intake),"completed-fictional-wem-v1:relationship")))+"::uuid"
     sql=f"""
 BEGIN;
 INSERT INTO wnph.historical_works(id,canonical_key,canonical_label,work_type,language_code,status,notes)
@@ -97,15 +100,34 @@ INSERT INTO wnph.manifestations(id,canonical_key,publisher_name,publication_stat
  VALUES({edition},{lit(key+":edition")},'Fictional University Radio','Private fictional edition, not published',
   '43 sections and 6 classes','M4B, MP3, PNG and PDF','established','Fixture only')
  ON CONFLICT(id) DO NOTHING;
-INSERT INTO wnph.expression_manifestations(expression_id,manifestation_id,relationship_type,status)
- VALUES({expression},{edition},'embodied_in','established')
- ON CONFLICT(expression_id,manifestation_id,relationship_type) DO NOTHING;
+INSERT INTO wnph.expression_manifestations(id,expression_id,manifestation_id,relationship_type,status)
+ SELECT {relationship},{expression},{edition},'embodied_in','established'
+ WHERE NOT EXISTS (
+   SELECT 1 FROM wnph.expression_manifestations x
+   WHERE x.expression_id={expression}
+     AND x.manifestation_id={edition}
+ )
+ ON CONFLICT(id) DO NOTHING;
 DO $fixture$
 BEGIN
  IF NOT EXISTS(SELECT 1 FROM wnph.historical_works w JOIN wnph.expressions e ON e.work_id=w.id
   JOIN wnph.expression_manifestations em ON em.expression_id=e.id JOIN wnph.manifestations m ON m.id=em.manifestation_id
   WHERE w.id={work} AND w.canonical_key={lit(key+":work")} AND w.canonical_label={lit(old.TITLE)}
    AND e.id={expression} AND e.canonical_key={lit(key+":expression")}
+   AND em.id={relationship}
+   AND em.relationship_type='embodied_in'
+   AND em.status='established'
+   AND em.supersedes_relationship_id IS NULL
+   AND NOT EXISTS (
+     SELECT 1 FROM wnph.expression_manifestations c
+     WHERE c.supersedes_relationship_id=em.id
+   )
+   AND (
+     SELECT count(*)
+     FROM wnph.expression_manifestations x
+     WHERE x.expression_id={expression}
+       AND x.manifestation_id={edition}
+   )=1
    AND m.id={edition} AND m.canonical_key={lit(key+":edition")})
  THEN RAISE EXCEPTION 'fictional identity fixture conflict'; END IF;
 END $fixture$;
