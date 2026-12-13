@@ -5,7 +5,7 @@ import re
 import sys
 from pathlib import Path
 
-PATTERN = re.compile(r"^\\s*ALTER TABLE .+ (DISABLE|ENABLE) TRIGGER ALL;\\s*$")
+PATTERN = re.compile(r"^\s*ALTER TABLE .+ (DISABLE|ENABLE) TRIGGER ALL;\s*$")
 
 def sanitize(source: Path, target: Path) -> tuple[int, int]:
     lines = source.read_text(encoding="utf-8").splitlines(keepends=True)
