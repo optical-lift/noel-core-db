@@ -152,5 +152,5 @@ REVOKE ALL ON FUNCTION transcript_core_callback_v1.private_complete_and_admit_ra
  FROM PUBLIC,anon,authenticated,service_role,transcript_core_private_callback_runtime_v1,
  transcript_core_moonwell_job_runtime_v1;
 GRANT EXECUTE ON FUNCTION transcript_core_callback_v1.private_complete_and_admit_radio_audio_v1(
- uuid,integer,uuid,uuid,uuid,uuid,uuid,integer,uuid,text,jsonb,jsonb,jsonb)
+ uuid,integer,uuid,uuid,uuid,uuid,uuid,integer,uuid,text,jsonb,jsonb,jsonb,jsonb)
  TO transcript_core_private_callback_executor_v1;
