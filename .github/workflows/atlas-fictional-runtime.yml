@@ -171,10 +171,6 @@ jobs:
           <h2>Atlas email verification</h2>
           <p>Your verification code: {{ .Token }}</p>
           ATLAS_TEMPLATE
-          if grep -Fq '[auth.email.template.confirmation]' "$RUNNER_TEMP/atlas-supabase/supabase/config.toml"; then
-            echo 'Disposable Supabase confirmation template section already exists.' >&2
-            exit 1
-          fi
           cat >> "$RUNNER_TEMP/atlas-supabase/supabase/config.toml" <<'ATLAS_CONFIG'
           [auth.email.template.confirmation]
           subject = "Atlas email verification"
