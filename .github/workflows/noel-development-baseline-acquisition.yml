@@ -1,0 +1,114 @@
+name: Noel development baseline encrypted quarantine acquisition
+on:
+  issues:
+    types: [opened]
+permissions:
+  contents: read
+concurrency:
+  group: noel-development-baseline-acquisition
+  cancel-in-progress: false
+jobs:
+  request:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      github.event.issue.author_association == 'OWNER' &&
+      github.actor == github.repository_owner &&
+      github.event.issue.title == 'Noel development baseline acquisition request: v1'
+    runs-on: ubuntu-latest
+    outputs:
+      recipient: ${{ steps.parse.outputs.recipient }}
+    steps:
+      - id: parse
+        env:
+          BODY: ${{ github.event.issue.body }}
+          CONTROLLER: ${{ github.sha }}
+        run: |
+          python3 - <<'PY'
+          import os,re
+          fields={}
+          for line in os.environ["BODY"].splitlines():
+              if not line.strip(): continue
+              m=re.fullmatch(r"([a-z_]+): ([^\s]+)",line)
+              if not m or m[1] in fields: raise SystemExit("invalid or duplicate request field")
+              fields[m[1]]=m[2]
+          if set(fields)!={"contract","controller_sha","production_target","age_recipient"}:
+              raise SystemExit("incorrect request fields")
+          if fields["contract"]!="noel_development_baseline_quarantine_v1" or fields["controller_sha"]!=os.environ["CONTROLLER"] or fields["production_target"]!="zirqkouammpwxlqfbsvf":
+              raise SystemExit("incorrect controller or target pin")
+          if not re.fullmatch(r"age1[0-9a-z]{58}",fields["age_recipient"]):
+              raise SystemExit("expected owner-approved age X25519 public recipient")
+          with open(os.environ["GITHUB_OUTPUT"],"a") as f:
+              f.write("recipient="+fields["age_recipient"]+"\n")
+          PY
+  acquire:
+    needs: request
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare trusted tooling
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y age
+          python3 -m pip install --disable-pip-version-check pglast==8.7
+          curl -fsSL https://github.com/supabase/cli/releases/download/v2.116.0/supabase_linux_amd64.tar.gz -o "$RUNNER_TEMP/supabase.tgz"
+          tar -xzf "$RUNNER_TEMP/supabase.tgz" -C "$RUNNER_TEMP" supabase
+          sudo install -m 0755 "$RUNNER_TEMP/supabase" /usr/local/bin/supabase
+          test "$(supabase --version | tail -n1)" = 2.116.0
+          supabase db dump --help >/dev/null
+      - name: Read schema and password-free role snapshot; encrypt quarantine
+        env:
+          NOEL_CORE_DATABASE_URL: ${{ secrets.NOEL_CORE_DATABASE_URL }}
+          RECIPIENT: ${{ needs.request.outputs.recipient }}
+          CONTROLLER: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ -n "$NOEL_CORE_DATABASE_URL" ]]
+          raw="$(mktemp -d "$RUNNER_TEMP/noel-baseline-raw.XXXXXXXX")"
+          trap 'rm -rf "$raw"' EXIT
+          out="$RUNNER_TEMP/noel-baseline-encrypted"
+          mkdir -m 700 "$out"
+          printf test | env -u NOEL_CORE_DATABASE_URL age -r "$RECIPIENT" -o "$raw/recipient-test.age"
+          if ! supabase db dump --db-url "$NOEL_CORE_DATABASE_URL" --role-only --file "$raw/roles.sql" >"$raw/roles.log" 2>&1; then
+            echo 'Role snapshot failed (raw diagnostics withheld)'; exit 1
+          fi
+          if ! supabase db dump --db-url "$NOEL_CORE_DATABASE_URL" --file "$raw/schema.sql" >"$raw/schema.log" 2>&1; then
+            echo 'Schema snapshot failed (raw diagnostics withheld)'; exit 1
+          fi
+          unset NOEL_CORE_DATABASE_URL
+          test -s "$raw/roles.sql" && test -s "$raw/schema.sql"
+          # Do not transfer any role password option or suspicious role literal,
+          # even in encrypted quarantine. The exact scanner is trusted main source.
+          python3 - "$raw/roles.sql" <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0,'scripts')
+          from noel_dev_baseline import scan, Refusal
+          try:
+              scan(Path(sys.argv[1]).read_bytes(),'roles')
+          except (Refusal,OSError):
+              raise SystemExit('Role-only snapshot refused; private review required') from None
+          PY
+          printf '%s\n' "$CONTROLLER" >"$raw/controller.sha"
+          (cd "$raw"; sha256sum roles.sql schema.sql controller.sha > SHA256SUMS)
+          tar -C "$raw" -cf - roles.sql schema.sql controller.sha SHA256SUMS | age -r "$RECIPIENT" -o "$out/quarantine.tar.age"
+          sha256sum "$out/quarantine.tar.age"
+      - name: Publish encrypted transfer only
+        uses: actions/upload-artifact@v4
+        with:
+          name: noel-baseline-encrypted-quarantine
+          path: ${{ runner.temp }}/noel-baseline-encrypted/quarantine.tar.age
+          if-no-files-found: error
+          retention-days: 1
+      - name: Cleanup encrypted transfer
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/noel-baseline-encrypted"
