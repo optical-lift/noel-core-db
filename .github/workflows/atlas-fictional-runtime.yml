@@ -12,6 +12,7 @@ on:
       - 'scripts/atlas-fictional-request-parser.py'
       - 'scripts/test_atlas-fictional-request-parser.py'
       - 'scripts/test_atlas-fictional-workflow.py'
+      - 'scripts/atlas-fictional-runtime-config.py'
   issues:
     types: [opened, edited, reopened]
 permissions:
@@ -33,7 +34,7 @@ jobs:
           set -euo pipefail
           python3 -m venv "$RUNNER_TEMP/runtime-contract-venv"
           "$RUNNER_TEMP/runtime-contract-venv/bin/pip" install --quiet PyYAML==6.0.2
-          "$RUNNER_TEMP/runtime-contract-venv/bin/python" -m py_compile scripts/atlas_fictional_runtime.py scripts/test_atlas-fictional-runtime-contract.py scripts/atlas-fictional-request-parser.py scripts/test_atlas-fictional-request-parser.py scripts/atlas-fictional-schema-sanitize.py scripts/test_atlas-fictional-schema-sanitize.py scripts/test_atlas-fictional-workflow.py
+          "$RUNNER_TEMP/runtime-contract-venv/bin/python" -m py_compile scripts/atlas_fictional_runtime.py scripts/test_atlas-fictional-runtime-contract.py scripts/atlas-fictional-request-parser.py scripts/test_atlas-fictional-request-parser.py scripts/atlas-fictional-schema-sanitize.py scripts/test_atlas-fictional-schema-sanitize.py scripts/test_atlas-fictional-workflow.py scripts/atlas-fictional-runtime-config.py
           "$RUNNER_TEMP/runtime-contract-venv/bin/python" -m unittest -v scripts/test_atlas-fictional-request-parser.py scripts/test_atlas-fictional-schema-sanitize.py scripts/test_atlas-fictional-workflow.py
           "$RUNNER_TEMP/runtime-contract-venv/bin/python" scripts/test_atlas-fictional-runtime-contract.py
           node --check scripts/atlas-fictional-browser_test.mjs
@@ -181,8 +182,11 @@ jobs:
         run: |
           set -euo pipefail
           supabase status -o env > "$RUNNER_TEMP/local.env"
-          api_url="$(sed -n 's/^API_URL=//p' "$RUNNER_TEMP/local.env" | head -n 1)"
-          anon_key="$(sed -n 's/^ANON_KEY=//p' "$RUNNER_TEMP/local.env" | head -n 1)"
+          runtime_config="$(python3 "$GITHUB_WORKSPACE/scripts/atlas-fictional-runtime-config.py" "$RUNNER_TEMP/local.env")"
+          mapfile -t runtime_values <<< "$runtime_config"
+          test "${#runtime_values[@]}" -eq 2
+          api_url="${runtime_values[0]}"
+          anon_key="${runtime_values[1]}"
           test "$api_url" = "http://127.0.0.1:54321"
           test -n "$anon_key"
           curl --fail --silent --show-error "$api_url/auth/v1/health" >/dev/null
