@@ -589,7 +589,7 @@ jobs:
                       raise SystemExit('Exact owner-held current-schema native Person planning installation-candidate request required')
                   with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
                       handle.write('migration_version=20261213153253\nrelease_lane=atlas\n')
-                      handle.write('candidate_sha='+expected['candidate_sha']+'\\n')
+                      handle.write('candidate_sha='+expected['candidate_sha']+'\n')
                       handle.write(witness+'=1\n')
                   raise SystemExit(0)
 
