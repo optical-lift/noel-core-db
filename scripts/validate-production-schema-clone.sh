@@ -55,6 +55,7 @@ while [ "$#" -gt 0 ]; do
     --titus-offering-capacity-probe) titus_offering_capacity_probe=true; shift ;;
     --native-plan-installation-probe) native_plan_installation_probe=true; shift ;;
     --cumulative-installation-probe) cumulative_installation_probe=true; shift ;;
+    --person-day-arbitration-probe) person_day_arbitration_probe=true; shift ;;
     *) usage ;;
   esac
 done
@@ -221,6 +222,7 @@ existing_person_capacity_guard_composed_probe=false
 native_plan_transition_variant=''
 native_plan_installation_probe=false
 cumulative_installation_probe=false
+person_day_arbitration_probe=false
 signed_native_work_release_probe=false
 signed_personal_task_amendment_probe=false
 signed_personal_task_progress_probe=false
@@ -1540,6 +1542,23 @@ if [ "$native_plan_installation_probe" = true ]; then
   native_plan_transition_variant=consolidated
 fi
 
+# Exact merged Person/day migration candidate; signed read/fit witness only.
+if [ "$person_day_arbitration_probe" = true ]; then
+  person_day_proof="$repo_root/candidates/atlas/atlas_person_day_arbitration_v1/validate_signed_person_day_arbitration.py"
+  if [ "$version" != 20261213205001 ] || [ "$lane" != atlas ] ||
+     [ "$(git -C candidate rev-parse HEAD)" != 7ad60b3e5a5b35a2c1275ff0531ea0057f5c47db ] ||
+     [ "$(basename "$candidate_migration")" != 20261213205001_atlas_person_day_arbitration_v1.sql ] ||
+     [ "$(git hash-object "$candidate_migration")" != e8796142cd9856dd01b4a07346d789c044f23011 ] ||
+     [ -z "$candidate_fixture" ] ||
+     [ "$(git hash-object "$candidate_fixture")" != 9296a825d63e14316012837bb74944e47b569e23 ] ||
+     [ "$(git hash-object "$person_day_proof")" != 78e2dcccd75d9634a4b736eac9b6de7b8ae0c7ed ] ||
+     [ -n "$candidate_validation" ] ||
+     [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ]; then
+    echo 'REFUSE unpinned or privileged Person/day signed clone proof' >&2
+    exit 2
+  fi
+fi
+
 # Exact native plan transition, held scratch candidate only.
 native_plan_transition_proof="$repo_root/candidates/atlas/atlas_personal_connected_task_creation_v1/validate_signed_native_plan_transition.py"
 if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_atlas_native_plan_transition_(baseline|consolidated)_clone_only_v1[.]sql$ ]]; then
@@ -2113,7 +2132,7 @@ while [ "$startup_attempt" -le "$startup_max_attempts" ]; do
   fi
 
   set +e
-  if [ "$t5_signed_study" = true ] || [ "$signed_titus_institution_foundation" = true ] || [ "$signed_titus_institutional_classroom_matrix" = true ] || [ "${signed_neim_musician_probe:-false}" = true ]; then
+  if [ "$t5_signed_study" = true ] || [ "$person_day_arbitration_probe" = true ] || [ "$signed_titus_institution_foundation" = true ] || [ "$signed_titus_institutional_classroom_matrix" = true ] || [ "${signed_neim_musician_probe:-false}" = true ]; then
     supabase start -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor >"$startup_log" 2>&1
   elif [ "$signed_sk101_course_management_probe" = true ] || [ "$signed_sk101_admission_probe" = true ] || [ "$signed_sk101_draft_fence_probe" = true ] || [ "$signed_sk101_standing_management_probe" = true ]; then
     # Same disposable PostgreSQL/Auth/REST footprint as the existing signed Course proof.
@@ -4186,6 +4205,22 @@ if [ "$private_cumulative_planning_probe" = true ]; then
 fi
 if [ -n "$native_plan_transition_variant" ]; then
   printf '\nSIGNED native plan transition %s: independent fresh clone passed its five-entrance witness. Compare exact normalized trace to the other independently authorized variant before claiming compatibility. No production release, ordinary recipient authority or universal fit proven.\n' "$native_plan_transition_variant" >> "$artifacts_dir/summary.md"
+fi
+if [ "$person_day_arbitration_probe" = true ]; then
+  phase="signed Person/day correspondence and fit"
+  [[ "$database_url" =~ ^postgresql://postgres:postgres@127[.]0[.]0[.]1:[0-9]+/postgres$ ]]
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema'" \
+    >"$artifacts_dir/person-day-reload.log" 2>&1
+  python3 "$person_day_proof" --db-url "$database_url" \
+    --output "$artifacts_dir/person-day-signed-receipt.json" \
+    >"$artifacts_dir/person-day-signed-local.log" 2>&1
+  test -s "$artifacts_dir/person-day-signed-receipt.json"
+  python3 -m json.tool "$artifacts_dir/person-day-signed-receipt.json" >/dev/null
+  test "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["status"])' "$artifacts_dir/person-day-signed-receipt.json")" = passed
+  echo 'PASS signed Person/day correspondence and fit; disposable clone only'
+fi
+if [ "$person_day_arbitration_probe" = true ]; then
+  printf '\nSIGNED Person/day current-schema: genuine GoTrue sessions read exact active responsibility, preserve unknown duration, return known contiguous windows, enforce independent-Person isolation, and leave plan/Actual state unchanged.\n' >> "$artifacts_dir/summary.md"
 fi
 if [ "$signed_native_work_release_probe" = true ]; then
   printf '\nSIGNED native Work editing/date/status: local independent GoTrue actors, original identity, stale edit, Result privacy, current plan and revoked seat all passed.\n' >> "$artifacts_dir/summary.md"
