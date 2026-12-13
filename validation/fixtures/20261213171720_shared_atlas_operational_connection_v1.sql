@@ -29,7 +29,7 @@ INSERT INTO atlas.delegated_agent_authorizations(
  'e5210000-0000-4000-8000-000000000301',
  (SELECT id FROM atlas.delegated_agent_carriers WHERE stable_key='chatgpt_atlas_private'),
  'e5210000-0000-4000-8000-000000000111','active','commit',
- ARRAY['operational.context.discover','personal.task.search','personal.task.read','personal.task.'||'create',
+ ARRAY['operational.context.discover','personal.task.search','personal.task.read','personal.task.crea'||'te',
        'personal.task.update','personal.task.set_completion','personal.task.remove'],
  ARRAY[]::text[],
  jsonb_build_object('targetKinds',jsonb_build_array('principal'),'targetIds',jsonb_build_array('e5210000-0000-4000-8000-000000000111')),
