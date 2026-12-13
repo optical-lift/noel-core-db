@@ -5,6 +5,8 @@ on:
       - '.github/workflows/atlas-fictional-runtime.yml'
       - 'scripts/atlas_fictional_runtime.py'
       - 'scripts/atlas-fictional-browser_test.mjs'
+      - 'scripts/atlas-mailpit-otp.mjs'
+      - 'scripts/test-atlas-mailpit-otp.mjs'
       - 'scripts/atlas-fictional-schema-restore.sh'
       - 'scripts/atlas-fictional-schema-sanitize.py'
       - 'scripts/test_atlas-fictional-schema-sanitize.py'
@@ -38,6 +40,8 @@ jobs:
           "$RUNNER_TEMP/runtime-contract-venv/bin/python" -m unittest -v scripts/test_atlas-fictional-request-parser.py scripts/test_atlas-fictional-schema-sanitize.py scripts/test_atlas-fictional-workflow.py
           "$RUNNER_TEMP/runtime-contract-venv/bin/python" scripts/test_atlas-fictional-runtime-contract.py
           node --check scripts/atlas-fictional-browser_test.mjs
+          node --check scripts/atlas-mailpit-otp.mjs
+          node --test scripts/test-atlas-mailpit-otp.mjs
           bash -n scripts/atlas-fictional-schema-restore.sh
 
   capture-schema:

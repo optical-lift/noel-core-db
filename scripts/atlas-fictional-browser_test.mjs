@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import crypto from "node:crypto";
 import { chromium } from "playwright";
+import { mailpitMessageHasRecipient, mailpitOtpFromMessage } from "./atlas-mailpit-otp.mjs";
 const root=process.env.ATLAS_RUNTIME_ROOT||"runtime-evidence";
 const base=process.env.ATLAS_APP_URL||"http://127.0.0.1:3000";
 const supabaseUrl=process.env.ATLAS_DISPOSABLE_SUPABASE_URL;
@@ -19,19 +20,13 @@ async function mailpitOtpFor(recipient){
   if(!listResponse.ok)throw new Error("local OTP mailbox unavailable");
   const packet=await listResponse.json();
   const messages=Array.isArray(packet.messages)?packet.messages:[];
-  const match=messages.find(m=>JSON.stringify(m).toLowerCase().includes(recipient.toLowerCase()));
+  const match=messages.find(message=>mailpitMessageHasRecipient(message,recipient));
   if(match){
    const id=match.ID||match.Id||match.id||match.MessageID;
    if(!id)throw new Error("local OTP message identity missing");
    const response=await fetch(mailpit+"/api/v1/message/"+encodeURIComponent(id));
    if(!response.ok)throw new Error("local OTP message read failed");
-   const detail=await response.json();
-   const body=detail.Text||detail.text||detail.HTML||detail.html||"";
-   const labeled=body.match(/(?:verification|sign.?in|one.time)?\s*code[^0-9]{0,80}([0-9]{6,8})/i);
-   if(labeled)return labeled[1];
-   const candidates=[...new Set(body.match(/\b[0-9]{6,8}\b/g)||[])];
-   if(candidates.length===1)return candidates[0];
-   throw new Error("local OTP message did not contain one unambiguous code");
+   return mailpitOtpFromMessage(await response.json());
   }
   await new Promise(resolve=>setTimeout(resolve,250));
  }
