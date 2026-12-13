@@ -83,6 +83,13 @@ async function read(request,token){
  if(result.data.contractVersion!=="personal_setup_self_api_v1"||!result.data.household?.id||!Array.isArray(result.data.rhythms))throw new Error("canonical Household read contract failed");
  return result.data;
 }
+async function authUser(request,token){
+ const response=await request.get(supabaseUrl+"/auth/v1/user",{headers:headers(token)});
+ if(!response.ok())throw new Error("GoTrue rejected the signed browser session: "+response.status());
+ const user=await response.json();
+ if(typeof user.id!=="string"||!user.email_confirmed_at)throw new Error("verified GoTrue user identity was not established");
+ return user.id;
+}
 async function openHouseholdWork(page){
  const indexNav=page.getByRole("button",{name:"Index · up one level",exact:true});
  if(await indexNav.count()!==1)throw new Error("ordinary Index navigation absent");
@@ -102,6 +109,10 @@ try{
  const token=await signInAndEstablish(page,email,accessCode,"Fictional Atlas Person");
  const outsider=await browser.newPage({viewport:{width:390,height:844}});
  const outsiderToken=await signInAndEstablish(outsider,outsiderEmail,outsiderCode,"Fictional Atlas Guest");
+ const [ownerAuthUser,outsiderAuthUser]=await Promise.all([
+  authUser(page.request,token),authUser(outsider.request,outsiderToken),
+ ]);
+ if(ownerAuthUser===outsiderAuthUser)throw new Error("independent OTP flows did not produce distinct signed GoTrue Persons");
  const inviteMember=await rpc(page.request,token,"personal_household_upsert_member_self_api_v1",{
   p_input:{displayName:"Fictional invited member",relationship:"household member",requestKey:crypto.randomUUID()},
  });
@@ -115,7 +126,7 @@ try{
  const accepted=await rpc(outsider.request,outsiderToken,"household_identity_invite_accept_self_api_v1",{p_token:inviteToken});
  if(!accepted.response.ok()||accepted.data.ok!==true||accepted.data.state!=="connected"||accepted.data.accessGranted!==false||accepted.data.notebookMerged!==false||accepted.data.householdMemberModified!==false)throw new Error("independent signed Person invitation acceptance failed");
  fs.writeFileSync(root+"/identity_receipt.json",JSON.stringify({
-  status:"passed",identities:[crypto.createHash("sha256").update(email).digest("hex"),crypto.createHash("sha256").update(outsiderEmail).digest("hex")],
+  status:"passed",identities:[crypto.createHash("sha256").update(ownerAuthUser).digest("hex"),crypto.createHash("sha256").update(outsiderAuthUser).digest("hex")],
   signed:"Atlas email OTP UI",admission:"local disposable code redeemed by Atlas UI",bookplate:"captured through Atlas UI",guided_pass:"paused through Atlas UI",otp_persisted:false
  },null,2));
  fs.writeFileSync(root+"/household_receipt.json",JSON.stringify({
@@ -189,7 +200,7 @@ try{
  if(await page.getByText(title,{exact:true}).count()!==1)throw new Error("mobile presentation failed");
  await page.screenshot({path:root+"/home-mobile.png",fullPage:true});
  fs.writeFileSync(root+"/browser-receipt.json",JSON.stringify({
-  status:"passed",authenticated_navigation:"Atlas email OTP and Bookplate UI",
+  status:"passed",authenticated_navigation:"Atlas email OTP and Bookplate UI",genuine_distinct_GoTrue_sessions:true,
   household_invitation:"canonical_identity_only_acceptance",home_encounter:"ordinary Index to Household work",
   writer_contract:"principal_household_rhythm_authoring_v1",rhythm_id:receipt.rhythm.id,
   stable_key:receipt.rhythm.stable_key,canonical_readback:"passed",reload_presentation:"passed",
