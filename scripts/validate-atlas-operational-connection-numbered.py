@@ -76,6 +76,24 @@ def main():
           AND input_contract->>'action'='read'
           AND target_contract=jsonb_build_object('kind','principal','required',jsonb_build_array())""") == "1",
           "exact migrated context read command definition")
+    task_command_count = sql("""SELECT count(*) FROM atlas.agent_command_definitions
+      WHERE command_key=ANY(ARRAY['personal.task.search','personal.task.read','personal.task.create',
+       'personal.task.update','personal.task.set_completion','personal.task.remove'])""")
+    check(task_command_count in ("0", "6"), "all six Task command definitions are installed together")
+    if task_command_count == "6":
+        check(sql("""SELECT count(*) FROM atlas.agent_command_definitions
+          WHERE command_key=ANY(ARRAY['personal.task.search','personal.task.read','personal.task.create',
+           'personal.task.update','personal.task.set_completion','personal.task.remove'])
+          AND command_version=1 AND status='active' AND scope_kind='personal'
+          AND confirmation_requirement='none' AND target_contract=
+           jsonb_build_object('kind','principal','required',jsonb_build_array())
+          AND input_contract->>'contractVersion'='atlas_delegated_command_transport_v1'
+          AND handler_key=command_key||'.v1' AND capability_key IS NULL AND operation_class_key IS NULL
+          AND input_contract->>'action'=CASE WHEN command_key IN ('personal.task.search','personal.task.read')
+           THEN 'read' WHEN command_key='personal.task.create' THEN 'create'
+           WHEN command_key='personal.task.update' THEN 'update'
+           WHEN command_key='personal.task.set_completion' THEN 'set_completion' ELSE 'remove' END""") == "6",
+          "exact migrated private Task command definitions")
     for name, n in (("course-owner", 1), ("course-outsider", 2)):
         user, entity = person(n), person(n + 100)
         email = f"atlas-c1-{name}@example.invalid"
@@ -181,6 +199,66 @@ def main():
     check(issue["authorizationId"] == anchor_id and issue["replayed"] is False, "independent credential")
     check(srv(anchor_issue, anchor_args)["credentialId"] == issue["credentialId"], "exact credential retry")
     assert_context(anchor_hash)
+
+    if task_command_count == "6":
+        task_search = "shared_atlas_personal_task_search_service_v1"
+        task_read = "shared_atlas_personal_task_read_service_v1"
+        task_create = "shared_atlas_personal_task_create_service_v1"
+        task_update = "shared_atlas_personal_task_update_service_v1"
+        task_completion = "shared_atlas_personal_task_completion_service_v1"
+        task_remove = "shared_atlas_personal_task_remove_service_v1"
+        wrong_hash = "c"*64
+        srv(task_read, {"p_token_hash":wrong_hash,"p_task_id":uid()}, expected=403)
+        blocked_http(task_read, {"p_token_hash":anchor_hash,"p_task_id":uid()}, tokens["owner"])
+        source_action = uid()
+        original_sentence = "Fictional owner Task lifecycle " + source_action[:8]
+        created = srv(task_create, {"p_token_hash":anchor_hash,"p_sentence":original_sentence,
+            "p_due_date":"2099-04-05","p_source_action_id":source_action})
+        check(created.get("ok") is True and created.get("contractVersion")=="atlas_task_create_v1",
+            "native Task creation receipt")
+        task_id = str(uuid.UUID(created["task"]["id"]))
+        check(created["task"]["sentence"]==original_sentence and created["task"]["dueDate"]=="2099-04-05"
+            and created["task"]["status"]=="open", "Task created with exact native values")
+        owned = srv(task_read, {"p_token_hash":anchor_hash,"p_task_id":task_id})
+        check(owned.get("contractVersion")=="personal_task_text_date_read_v1"
+            and owned["taskId"]==task_id and owned["sentence"]==original_sentence
+            and owned["dueDate"]=="2099-04-05" and owned["status"]=="open" and owned["canEdit"] is True,
+            "independent canonical Task retrieval")
+        rpc("read_personal_task_text_date_self_api_v1", {"p_task_id":task_id}, "outsider", 403)
+        found = srv(task_search, {"p_token_hash":anchor_hash,"p_query":source_action[:8],
+            "p_status":"open","p_include_archived":False,"p_limit":20,"p_offset":0})
+        check(found.get("contractVersion")=="atlas_personal_task_search_v1"
+            and len(found["items"])==1 and found["items"][0]["taskId"]==task_id,
+            "canonical Task search returns exactly the owner record")
+        changed_sentence = original_sentence + " updated"
+        changed = srv(task_update, {"p_token_hash":anchor_hash,"p_task_id":task_id,
+            "p_expected_revision":0,"p_change_sentence":True,"p_new_sentence":changed_sentence,
+            "p_change_due_date":True,"p_new_due_date":"2099-04-07"})
+        check(changed.get("contractVersion")=="personal_task_text_date_amend_v1"
+            and changed["taskId"]==task_id and changed["sentence"]==changed_sentence
+            and changed["dueDate"]=="2099-04-07" and changed["amendmentRevision"]==1,
+            "native Task edit and reschedule")
+        reread = srv(task_read, {"p_token_hash":anchor_hash,"p_task_id":task_id})
+        check(reread["sentence"]==changed_sentence and reread["dueDate"]=="2099-04-07"
+            and reread["amendmentRevision"]==1, "Task changes independently retrieved")
+        completed = srv(task_completion, {"p_token_hash":anchor_hash,"p_task_id":task_id,"p_done":True})
+        check(completed.get("contractVersion")=="atlas_task_completion_v1"
+            and completed["task"]["id"]==task_id and completed["task"]["status"]=="done",
+            "native Task completion")
+        reopened = srv(task_completion, {"p_token_hash":anchor_hash,"p_task_id":task_id,"p_done":False})
+        check(reopened["task"]["id"]==task_id and reopened["task"]["status"]=="open",
+            "native Task reopen")
+        removed = srv(task_remove, {"p_token_hash":anchor_hash,"p_task_id":task_id})
+        check(removed.get("contractVersion")=="personal_task_permanent_delete_v1"
+            and removed["deletedTaskId"]==task_id and removed["permanentlyDeleted"] is True,
+            "eligible original Task permanently removed")
+        srv(task_read, {"p_token_hash":anchor_hash,"p_task_id":task_id}, expected=403)
+        absent = srv(task_search, {"p_token_hash":anchor_hash,"p_query":source_action[:8],
+            "p_status":None,"p_include_archived":True,"p_limit":20,"p_offset":0})
+        check(all(item["taskId"]!=task_id for item in absent["items"]),
+            "removed Task absent from independent search")
+        check(sql(f"SELECT count(*) FROM atlas.task_entries WHERE id='{task_id}'")=="0",
+            "canonical Task row removed")
     check(context("z"*64) is None and context("f"*64) is None, "malformed and unknown digest denied")
     legacy = rpc("shared_private_atlas_carrier_enroll_standing_self_api_v1", {"p_course_id":course})["authorizationId"]
     legacy_hash = "a"*64
