@@ -37,6 +37,10 @@ BEGIN
  THEN RAISE EXCEPTION 'exact bounded structural report required' USING ERRCODE='22023'; END IF;
  v_sid:=titus.require_completed_intake_session_v1();
  v_intake:=titus.radio_completed_intake_current_self_v1(p_intake_id);
+ -- Acquire the same standing before taking the intake lock as the binder.
+ IF (titus.require_radio_completed_intake_self_v1(v_intake.ledger_id)->>'responsibilityId')::uuid
+  IS DISTINCT FROM v_intake.responsibility_id
+ THEN RAISE EXCEPTION 'current media verification responsibility changed' USING ERRCODE='42501'; END IF;
  PERFORM 1 FROM titus.radio_completed_production_intakes_v1 WHERE intake_id=p_intake_id FOR UPDATE;
  SELECT * INTO v_binding FROM titus.radio_completed_production_bindings_v1
  WHERE intake_id=p_intake_id FOR SHARE;

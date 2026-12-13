@@ -138,3 +138,72 @@ class CompletedOriginalTest(unittest.TestCase):
         with self.assertRaises(SessionUnavailable):
             verify_completed_media(storage,callback,"fictional-token",INTAKE,"unused")
         callback.verify_structure.assert_not_called()
+
+    def test_signed_media_pipeline_binds_exact_members_and_cleans_spool(self):
+        import tempfile
+        from host.moonwell.completed_media_verifier import completed_media_report
+        def uid(n):
+            return f"00000000-0000-4000-8000-{n:012d}"
+        chapter = {"ordinal":1,"title":"Section","startMs":0,"endMs":10000}
+        metadata = {"title":"Fictional","durationSeconds":10,"continuousAudio":"continuous.m4b",
+                    "chapters":[chapter],"classes":[{**chapter,"file":"class.mp3"}]}
+        slots, verified, snapshots, payloads = [], [], {}, {}
+        for index,(role,name,mime,data) in enumerate([
+            ("continuous_audio","continuous.m4b","audio/mp4",b"primary"),
+            ("class_audio","class.mp3","audio/mpeg",b"class"),
+            ("publication_metadata","metadata.json","application/json",json.dumps(metadata).encode()),
+        ],10):
+            sid,asset,obj = uid(index),uid(index+10),uid(index+20)
+            sha = hashlib.sha256(data).hexdigest()
+            slots.append({"slotId":sid,"role":role,"ordinal":1,"name":name,"mimeType":mime,
+                          "byteSize":len(data),"sha256":sha,"stored":True})
+            verified.append({"slotId":sid,"assetId":asset,"sha256":sha,"byteSize":len(data)})
+            snapshots[sid] = {**SNAP,"slotId":sid,"objectId":obj,
+                              "path":WORKSPACE+"/completed-intake/"+INTAKE+"/"+sid,
+                              "sha256":sha,"byteSize":len(data),"mimeType":mime}
+            payloads[sid] = data
+        receipt = {"contractVersion":"titus_completed_production_intake_v1",
+                   "intakeId":INTAKE,"personId":ASSET,"workspaceId":WORKSPACE,
+                   "title":"Fictional","publicationApproved":False,"slots":slots}
+        status = {"contractVersion":"titus_completed_intake_verification_status_v1",
+                  "intakeId":INTAKE,"personId":ASSET,"publicationApproved":False,
+                  "allFilesVerified":True,"verifiedSlots":verified}
+        storage = Mock()
+        storage.claims.return_value = {"sub":ASSET,"session_id":SLOT}
+        storage._json.side_effect = lambda path,*args: status if "verified_self" in path else receipt
+        storage.snapshot.side_effect = lambda token,intake,sid:snapshots[sid]
+        def readback(token,snap,*,sink):
+            data = payloads[snap["slotId"]]
+            sink.write(data)
+            return hashlib.sha256(data).hexdigest(),len(data)
+        storage.readback.side_effect = readback
+        def inspect(spool,slot):
+            self.assertEqual((spool/slot["name"]).read_bytes(),payloads[slot["slotId"]])
+            if slot["role"]=="continuous_audio":
+                return {"format":{"format_name":"mov,mp4","duration":"10"},
+                        "streams":[{"codec_type":"audio","codec_name":"aac","duration":"10"}],
+                        "chapters":[{"start_time":"0","end_time":"10","tags":{"title":"Section"}}]}
+            return {"format":{"format_name":"mp3","duration":"10.024"},
+                    "streams":[{"codec_type":"audio","codec_name":"mp3"}]}
+        with tempfile.TemporaryDirectory() as root:
+            result = completed_media_report(storage,"fictional",INTAKE,root,inspect=inspect)
+            self.assertEqual([m["role"] for m in result["members"]],
+                             ["class_audio","continuous_audio","publication_metadata"])
+            self.assertEqual(result["classCount"],1)
+            self.assertEqual(result["chapterCount"],1)
+            self.assertEqual(result["durationMs"],10000)
+            self.assertFalse(result["classContentEquivalenceVerified"])
+            self.assertFalse(result["publicationApproved"])
+            self.assertEqual(list(Path(root).iterdir()),[])
+            # A changed object version must fail even when the bytes still match.
+            seen = set()
+            def drift(token,intake,sid):
+                result = snapshots[sid]
+                if sid in seen:
+                    return {**result,"objectVersion":"changed"}
+                seen.add(sid)
+                return result
+            storage.snapshot.side_effect = drift
+            with self.assertRaises(SessionUnavailable):
+                completed_media_report(storage,"fictional",INTAKE,root,inspect=inspect)
+            self.assertEqual(list(Path(root).iterdir()),[])
