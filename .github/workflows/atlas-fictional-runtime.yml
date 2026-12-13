@@ -1,0 +1,248 @@
+name: Atlas Fictional Runtime
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/atlas-fictional-runtime.yml'
+      - 'scripts/atlas_fictional_runtime.py'
+      - 'scripts/atlas-fictional-browser_test.mjs'
+      - 'scripts/atlas-fictional-schema-restore.sh'
+      - 'scripts/atlas-fictional-schema-sanitize.py'
+      - 'scripts/test_atlas-fictional-schema-sanitize.py'
+      - 'scripts/test_atlas-fictional-runtime-contract.py'
+      - 'scripts/atlas-fictional-request-parser.py'
+      - 'scripts/test_atlas-fictional-request-parser.py'
+      - 'scripts/test_atlas-fictional-workflow.py'
+  issues:
+    types: [opened, edited, reopened]
+permissions:
+  contents: read
+  packages: read
+concurrency:
+  group: atlas-fictional-runtime
+  cancel-in-progress: false
+jobs:
+  source-contract:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify fictional runtime source contract
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/runtime-contract-venv"
+          "$RUNNER_TEMP/runtime-contract-venv/bin/pip" install --quiet PyYAML==6.0.2
+          "$RUNNER_TEMP/runtime-contract-venv/bin/python" -m py_compile scripts/atlas_fictional_runtime.py scripts/test_atlas-fictional-runtime-contract.py scripts/atlas-fictional-request-parser.py scripts/test_atlas-fictional-request-parser.py scripts/atlas-fictional-schema-sanitize.py scripts/test_atlas-fictional-schema-sanitize.py scripts/test_atlas-fictional-workflow.py
+          "$RUNNER_TEMP/runtime-contract-venv/bin/python" -m unittest -v scripts/test_atlas-fictional-request-parser.py scripts/test_atlas-fictional-schema-sanitize.py scripts/test_atlas-fictional-workflow.py
+          "$RUNNER_TEMP/runtime-contract-venv/bin/python" scripts/test_atlas-fictional-runtime-contract.py
+          node --check scripts/atlas-fictional-browser_test.mjs
+          bash -n scripts/atlas-fictional-schema-restore.sh
+
+  capture-schema:
+    if: >-
+      github.event_name == 'issues' &&
+      github.event.issue.state == 'open' &&
+      github.event.issue.author_association == 'OWNER' &&
+      github.actor == github.repository_owner &&
+      github.event.issue.title == 'Atlas fictional runtime: signed Home journey'
+    environment: production
+    permissions:
+      contents: read
+      packages: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: main, persist-credentials: false}
+      - name: Parse exact reviewed request before protected read
+        shell: bash
+        env:
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$ISSUE_BODY" > "$RUNNER_TEMP/runtime-request.body"
+          python3 scripts/atlas-fictional-request-parser.py --title "$ISSUE_TITLE" --body "$RUNNER_TEMP/runtime-request.body" --output "$GITHUB_OUTPUT"
+      - name: Install pinned Supabase CLI and authenticate schema-dump image registry
+        shell: bash
+        env:
+          GHCR_USERNAME: ${{ github.actor }}
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl -fsSL https://github.com/supabase/cli/releases/download/v2.116.0/supabase_linux_amd64.tar.gz -o "$RUNNER_TEMP/supabase.tgz"
+          tar -xzf "$RUNNER_TEMP/supabase.tgz" -C "$RUNNER_TEMP" supabase
+          sudo install -m 0755 "$RUNNER_TEMP/supabase" /usr/local/bin/supabase
+          test "$(supabase --version | tail -n 1)" = "2.116.0"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_USERNAME" --password-stdin
+      - name: Snapshot production roles and schema READ ONLY
+        shell: bash
+        env:
+          NOEL_CORE_DATABASE_URL: ${{ secrets.NOEL_CORE_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          test -n "$NOEL_CORE_DATABASE_URL"
+          supabase db dump --db-url "$NOEL_CORE_DATABASE_URL" --role-only --file "$RUNNER_TEMP/atlas-roles.sql"
+          supabase db dump --db-url "$NOEL_CORE_DATABASE_URL" --file "$RUNNER_TEMP/atlas-schema.sql"
+          test -s "$RUNNER_TEMP/atlas-roles.sql" && test -s "$RUNNER_TEMP/atlas-schema.sql"
+          (cd "$RUNNER_TEMP" && sha256sum atlas-roles.sql atlas-schema.sql > schema-capture.sha256)
+      - name: Transfer short-lived schema-only capture
+        uses: actions/upload-artifact@v4
+        with:
+          name: atlas-fictional-schema-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/atlas-roles.sql
+            ${{ runner.temp }}/atlas-schema.sql
+            ${{ runner.temp }}/schema-capture.sha256
+          retention-days: 1
+          compression-level: 0
+
+  runtime:
+    needs: capture-schema
+    if: >-
+      github.event_name == 'issues' &&
+      github.event.issue.state == 'open' &&
+      github.event.issue.author_association == 'OWNER' &&
+      github.actor == github.repository_owner &&
+      github.event.issue.title == 'Atlas fictional runtime: signed Home journey'
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: main, persist-credentials: false}
+      - name: Parse exact reviewed request
+        id: request
+        shell: bash
+        env:
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$ISSUE_BODY" > "$RUNNER_TEMP/runtime-request.body"
+          python3 scripts/atlas-fictional-request-parser.py --title "$ISSUE_TITLE" --body "$RUNNER_TEMP/runtime-request.body" --output "$GITHUB_OUTPUT"
+      - name: Download and verify schema-only capture
+        uses: actions/download-artifact@v4
+        with:
+          name: atlas-fictional-schema-${{ github.run_id }}
+          path: ${{ runner.temp }}/atlas-schema-capture
+      - name: Verify capture digests
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/atlas-schema-capture"
+          sha256sum --check schema-capture.sha256
+      - name: Install pinned Supabase CLI and authenticate only for local image startup
+        shell: bash
+        env:
+          GHCR_USERNAME: ${{ github.actor }}
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl -fsSL https://github.com/supabase/cli/releases/download/v2.116.0/supabase_linux_amd64.tar.gz -o "$RUNNER_TEMP/supabase.tgz"
+          tar -xzf "$RUNNER_TEMP/supabase.tgz" -C "$RUNNER_TEMP" supabase
+          sudo install -m 0755 "$RUNNER_TEMP/supabase" /usr/local/bin/supabase
+          test "$(supabase --version | tail -n 1)" = "2.116.0"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_USERNAME" --password-stdin
+      - name: Checkout exact private Atlas source
+        uses: actions/checkout@v4
+        with:
+          repository: optical-lift/atlas
+          ref: ${{ steps.request.outputs.atlas_sha }}
+          token: ${{ secrets.ATLAS_SOURCE_READ_TOKEN }}
+          path: atlas-source
+          persist-credentials: false
+          clean: true
+      - name: Start disposable Supabase
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/atlas-supabase"
+          (cd "$RUNNER_TEMP/atlas-supabase" && supabase init --force && supabase start)
+      - name: Restore captured schema into disposable Supabase
+        env:
+          ATLAS_ROLES_DUMP: ${{ runner.temp }}/atlas-schema-capture/atlas-roles.sql
+          ATLAS_SCHEMA_DUMP: ${{ runner.temp }}/atlas-schema-capture/atlas-schema.sql
+          ATLAS_DISPOSABLE_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+        run: bash scripts/atlas-fictional-schema-restore.sh
+      - name: Remove protected capture and registry credential before candidate execution
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/atlas-schema-capture"
+          docker logout ghcr.io >/dev/null 2>&1 || true
+          rm -f "$HOME/.docker/config.json"
+          test ! -e "$RUNNER_TEMP/atlas-schema-capture"
+          test ! -e "$HOME/.docker/config.json"
+          ! git -C atlas-source config --local --get-regexp 'http\\.' >/dev/null 2>&1
+      - name: Export verified local public configuration
+        working-directory: ${{ runner.temp }}/atlas-supabase
+        run: |
+          set -euo pipefail
+          supabase status -o env > "$RUNNER_TEMP/local.env"
+          api_url="$(sed -n 's/^API_URL=//p' "$RUNNER_TEMP/local.env" | head -n 1)"
+          anon_key="$(sed -n 's/^ANON_KEY=//p' "$RUNNER_TEMP/local.env" | head -n 1)"
+          test "$api_url" = "http://127.0.0.1:54321"
+          test -n "$anon_key"
+          curl --fail --silent --show-error "$api_url/auth/v1/health" >/dev/null
+          curl --fail --silent --show-error "$api_url/rest/v1/" --header "apikey: $anon_key" >/dev/null
+          curl --fail --silent --show-error "http://127.0.0.1:54324/api/v1/messages?limit=1" >/dev/null
+          printf 'NEXT_PUBLIC_SUPABASE_URL=%s\n' "$api_url" >> "$GITHUB_ENV"
+          printf 'NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=%s\n' "$anon_key" >> "$GITHUB_ENV"
+          printf 'ATLAS_DISPOSABLE_SUPABASE_URL=%s\n' "$api_url" >> "$GITHUB_ENV"
+          echo 'NEXT_PUBLIC_ATLAS_COMPLIMENTARY_TESTING_ENABLED=true' >> "$GITHUB_ENV"
+          printf 'ATLAS_DISPOSABLE_ANON_KEY=%s\n' "$anon_key" >> "$GITHUB_ENV"
+          rm -f "$RUNNER_TEMP/local.env" "$RUNNER_TEMP/public.env"
+          test ! -e "$RUNNER_TEMP/local.env"
+          test ! -e "$RUNNER_TEMP/public.env"
+      - name: Build exact Atlas application
+        working-directory: atlas-source
+        run: npm ci && npm run build
+      - name: Install Playwright and browser
+        run: npm install --no-save playwright && npx playwright install --with-deps chromium
+      - name: Run connected fictional runtime
+        env:
+          ATLAS_SOURCE_DIR: atlas-source
+          ATLAS_RUNTIME_ROOT: runtime-evidence
+          ATLAS_DISPOSABLE_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          ATLAS_HOUSEHOLD_WRITER_URL: http://127.0.0.1:54321/rest/v1/rpc/principal_upsert_household_rhythm_api_v1
+          ATLAS_HOME_READBACK_URL: http://127.0.0.1:54321/rest/v1/rpc/personal_setup_self_api_v1
+          ATLAS_COMPLIMENTARY_ADMISSION_RPC: admit_existing_verified_person_self_api_v1
+          ATLAS_PERSON_VERIFY_RPC: atlas_home_identity_self_api_v1
+          ATLAS_HOUSEHOLD_MEMBER_UPSERT_RPC: personal_household_upsert_member_self_api_v1
+          ATLAS_HOUSEHOLD_INVITATION_CREATE_RPC: household_identity_invite_create_self_api_v1
+          ATLAS_HOUSEHOLD_INVITATION_PREVIEW_RPC: household_identity_invite_preview_self_api_v1
+          ATLAS_HOUSEHOLD_INVITATION_ACCEPT_RPC: household_identity_invite_accept_self_api_v1
+        run: |
+          set -euo pipefail
+          test -z "${NOEL_CORE_DATABASE_URL:-}"
+          test ! -e "$RUNNER_TEMP/atlas-schema-capture"
+          test ! -e "$HOME/.docker/config.json"
+          python3 scripts/atlas_fictional_runtime.py
+      - name: Upload fictional evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: atlas-fictional-runtime-evidence
+          path: runtime-evidence
+          if-no-files-found: error
+      - name: Cleanup disposable Supabase and verify
+        if: always()
+        run: |
+          set -euo pipefail
+          project_dir="$RUNNER_TEMP/atlas-supabase"
+          if [[ -d "$project_dir" ]]; then
+            (cd "$project_dir" && supabase stop --no-backup) || echo 'supabase stop reported an error; verifying containers and removing local project'
+          fi
+          if docker ps --format '{{.Names}}' | grep -E 'supabase|atlas-supabase'; then
+            echo 'disposable Supabase containers remain' >&2; exit 1
+          fi
+          rm -rf "$project_dir"
+          test ! -e "$project_dir"
+      - name: Verify no credential persistence
+        if: always()
+        run: |
+          set -euo pipefail
+          ! git -C atlas-source config --local --get-regexp 'http\\.' >/dev/null 2>&1
+          ! find runtime-evidence -type f -print0 2>/dev/null | xargs -0 grep -Il 'NOEL_CORE_DATABASE_URL' 2>/dev/null
