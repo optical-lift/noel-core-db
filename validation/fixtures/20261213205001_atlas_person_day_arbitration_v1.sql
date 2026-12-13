@@ -456,14 +456,16 @@ insert into atlas.work_result_contract_policies(contract_key,source_domain,accep
 values('household_laundry_return_to_use_v1','household','domain_adapter',true,'Actual return of this observed dry load to use.',
 jsonb_build_object('qualificationEvent','returned_to_use','physicalStepOnly',true,'noAutomaticRhythm',true));
 
--- Conflicting old row plus independent ordinary rhythm. Both before migration.
+-- Current-schema Household rhythm fixture. The retired Laundry kernel key
+-- is prohibited by household_rhythm_not_laundry_kernel_v1 and cannot be
+-- represented in a production-schema clone. Preserve an unrelated active
+-- rhythm for correspondence and noninterference acceptance.
 insert into atlas.household_rhythms(id,household_id,stable_key,area,title,cadence_rule,next_window_start,next_window_end,expected_minutes,protection_level,floor_class,interruptibility,principal_required,consequence,reason_for_floor,active,blocks_capacity,metadata)
 values
-('e5200000-0000-4000-8000-000000000ea1','e5200000-0000-4000-8000-000000000c01','kernel:household.laundry:general','laundry','Obsolete synthetic Laundry','daily','2030-01-01 12:00+00','2030-01-01 13:00+00',45,'standard',1,'interruptible',true,'Synthetic obsolete source','Synthetic old source',true,true,'{"cloneFixture":true}'),
 ('e5200000-0000-4000-8000-000000000ea2','e5200000-0000-4000-8000-000000000c01','clone-independent-rhythm','household','Independent synthetic rhythm','weekly','2030-01-01 12:00+00','2030-01-01 13:00+00',30,'standard',1,'interruptible',true,'Independent consequence','Independent reason',true,true,'{"cloneFixture":true}');
 
--- Capture the complete actual clone-only baseline, including automatic care policy rows.
-update atlas.households h set metadata=coalesce(h.metadata,'{}'::jsonb)||jsonb_build_object('cloneUnrelatedRhythmBaseline',(select jsonb_agg(to_jsonb(r) order by r.id) from atlas.household_rhythms r where r.household_id=h.id and r.stable_key is distinct from 'kernel:household.laundry:general')) where h.id='e5200000-0000-4000-8000-000000000c01';
+-- Capture every legal synthetic rhythm for exact noninterference comparison.
+update atlas.households h set metadata=coalesce(h.metadata,'{}'::jsonb)||jsonb_build_object('cloneUnrelatedRhythmBaseline',(select jsonb_agg(to_jsonb(r) order by r.id) from atlas.household_rhythms r where r.household_id=h.id)) where h.id='e5200000-0000-4000-8000-000000000c01';
 
 
 -- Person/day signed acceptance coverage. Add a second canonical Principal and
