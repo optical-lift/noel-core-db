@@ -139,6 +139,11 @@ BEGIN
  IF other_actor.user_id IS NULL OR other_actor.principal_id IS NULL THEN
    RAISE EXCEPTION 'Independent active Person source for cross-Person test missing';
  END IF;
+ observed:=public.shared_atlas_operational_connection_context_service_v1(repeat('a',64));
+ IF observed->>'state' IS DISTINCT FROM 'ready'
+   OR observed->>'principalId' IS DISTINCT FROM actor.principal_id::text THEN
+   RAISE EXCEPTION 'Authorized operational context did not resolve the bound Principal';
+ END IF;
 
  created:=public.shared_atlas_personal_task_create_service_v1(
    repeat('a',64),task_text,current_date+5,source_key);
@@ -266,6 +271,8 @@ BEGIN
  EXCEPTION WHEN SQLSTATE '42501' THEN denied:=true;
  END;
  IF NOT denied THEN RAISE EXCEPTION 'Revoked operational authority was accepted'; END IF;
+ observed:=public.shared_atlas_operational_connection_context_service_v1(repeat('a',64));
+ IF observed IS NOT NULL THEN RAISE EXCEPTION 'Revoked context remained available'; END IF;
  IF position('operational_connection_anchor_current_v1' in
      pg_get_functiondef('atlas.operational_connection_actor_service_v1(text,text)'::regprocedure))=0 THEN
    RAISE EXCEPTION 'Credential admission does not recheck revocable anchor authority';
