@@ -98,13 +98,13 @@ BEGIN
     AND a.state='active';
 
   SELECT coalesce(jsonb_agg(jsonb_build_object(
-    'sourceKind','fixed_household_event','sourceId',e.id,'title',e.title,
+    'sourceKind','household_event','sourceId',e.id,'title',e.title,
     'startsAt',e.starts_at,'endsAt',e.ends_at,'fixed',e.fixed,
     'blocksCapacity',e.blocks_capacity,'floorClass',e.floor_class)
     ORDER BY e.starts_at,e.id),'[]'::jsonb)
   INTO v_events
   FROM atlas.household_events e
-  WHERE e.household_id=v_household AND e.fixed
+  WHERE e.household_id=v_household AND (e.fixed OR e.blocks_capacity)
     AND e.starts_at<v_day_end AND e.ends_at>v_day_start;
 
   SELECT coalesce(jsonb_agg(jsonb_build_object(
