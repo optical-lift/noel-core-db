@@ -63,7 +63,8 @@ class RuntimeContract(unittest.TestCase):
         self.assertIn("personal_atlas_complimentary_test_invitations",self.runner)
         self.assertIn("redeem_personal_atlas_complimentary_test_self_api_v1",self.runner)
         self.assertIn("extensions.digest(v_code,'sha256')",self.runner)
-        self.assertIn("not has_table_privilege('authenticated'",self.runner)
+        self.assertIn("'authenticated_cannot_read_table'",self.runner)
+        self.assertIn("has_table_privilege('authenticated'",self.runner)
         self.assertIn("def verify_evidence(root):",self.runner)
         self.assertIn("fictional evidence contains an unexpected file or symlink",self.runner)
         self.assertIn("fictional evidence failed credential and identity sanitation",self.runner)
@@ -103,4 +104,19 @@ class RuntimeContract(unittest.TestCase):
         self.assertIn("outsider care record crossed into the owner's canonical Household read",self.browser)
         self.assertIn("owner care record crossed into the independent Person's canonical Household read",self.browser)
         self.assertIn("care_record_isolation:",self.browser)
+
+    def test_invitation_preflight_reports_only_bounded_contract_labels(self):
+        start=self.runner.index("def verify_local_admission_contract(database_url):")
+        end=self.runner.index("\ndef verify_evidence(root):",start)
+        preflight=self.runner[start:end]
+        for label in ("table_present","required_columns","anon_cannot_read_table",
+                      "authenticated_cannot_read_table","exact_signature","security_definer",
+                      "authenticated_can_execute","anon_cannot_execute","verified_email_guard",
+                      "digest_match","issued_and_unexpired","serialized_claim","no_stripe_obligation"):
+            self.assertIn("'"+label+"'",preflight)
+        self.assertIn("json.loads(result.stdout.strip())",preflight)
+        self.assertIn("local complimentary invitation contract failed checks: ",preflight)
+        self.assertNotIn("print(result.stdout)",preflight)
+        self.assertNotIn("p.prosrc,",preflight)
+
 if __name__=="__main__":unittest.main()
