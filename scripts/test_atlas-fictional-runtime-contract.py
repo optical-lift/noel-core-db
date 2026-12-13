@@ -14,7 +14,18 @@ class RuntimeContract(unittest.TestCase):
         self.assertIn("a18118e0d475bc26d0d2bc18285cd84ad75869df",self.request_parser)
         self.assertNotIn("--schema-only",self.workflow)
         self.assertIn("scripts/atlas-fictional-browser_test.mjs",self.workflow)
-        self.assertIn("capture-schema:",self.workflow)\n        self.assertIn("needs: capture-schema",self.workflow)\n        capture=self.workflow.split("  runtime:",1)[0]\n        runtime=self.workflow.split("  runtime:",1)[1]\n        self.assertIn("NOEL_CORE_DATABASE_URL:",capture)\n        self.assertNotIn("NOEL_CORE_DATABASE_URL:",runtime)\n        self.assertIn("actions/upload-artifact@v4",capture)\n        self.assertIn("actions/download-artifact@v4",runtime)\n        self.assertIn("sha256sum --check schema-capture.sha256",runtime)\n        self.assertIn("rm -rf \"$RUNNER_TEMP/atlas-schema-capture\"",runtime)\n        self.assertIn("rm -f \"$HOME/.docker/config.json\"",runtime)\n        self.assertEqual(self.workflow.count("ATLAS_HOUSEHOLD_WRITER_URL:"),1)
+        self.assertIn("capture-schema:",self.workflow)
+        self.assertIn("needs: capture-schema",self.workflow)
+        capture=self.workflow.split("  runtime:",1)[0]
+        runtime=self.workflow.split("  runtime:",1)[1]
+        self.assertIn("NOEL_CORE_DATABASE_URL:",capture)
+        self.assertNotIn("NOEL_CORE_DATABASE_URL:",runtime)
+        self.assertIn("actions/upload-artifact@v4",capture)
+        self.assertIn("actions/download-artifact@v4",runtime)
+        self.assertIn("sha256sum --check schema-capture.sha256",runtime)
+        self.assertIn("rm -rf \"$RUNNER_TEMP/atlas-schema-capture\"",runtime)
+        self.assertIn("rm -f \"$HOME/.docker/config.json\"",runtime)
+        self.assertEqual(self.workflow.count("ATLAS_HOUSEHOLD_WRITER_URL:"),1)
         self.assertEqual(self.workflow.count("ATLAS_HOME_READBACK_URL:"),1)
     def test_no_placeholder_or_unconditional_receipts(self):
         for source in (self.workflow,self.runner,self.browser):
