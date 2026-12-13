@@ -50,7 +50,7 @@ On an isolated host with Docker, psql, Python/pglast and the pinned Supabase CLI
 Diagnostics directory must already exist and be mode 0700. This wrapper reuses
 the canonical clone harness with a scratch structural probe, checks the
 canonical prerequisites and cleans up. It accepts no hosted database URL.
-The first actual baseline restore remains outstanding. The ordinary PR workflow
+The first actual baseline restore remains outstanding. The standard user-schema dump excludes platform-managed Auth and Storage schemas. Inventory any canonical policies, triggers, grants and other user customizations on managed objects separately; restore only reviewed schema definitions, never their real rows. Require catalog/ACL correspondence and signed positive/negative behavior before accepting the baseline as production-shaped. A structural smoke is not a substitute for those checks. The ordinary PR workflow
 tests fictional sealing, rejection, PostgreSQL 17 restoration and RLS; it
 does not prove full-schema Supabase compatibility.
 
@@ -72,7 +72,7 @@ recipient:
     production_target: zirqkouammpwxlqfbsvf
     age_recipient: <approved-age-public-recipient>
 
-The parser requires exact owner, title, fields and main commit. Existing
+The parser requires exact owner, title, fields and main commit. Ordinary CI exercises the actual embedded parser and encrypted packaging commands with a fictional dump executable and an ephemeral test age key; no production environment or credentials are available to that test. Existing
 protected environment approval still applies. Opening a new issue triggers
 acquisition; edits/reopens do not. Ciphertext expires after one day.
 Do not submit until recipient ownership, private storage, controller review

@@ -69,7 +69,7 @@ jobs:
           trap 'rm -rf "$raw"' EXIT
           out="$RUNNER_TEMP/noel-baseline-encrypted"
           mkdir -m 700 "$out"
-          printf test | age -r "$RECIPIENT" -o "$raw/recipient-test.age"
+          printf test | env -u NOEL_CORE_DATABASE_URL age -r "$RECIPIENT" -o "$raw/recipient-test.age"
           if ! supabase db dump --db-url "$NOEL_CORE_DATABASE_URL" --role-only --file "$raw/roles.sql" >"$raw/roles.log" 2>&1; then
             echo 'Role snapshot failed (raw diagnostics withheld)'; exit 1
           fi
