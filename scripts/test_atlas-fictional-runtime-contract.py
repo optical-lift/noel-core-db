@@ -36,6 +36,7 @@ class RuntimeContract(unittest.TestCase):
         self.assertEqual(self.workflow.count("ATLAS_HOUSEHOLD_WRITER_URL:"),1)
         self.assertEqual(self.workflow.count("ATLAS_HOME_READBACK_URL:"),1)
         self.assertIn("atlas-fictional-schema-sanitize.py",self.restore)
+        self.assertIn("REVOKE ALL ON FUNCTION public.redeem_personal_atlas_complimentary_test_self_api_v1(text) FROM anon",self.restore)
         self.assertIn("disabled != enabled",self.sanitizer)
         self.assertIn("unbalanced restore-only trigger toggles",self.sanitizer)
     def test_no_placeholder_or_unconditional_receipts(self):

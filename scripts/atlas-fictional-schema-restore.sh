@@ -10,6 +10,10 @@ trap 'rm -f "$sanitized"' EXIT
 python3 scripts/atlas-fictional-schema-sanitize.py "$ATLAS_SCHEMA_DUMP" "$sanitized"
 psql --no-psqlrc --set ON_ERROR_STOP=1 "$db_url" -f "$ATLAS_ROLES_DUMP"
 psql --no-psqlrc --set ON_ERROR_STOP=1 "$db_url" -f "$sanitized"
+# Supabase's restored default privileges can grant EXECUTE to anon even when
+# production's exact function ACL excludes anon. Reproduce the live ACL boundary
+# for this one invitation redemption function inside the disposable clone.
+psql --no-psqlrc --set ON_ERROR_STOP=1 "$db_url" --command='REVOKE ALL ON FUNCTION public.redeem_personal_atlas_complimentary_test_self_api_v1(text) FROM anon'
 actual="$(psql --no-psqlrc --set ON_ERROR_STOP=1 -At "$db_url" -c 'select current_database();')"
 test "$actual" = postgres
 echo "PASS disposable schema restore: $actual"
