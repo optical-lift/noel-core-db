@@ -4,8 +4,7 @@ on:
     paths:
       - '.github/workflows/atlas-fictional-runtime.yml'
       - 'scripts/atlas_fictional_runtime.py'
-      - 'scripts/atlas_fictional_browser_test.mjs'
-      - 'scripts/atlas-fictional-browser_test.mjs'
+            - 'scripts/atlas-fictional-browser_test.mjs'
       - 'scripts/atlas-fictional-schema-restore.sh'
       - 'scripts/test_atlas-fictional-runtime-contract.py'
       - 'scripts/atlas-fictional-request-parser.py'
@@ -54,8 +53,8 @@ jobs:
       - name: Parse exact reviewed request before protected read
         shell: bash
         env:
-          ISSUE_BODY: \${{ github.event.issue.body }}
-          ISSUE_TITLE: \${{ github.event.issue.title }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
         run: |
           set -euo pipefail
           printf '%s' "$ISSUE_BODY" > "$RUNNER_TEMP/runtime-request.body"
@@ -63,8 +62,8 @@ jobs:
       - name: Install pinned Supabase CLI and authenticate schema-dump image registry
         shell: bash
         env:
-          GHCR_USERNAME: \${{ github.actor }}
-          GHCR_TOKEN: \${{ github.token }}
+          GHCR_USERNAME: ${{ github.actor }}
+          GHCR_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           curl -fsSL https://github.com/supabase/cli/releases/download/v2.116.0/supabase_linux_amd64.tar.gz -o "$RUNNER_TEMP/supabase.tgz"
@@ -75,7 +74,7 @@ jobs:
       - name: Snapshot production roles and schema READ ONLY
         shell: bash
         env:
-          NOEL_CORE_DATABASE_URL: \${{ secrets.NOEL_CORE_DATABASE_URL }}
+          NOEL_CORE_DATABASE_URL: ${{ secrets.NOEL_CORE_DATABASE_URL }}
         run: |
           set -euo pipefail
           test -n "$NOEL_CORE_DATABASE_URL"
@@ -86,11 +85,11 @@ jobs:
       - name: Transfer short-lived schema-only capture
         uses: actions/upload-artifact@v4
         with:
-          name: atlas-fictional-schema-\${{ github.run_id }}
+          name: atlas-fictional-schema-${{ github.run_id }}
           path: |
-            \${{ runner.temp }}/atlas-roles.sql
-            \${{ runner.temp }}/atlas-schema.sql
-            \${{ runner.temp }}/schema-capture.sha256
+            ${{ runner.temp }}/atlas-roles.sql
+            ${{ runner.temp }}/atlas-schema.sql
+            ${{ runner.temp }}/schema-capture.sha256
           retention-days: 1
           compression-level: 0
 
@@ -115,8 +114,8 @@ jobs:
         id: request
         shell: bash
         env:
-          ISSUE_BODY: \${{ github.event.issue.body }}
-          ISSUE_TITLE: \${{ github.event.issue.title }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
         run: |
           set -euo pipefail
           printf '%s' "$ISSUE_BODY" > "$RUNNER_TEMP/runtime-request.body"
@@ -124,8 +123,8 @@ jobs:
       - name: Download and verify schema-only capture
         uses: actions/download-artifact@v4
         with:
-          name: atlas-fictional-schema-\${{ github.run_id }}
-          path: \${{ runner.temp }}/atlas-schema-capture
+          name: atlas-fictional-schema-${{ github.run_id }}
+          path: ${{ runner.temp }}/atlas-schema-capture
       - name: Verify capture digests
         run: |
           set -euo pipefail
@@ -134,8 +133,8 @@ jobs:
       - name: Install pinned Supabase CLI and authenticate only for local image startup
         shell: bash
         env:
-          GHCR_USERNAME: \${{ github.actor }}
-          GHCR_TOKEN: \${{ github.token }}
+          GHCR_USERNAME: ${{ github.actor }}
+          GHCR_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           curl -fsSL https://github.com/supabase/cli/releases/download/v2.116.0/supabase_linux_amd64.tar.gz -o "$RUNNER_TEMP/supabase.tgz"
@@ -147,8 +146,8 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: optical-lift/atlas
-          ref: \${{ steps.request.outputs.atlas_sha }}
-          token: \${{ secrets.ATLAS_SOURCE_READ_TOKEN }}
+          ref: ${{ steps.request.outputs.atlas_sha }}
+          token: ${{ secrets.ATLAS_SOURCE_READ_TOKEN }}
           path: atlas-source
           persist-credentials: false
           clean: true
@@ -159,8 +158,8 @@ jobs:
           (cd "$RUNNER_TEMP/atlas-supabase" && supabase init --force && supabase start)
       - name: Restore captured schema into disposable Supabase
         env:
-          ATLAS_ROLES_DUMP: \${{ runner.temp }}/atlas-schema-capture/atlas-roles.sql
-          ATLAS_SCHEMA_DUMP: \${{ runner.temp }}/atlas-schema-capture/atlas-schema.sql
+          ATLAS_ROLES_DUMP: ${{ runner.temp }}/atlas-schema-capture/atlas-roles.sql
+          ATLAS_SCHEMA_DUMP: ${{ runner.temp }}/atlas-schema-capture/atlas-schema.sql
           ATLAS_DISPOSABLE_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres
         run: bash scripts/atlas-fictional-schema-restore.sh
       - name: Remove protected capture and registry credential before candidate execution
@@ -173,7 +172,7 @@ jobs:
           test ! -e "$HOME/.docker/config.json"
           ! git -C atlas-source config --local --get-regexp 'http\\.' >/dev/null 2>&1
       - name: Export verified local public configuration
-        working-directory: \${{ runner.temp }}/atlas-supabase
+        working-directory: ${{ runner.temp }}/atlas-supabase
         run: |
           set -euo pipefail
           supabase status -o env > "$RUNNER_TEMP/local.env"
@@ -216,7 +215,7 @@ jobs:
           if-no-files-found: error
       - name: Cleanup disposable Supabase and verify
         if: always()
-        working-directory: \${{ runner.temp }}/atlas-supabase
+        working-directory: ${{ runner.temp }}/atlas-supabase
         run: |
           set -euo pipefail
           supabase stop --no-backup
