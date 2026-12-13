@@ -10,11 +10,17 @@ func fail(_ status: OSStatus) -> Never {
     exit(2)
 }
 
-guard CommandLine.arguments.count == 4 else { exit(64) }
+guard CommandLine.arguments.count == 3 else { exit(64) }
 let operation = CommandLine.arguments[1]
-let service = CommandLine.arguments[2]
-let account = CommandLine.arguments[3]
-guard !service.isEmpty, !account.isEmpty else { exit(64) }
+let service = "com.titus-radio.moonwell"
+let account = CommandLine.arguments[2]
+let producerSession = account.range(
+    of: "^producer-session:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+    options: .regularExpression
+) != nil
+let runtimeCredential = account == "worker-runtime-credential" || account == "callback-runtime-credential"
+guard producerSession || runtimeCredential else { exit(64) }
+guard operation == "get" || (producerSession && (operation == "set" || operation == "delete")) else { exit(64) }
 
 let authenticationContext = LAContext()
 authenticationContext.interactionNotAllowed = true
