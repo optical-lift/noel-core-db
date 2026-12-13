@@ -56,5 +56,15 @@ export function mailpitOtpFromMessage(detail) {
     for (const match of withoutUrls.matchAll(/\b[0-9]{6,10}\b/g)) candidates.add(match[0]);
   }
   if (candidates.size === 1) return [...candidates][0];
-  throw new Error("local OTP message did not contain one unambiguous code");
+  const textBodyPresent = Boolean(stringBody(detail.Text) || stringBody(detail.text));
+  const htmlBodyPresent = Boolean(stringBody(detail.HTML) || stringBody(detail.html));
+  const withoutUrls = bodies.map(body => body.replace(/(?:https?:\\/\\/|www\\.)[^\\s<>"')]+/gi, " "));
+  const standaloneGroups = new Set();
+  for (const body of withoutUrls) {
+    for (const match of body.matchAll(/\\b[0-9]{6,10}\\b/g)) standaloneGroups.add(match[0]);
+  }
+  const hasCodeLabel = withoutUrls.some(body => /(?:verification|confirmation|sign[ -]?in|one[ -]?time|login|email)?\\s*(?:verification\\s+)?code\\b/i.test(body));
+  const hasUrl = bodies.some(body => /https?:\\/\\//i.test(body));
+  throw new Error("local OTP message did not contain one unambiguous code " +
+    `(text_body=${textBodyPresent},html_body=${htmlBodyPresent},code_label=${hasCodeLabel},url=${hasUrl},standalone_digit_groups=${standaloneGroups.size})`);
 }
