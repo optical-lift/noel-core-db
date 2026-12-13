@@ -54,6 +54,20 @@ class RadioPublicationSourceContract(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             compare(metadata, primary, {"other.mp3":mp3})
 
+    def test_integrated_preflight_exact_function_extraction_and_scope(self):
+        import runpy
+        witness = runpy.run_path(str(ROOT / "scripts/run-radio-completed-admission-preflight-private.py"))
+        for key, name, tag in (("BIND","BIND_NAME","bind"),("MEDIA","CALLBACK","structure")):
+            sql = (ROOT / witness[key]).read_text(encoding="utf-8")
+            definition, body = witness["definition"](sql,witness[name],tag)
+            self.assertGreater(len(parse_sql(definition)),0)
+            self.assertIn("BEGIN",body)
+        runner = (ROOT / "scripts/run-radio-completed-admission-preflight-private.py").read_text(encoding="utf-8")
+        self.assertNotIn("db reset",runner)
+        self.assertNotIn("INSERT INTO titus.radio_publication_receipts_v1",runner)
+        self.assertIn("proof.credential()",runner)
+        self.assertIn("storage.claims(token)",runner)
+
     def test_postgresql_outer_sql_parses(self):
         self.assertGreater(len(parse_sql(self.sql)), 0)
 
