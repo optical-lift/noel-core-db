@@ -8,9 +8,21 @@ The source verifier compares exact bytes with the pinned Git objects and optiona
 
 ## Execution (ONLY fresh approved disposable current-schema local stack)
 
-1. Acquire and independently review the existing governed development baseline per docs/DEVELOPMENT_BASELINE_V1.md; seal and restore it. The current Supabase preview branch lacks required canonical tables; never use production SQL to work around it.
+1. Acquire and independently review the existing governed development baseline per docs/DEVELOPMENT_BASELINE_V1.md; seal and restore it. The hosted preview branch lacks required canonical tables; Moonwell's recovered sealed-baseline-v3 has independently verified prerequisite tables and a previously successful restore. Reuse that approved baseline, never production SQL.
 2. Verify exact sources: fetch the three immutable SHA objects in source-pins.json, then run `python candidates/shared_atlas_pilot_integrated_acceptance_v1/verify_sources.py --parse` (pglast==8.7). Before running the SQL, independently inspect all three held candidates, verify schema compatibility and privacy, and approve this exact disposable test package.
 3. From the fresh local Supabase project with no real Auth users or production rows, use the CLI local DB_URL, check it names only the running disposable stack, then apply integration.sql and postconditions.sql with psql ON_ERROR_STOP. Load the existing fictional `validation/fixtures/20261023142430_shared_existing_person_new_auth_claim_v1.sql` into that clone only. The signed probe independently verifies exact fixture Auth IDs and fresh case tables before mutating.
 4. Run `python /path/to/candidates/shared_atlas_pilot_integrated_acceptance_v1/signed_probe.py --db-url "$LOCAL_DB_URL" --output /private/diagnostics/pilot-signed.txt` from the disposable Supabase CLI project. Never run against a persistent development database or a hosted target. Destroy clone afterward. The output explicitly lists unproved behaviors.
 
-No production acquisition request or protected approval requested here. The reusable private reviewed baseline has not been established, and this ordinary source CI has no access to production. If a protected current-schema clone is necessary, admit an exact test-only source selection under existing canonical protected review. Do not repurpose an unrelated pinned workflow, weaken a signed test or fabricate approval.
+No production acquisition request or protected approval requested here. Moonwell's sealed-baseline-v3 has been recovered and verified; this ordinary source CI has no access to production. If a protected current-schema clone is necessary, admit an exact test-only source selection under existing canonical protected review. Do not repurpose an unrelated pinned workflow, weaken a signed test or fabricate approval.
+
+## Dedicated unnumbered local entrypoint
+
+The ordinary numbered migration harness is unchanged. Run this test-only package in its own worktree, with the already approved Moonwell baseline and an existing mode-0700 private diagnostic parent:
+
+    export PATH="$HOME/Development/TitusRadio/tools/py312/bin:$PATH"
+    bash candidates/shared_atlas_pilot_integrated_acceptance_v1/run-local-only.sh \
+      /Volumes/NoelDevelopment/private-review/sealed-baseline-v3 \
+      c523dadc4cd1b6620e01d774ce0c1d5b56659d1553b9243139045a244c210970 \
+      /path/to/approved/private-diagnostics-parent
+
+This entrypoint reuses the canonical schema sanitization and worker-owner restore blocks from the pinned clone harness. It starts a unique isolated Supabase project with separate database, API and shadow ports, checks the actual CLI endpoint and container before restore, applies the original unnumbered integration.sql and postconditions.sql, loads only the existing fictional fixture, and runs the real local signed probe. It destroys the disposable stack on exit. It does not generate or rename a migration, call a release lane, modify persistent projects, or request production access. Private diagnostics retain the failed phase; do not upload their contents indiscriminately. Runtime execution remains outstanding.
