@@ -204,8 +204,13 @@ end $fn$;
 
 -- Private expiry cleanup removes abandoned rooms and all slot secrets through FK cascade.
 update neim.rehearsal_rooms set expires_ms=0;
-do $fn$ begin
- if neim.rehearsal_purge_expired_v1()<>1 or exists(select 1 from neim.rehearsal_rooms) or exists(select 1 from neim.rehearsal_slots) then raise exception 'Expiry cleanup failed';end if;
+do $fn$
+declare removed integer;
+begin
+ removed:=neim.rehearsal_purge_expired_v1();
+ if removed<>1 then raise exception 'Expiry cleanup removed % rooms, expected 1',removed;end if;
+ if exists(select 1 from neim.rehearsal_rooms) then raise exception 'Expired room remains';end if;
+ if exists(select 1 from neim.rehearsal_slots) then raise exception 'Expired slot remains';end if;
  if has_function_privilege('anon','neim.rehearsal_purge_expired_v1()','execute') or has_function_privilege('authenticated','neim.rehearsal_purge_expired_v1()','execute') or has_function_privilege('service_role','neim.rehearsal_purge_expired_v1()','execute') then raise exception 'Unexpected cleanup authority';end if;
 end $fn$;
 \echo PASS private expiry cleanup and slot cascade
