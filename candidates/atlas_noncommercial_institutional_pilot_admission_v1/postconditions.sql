@@ -41,3 +41,17 @@ BEGIN
  END IF;
 END;
 $proof$;
+
+DO $native_hold$
+BEGIN
+ IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='atlas.implementation_cases'::regclass AND conname='implementation_pilot_native_link_uq')
+ OR NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid='ledger.onboarding_cases'::regclass AND tgname='ledger_held_institutional_pilot_onboarding_v1' AND tgenabled='O') THEN
+  RAISE EXCEPTION 'Native pilot link or hard hold missing'; END IF;
+ IF has_function_privilege('authenticated','atlas.admit_institutional_pilot_native_onboarding_internal_v1(uuid,uuid)','EXECUTE')
+ OR has_function_privilege('anon','atlas.admit_institutional_pilot_native_onboarding_internal_v1(uuid,uuid)','EXECUTE')
+ OR has_function_privilege('service_role','atlas.admit_institutional_pilot_native_onboarding_internal_v1(uuid,uuid)','EXECUTE') THEN
+  RAISE EXCEPTION 'Private native admission improperly exposed'; END IF;
+ IF EXISTS(SELECT 1 FROM ledger.onboarding_cases WHERE onboarding_basis->>'source'='institutional_pilot_native_admission_v1') THEN
+  RAISE EXCEPTION 'Candidate must not seed native pilot onboarding'; END IF;
+END;
+$native_hold$;
