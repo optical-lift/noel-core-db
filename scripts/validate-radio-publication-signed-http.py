@@ -316,7 +316,7 @@ def main():
     deny("listener", "authorize_written_read", p_publication_id=publications["written"])
     storage("written", "listener", False)
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps({"migrationVersion": "20261214020139",
+    args.output.write_text(json.dumps({"migrationVersion": "20261214034915",
         "migrationBlob": BLOB, "signedCirculationJourney": "PASS",
         "scope": "fictional independent GoTrue actors, signed RPCs and private Storage bytes",
         "livePublication": False, "playbackEvidence": False,
