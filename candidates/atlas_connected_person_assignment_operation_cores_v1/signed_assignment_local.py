@@ -166,9 +166,13 @@ def main():
     deny(read,{"p_task_id":sid},"peer")
     check(srv("people")["items"]==[],"Disconnected peer removed from choices")
     # Revocation of access eligibility is distinct from connection revocation.
-    sql(f"UPDATE atlas.personal_atlas_access_grants SET state='revoked' WHERE principal_id='{person(201)}'")
+    revoke_args={"p_principal_id":person(201),"p_basis":{"cloneOnly":True}}
+    code,revoked=raw("revoke_personal_atlas_access_v1",revoke_args,"service")
+    check(code==200 and revoked==1,"Canonical service revocation of exactly one fictional access grant")
     srvdeny("people")
-    sql(f"UPDATE atlas.personal_atlas_access_grants SET state='active' WHERE principal_id='{person(201)}'")
+    code,new_grant=raw("grant_personal_atlas_access_v1",{"p_principal_id":person(201),"p_grant_kind":"disposable_test","p_basis":{"cloneOnly":True}},"service")
+    check(code==200 and isinstance(new_grant,str) and str(uuid.UUID(new_grant))==new_grant,"Canonical service restoration of fictional access")
+    check(sql(f"SELECT count(*) FROM atlas.personal_atlas_access_grants WHERE principal_id='{person(201)}' AND state='revoked' AND revoked_at IS NOT NULL")=="1","Revocation history preserved")
     check(srv("people")["items"]==[],"Access restoration is not reconnection")
     ok("shared_atlas_operational_extension_revoke_self_v1",{"p_authorization":groups["personal_assignments"]})
     srvdeny("people")
