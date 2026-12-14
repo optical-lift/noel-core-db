@@ -7,6 +7,7 @@ on:
       - 'host/moonwell/completed_media_verifier.py'
       - 'host/moonwell/session_store.py'
       - 'tests/test_radio_completed_intake_source.py'
+      - 'scripts/verify-radio-completed-intake-signed.py'
       - '.github/workflows/radio-completed-intake-source.yml'
 permissions:
   contents: read
