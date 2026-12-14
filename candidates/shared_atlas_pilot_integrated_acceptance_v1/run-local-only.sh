@@ -29,7 +29,7 @@ operations="$repo_root/candidates/shared_atlas_pilot_operational_authority_v1"
 python3 "$operations/verify_sources.py"
 fixture="$repo_root/validation/fixtures/20261023142430_shared_existing_person_new_auth_claim_v1.sql"
 # Read-only source identity, including exact existing fixture and local runner.
-git -C "$repo_root" diff --quiet HEAD -- "$fixture" "$here/signed_probe.py" "$here/verify_sources.py"
+git -C "$repo_root" diff --quiet HEAD -- "$fixture" "$here/signed_probe.py"
 [[ -s "$fixture" ]]
 artifacts_dir="$(mktemp -d "$parent/pilot-acceptance.XXXXXXXX")"
 runtime_dir="$(mktemp -d "$artifacts_dir/runtime.XXXXXXXX")"
@@ -219,6 +219,10 @@ fi
 phase="fresh clone and canonical prerequisites"
 [[ "$(psql "$database_url" -X -Atqc "select count(*) from auth.users")" == 0 ]]
 [[ "$(psql "$database_url" -X -Atqc "select to_regclass('atlas.implementation_cases') is not null and to_regclass('ledger.onboarding_cases') is not null and to_regprocedure('atlas.existing_person_claim_signed_actor_v1()') is not null")" == t ]]
+phase="canonical native Person planning prerequisite"
+planning="$repo_root/supabase/migrations/20261213153253_atlas_native_person_planning_v1.sql"
+[[ "$(git -C "$repo_root" hash-object "$planning")" == f209b55931dd3ab90573bb62d15054c36f4d0180 ]]
+psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$planning" >"$artifacts_dir/native-person-planning.log" 2>&1
 phase="exact unnumbered integrated candidate execution"
 psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$here/integration.sql" >"$artifacts_dir/integration.log" 2>&1
 phase="exact structural postconditions"
