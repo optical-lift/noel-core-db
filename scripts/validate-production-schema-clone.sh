@@ -151,6 +151,31 @@ schema_clone="$runtime_dir/production-user-schema.sql"
 database_url='postgresql://postgres:postgres@127.0.0.1:54322/postgres'
 phase="preflight"
 local_started=false
+
+# Preserve sanitized diagnostic summary and cleanup even for early package rejection.
+finish() {
+  result=$?
+  if [ "$local_started" = true ]; then
+    (cd "$project_dir" && supabase stop --no-backup) >>"$artifacts_dir/cleanup.log" 2>&1 || true
+  fi
+  if [ "$result" -ne 0 ]; then
+    if [ ! -f "$artifacts_dir/summary.md" ]; then
+      {
+        echo '# Production schema clone validation'
+        echo
+        echo "**FAILED during ${phase}.**"
+        echo
+        echo 'Inspect the attached raw diagnostics for the exact command output.'
+      } > "$artifacts_dir/summary.md"
+    else
+      printf '\nValidation command exited during `%s`.\n' "$phase" >> "$artifacts_dir/summary.md"
+    fi
+  fi
+  rm -rf "$runtime_dir"
+  exit "$result"
+}
+trap finish EXIT
+
 # Exact generated Neim candidate only: no arbitrary executable candidate inputs.
 signed_neim_musician_probe=false
 signed_neim_continuity_probe=false
@@ -639,10 +664,23 @@ if [ "$version" = 20261214034915 ] || [ "$(basename "$candidate_migration")" = 2
     echo 'REFUSE unpinned corrected Radio signed carrier or hosted credentials' >&2
     exit 2
   fi
-  command -v ffmpeg >/dev/null
+  phase="corrected Radio local fictional media prerequisite"
+  if ! command -v ffmpeg >/dev/null; then
+    echo 'REFUSE Radio signed media fixture: ffmpeg is not installed' | tee "$artifacts_dir/radio-media-preflight.log" >&2
+    exit 2
+  fi
+  if ! ffmpeg -hide_banner -encoders >"$artifacts_dir/radio-media-preflight.log" 2>&1 ||
+     ! grep -q 'libmp3lame' "$artifacts_dir/radio-media-preflight.log"; then
+    echo 'REFUSE Radio signed media fixture: libmp3lame encoder unavailable' >&2
+    exit 2
+  fi
+  phase="corrected Radio signed fixture source preflight"
   python3 -m py_compile "$repo_root/scripts/prepare-radio-signed-fixture-foundation.py" \
-    "$repo_root/scripts/prepare-radio-native-artifact-fixture.py" "$repo_root/scripts/validate-radio-publication-signed-http.py"
+    "$repo_root/scripts/prepare-radio-native-artifact-fixture.py" "$repo_root/scripts/validate-radio-publication-signed-http.py" \
+    >"$artifacts_dir/radio-source-preflight.log" 2>&1
   signed_radio_publication_probe=true
+  echo 'PASS exact Radio signed package and local media/source preflight'
+  phase="preflight"
 fi
 
 # Refuse the superseded uninstalled generated package rather than falling through to generic validation.
@@ -2020,28 +2058,6 @@ if [ "$lane" = "atlas" ] &&
   signed_program_source_identity_probe=true
 fi
 
-finish() {
-  result=$?
-  if [ "$local_started" = true ]; then
-    (cd "$project_dir" && supabase stop --no-backup) >>"$artifacts_dir/cleanup.log" 2>&1 || true
-  fi
-  if [ "$result" -ne 0 ]; then
-    if [ ! -f "$artifacts_dir/summary.md" ]; then
-      {
-        echo '# Production schema clone validation'
-        echo
-        echo "**FAILED during ${phase}.**"
-        echo
-        echo 'Inspect the attached raw diagnostics for the exact command output.'
-      } > "$artifacts_dir/summary.md"
-    else
-      printf '\nValidation command exited during `%s`.\n' "$phase" >> "$artifacts_dir/summary.md"
-    fi
-  fi
-  rm -rf "$runtime_dir"
-  exit "$result"
-}
-trap finish EXIT
 
 cd "$repo_root"
 phase="release-lane custody check"
