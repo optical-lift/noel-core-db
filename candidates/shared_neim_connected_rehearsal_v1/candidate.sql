@@ -48,6 +48,19 @@ alter table neim.rehearsal_slots enable row level security;
 alter table neim.rehearsal_join_budget enable row level security;
 revoke all on neim.rehearsal_host_grants,neim.rehearsal_rooms,neim.rehearsal_slots,neim.rehearsal_join_budget from public,anon,authenticated,service_role;
 
+-- Owner/scheduler-only maintenance. No caller-selected cutoff or public grant.
+create function neim.rehearsal_purge_expired_v1() returns integer
+language plpgsql volatile set search_path='' as $fn$
+declare t numeric:=extract(epoch from clock_timestamp())*1000; n integer;
+begin
+ delete from neim.rehearsal_rooms q where q.expires_ms<=t;
+ get diagnostics n=row_count;
+ update neim.rehearsal_slots q set invite_hash=null,invite_expiry_ms=null where q.invite_expiry_ms<=t;
+ return n;
+end
+$fn$;
+revoke all on function neim.rehearsal_purge_expired_v1() from public,anon,authenticated,service_role;
+
 -- Source-backed immutable prepared catalog; derived from Neim 1814378205c15ac5fb3d54c8f65a0a9af0d64df9 src/music.js.
 -- Not a writable music library. New score revisions require a separately reviewed contract.
 create function neim.rehearsal_score_v1(p_id text,p_revision integer) returns jsonb language sql immutable set search_path='' as $fn$
@@ -131,10 +144,12 @@ begin
  if op='create' then
   begin person:=neim.current_person_v1();sess:=(auth.jwt()->>'session_id')::uuid;exception when insufficient_privilege or invalid_text_representation then return jsonb_build_object('status',401);end;
   select * into host from neim.rehearsal_host_grants g where g.person_entity_id=person and g.revoked_at is null for share;
-  if not found or neim.current_person_v1() is distinct from person then return jsonb_build_object('status',403);end if;
+  if not found then return jsonb_build_object('status',403);end if;
+  begin if neim.current_person_v1() is distinct from person then return jsonb_build_object('status',401);end if;exception when insufficient_privilege then return jsonb_build_object('status',401);end;
   begin p:=neim.rehearsal_plan_v1(p_request->'plan');exception when invalid_parameter_value or invalid_text_representation or numeric_value_out_of_range then return jsonb_build_object('status',400);end;
   perform pg_advisory_xact_lock(208863412,1);
-  delete from neim.rehearsal_rooms q where q.expires_ms<=t or (q.host_person=person and q.host_scope is distinct from host.scope);
+  perform neim.rehearsal_purge_expired_v1();
+  delete from neim.rehearsal_rooms q where q.host_person=person and q.host_scope is distinct from host.scope;
   if exists(select 1 from neim.rehearsal_rooms q where q.host_person=person) or (select count(*) from neim.rehearsal_rooms)>=64 then return jsonb_build_object('status',429);end if;
   secret:=neim.rehearsal_token_v1();
   s:=jsonb_build_object('seq',0,'position',0,'at',t,'countStart',t,'running',false,'tempo',p->'tempo','start',0,'end',p->'duration','loop',false,'repeat','off');
@@ -150,6 +165,10 @@ begin
   code:=upper(regexp_replace(coalesce(p_request->>'code',''),'[- ]','','g'));
   if code !~ '^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{10}$' then return jsonb_build_object('status',401);end if;
   h:=neim.rehearsal_hash_v1(code);select * into sl from neim.rehearsal_slots q where q.invite_hash=h;
+  if not found then return jsonb_build_object('status',401);end if;
+  select * into r from neim.rehearsal_rooms q where q.id=sl.room_id;
+  if not found then return jsonb_build_object('status',401);end if;
+  select * into host from neim.rehearsal_host_grants g where g.person_entity_id=r.host_person and g.scope=r.host_scope and g.revoked_at is null for share;
   if not found then return jsonb_build_object('status',401);end if;
   select * into r from neim.rehearsal_rooms q where q.id=sl.room_id for update;
   t:=extract(epoch from clock_timestamp())*1000;
@@ -171,10 +190,15 @@ begin
    select * into host from neim.rehearsal_host_grants g where g.person_entity_id=person and g.scope=r.host_scope and g.revoked_at is null for share;
    if not found then return jsonb_build_object('status',401);end if;
    select * into r from neim.rehearsal_rooms q where q.leader_hash=h for update;
-   if not found or neim.current_person_v1() is distinct from person then return jsonb_build_object('status',401);end if;
+   if not found then return jsonb_build_object('status',401);end if;
+   begin if neim.current_person_v1() is distinct from person then return jsonb_build_object('status',401);end if;exception when insufficient_privilege then return jsonb_build_object('status',401);end;
   else
    select * into sl from neim.rehearsal_slots q where q.member_hash=h;if not found then return jsonb_build_object('status',401);end if;
-   slot:=sl.slot_id;select * into r from neim.rehearsal_rooms q where q.id=sl.room_id for update;
+   slot:=sl.slot_id;select * into r from neim.rehearsal_rooms q where q.id=sl.room_id;
+   if not found then return jsonb_build_object('status',401);end if;
+   select * into host from neim.rehearsal_host_grants g where g.person_entity_id=r.host_person and g.scope=r.host_scope and g.revoked_at is null for share;
+   if not found then return jsonb_build_object('status',401);end if;
+   select * into r from neim.rehearsal_rooms q where q.id=sl.room_id for update;
    if not found or not exists(select 1 from neim.rehearsal_slots q where q.room_id=r.id and q.slot_id=slot and q.member_hash=h) then return jsonb_build_object('status',401);end if;
   end if;
   t:=extract(epoch from clock_timestamp())*1000;

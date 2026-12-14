@@ -201,3 +201,11 @@ do $fn$ begin
  if has_table_privilege('anon','neim.rehearsal_rooms','select') or has_table_privilege('authenticated','neim.rehearsal_slots','select') or has_table_privilege('service_role','neim.rehearsal_host_grants','update') or has_function_privilege('anon','neim.rehearsal_token_v1()','execute') or has_function_privilege('service_role','public.neim_rehearsal_v1(jsonb,text)','execute') then raise exception 'Unexpected direct authority';end if;
  if not has_function_privilege('anon','public.neim_rehearsal_v1(jsonb,text)','execute') then raise exception 'Missing scoped guest membrane';end if;
 end $fn$;
+
+-- Private expiry cleanup removes abandoned rooms and all slot secrets through FK cascade.
+update neim.rehearsal_rooms set expires_ms=0;
+do $fn$ begin
+ if neim.rehearsal_purge_expired_v1()<>1 or exists(select 1 from neim.rehearsal_rooms) or exists(select 1 from neim.rehearsal_slots) then raise exception 'Expiry cleanup failed';end if;
+ if has_function_privilege('anon','neim.rehearsal_purge_expired_v1()','execute') or has_function_privilege('authenticated','neim.rehearsal_purge_expired_v1()','execute') or has_function_privilege('service_role','neim.rehearsal_purge_expired_v1()','execute') then raise exception 'Unexpected cleanup authority';end if;
+end $fn$;
+\echo PASS private expiry cleanup and slot cascade
