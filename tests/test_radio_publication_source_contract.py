@@ -177,5 +177,30 @@ class RadioPublicationSourceContract(unittest.TestCase):
             self.assertNotIn("artifactAdmissionId", edition)
 
 
+    def test_native_media_builder_import_and_pdf_object_offsets(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("radio_native_fixture", ROOT / "scripts/prepare-radio-native-artifact-fixture.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        pdf = mod.make_pdf()
+        self.assertTrue(pdf.startswith(b"%PDF-1.4"))
+        xref = int(pdf.split(b"startxref")[1].split()[0])
+        self.assertEqual(pdf[xref:xref+4], b"xref")
+        entries = pdf[xref:].splitlines()[3:8]
+        self.assertEqual(len(entries), 5)
+        for index, entry in enumerate(entries, 1):
+            offset = int(entry.split()[0])
+            self.assertTrue(pdf[offset:].startswith(f"{index} 0 obj".encode()))
+        self.assertEqual(len(mod.PINS), 5)
+        for pin in mod.PINS.values():
+            self.assertRegex(pin, r"^[0-9a-f]{40}$")
+        source = (ROOT / "scripts/prepare-radio-native-artifact-fixture.py").read_text()
+        self.assertNotIn("INSERT INTO titus.radio_verified_artifact_admissions_v1", source)
+        self.assertNotIn("INSERT INTO titus.radio_publication_receipts_v1", source)
+        self.assertIn("worker.check_claim", source)
+        self.assertIn("worker.check_committed", source)
+        self.assertIn("invoke(role,WRITTEN,params)", source)
+
+
 if __name__ == "__main__":
     unittest.main()
