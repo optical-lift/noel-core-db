@@ -39,6 +39,11 @@ jobs:
           ref: 9a39d1539ce8643798396b32f81e391497bc38e9
           path: radio-worker-proof
           persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: b685d78171196395258e905e464bd5af0d5390d2
+          path: radio-completed-publication-proof
+          persist-credentials: false
       - name: Prepare fictional catalog only, default-deny function stubs
         run: |
           set -euo pipefail

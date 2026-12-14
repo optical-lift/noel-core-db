@@ -2823,6 +2823,35 @@ if { [ "$signed_native_original_work_comments_probe" = true ] &&
       >"$artifacts_dir/w07-direct-rest-acl-parity.log" 2>&1
 fi
 
+# Managed Storage is not part of the production user-schema snapshot.
+# Restore only the exact installed intake bucket and seven policies; the
+# predicate and all user-schema machinery are already restored by pg_dump.
+restore_radio_completed_intake_storage_parity() {
+  phase="restore exact installed completed intake Storage parity"
+  local source="$repo_root/supabase/migrations/20261214185219_shared_radio_completed_intake_v1.sql"
+  if [ "$(git hash-object "$source")" != dc4e30e80b3ff1868f3aa9d47a30cc4c39f8bb70 ] ||
+     [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ] ||
+     [[ "$database_url" != "postgresql://postgres:postgres@127.0.0.1:${local_database_port}/postgres" ]] ||
+     [[ ! "$local_database_port" =~ ^[0-9]{5}$ ]] ||
+     [ "$local_database_port" -lt 38000 ] || [ "$local_database_port" -ge 61000 ]; then
+    echo 'REFUSE completed intake Storage parity without exact released source and local clone' >&2
+    exit 2
+  fi
+  python3 - "$source" "$database_url" >"$artifacts_dir/radio-completed-storage-parity.log" 2>&1 <<'PY_RADIO_COMPLETED_STORAGE'
+from pathlib import Path
+import subprocess, sys
+source, db = sys.argv[1:]
+s = Path(source).read_text()
+bucket = s[s.index("INSERT INTO storage.buckets(id,name,public,file_size_limit,allowed_mime_types)"):s.index("CREATE FUNCTION public.titus_radio_completed_intake_storage_allowed_self_v1")]
+policies = s[s.index("CREATE POLICY radio_completed_intake_insert_v1"):s.index("REVOKE ALL ON FUNCTION titus.validate_radio_completed_intake_manifest_v1")]
+names = ("insert_v1","insert_guard_v1","read_v1","read_guard_v1","update_guard_v1","delete_guard_v1","anon_guard_v1")
+assert bucket.count("INSERT INTO storage.buckets")==1 and bucket.count("DO $bucket$")==1
+assert policies.count("CREATE POLICY ")==7 and all("CREATE POLICY radio_completed_intake_"+n+" ON storage.objects" in policies for n in names)
+assert "CREATE FUNCTION" not in bucket+policies and "DROP " not in bucket+policies
+subprocess.run(["psql",db,"-X","-v","ON_ERROR_STOP=1"],input="BEGIN;\n"+bucket+policies+"\nCOMMIT;\n",text=True,check=True)
+PY_RADIO_COMPLETED_STORAGE
+}
+
 # Same released Storage-policy restoration used by the signed callback proofs.
 # Radio alters the installed restrictive listening policy, so its clone needs
 # the exact released baseline BEFORE candidate DDL, not after installation.
@@ -2975,6 +3004,10 @@ fi
 
 phase="baseline domain schema lint"
 run_lint baseline
+
+if [ "$signed_radio_completed_publication_probe" = true ]; then
+  restore_radio_completed_intake_storage_parity
+fi
 
 if [ "$obsolete_unfinished_retirement_proof" = true ]; then
   phase="trusted original C1 Work fixture before bounded old-queue synthetic data"
