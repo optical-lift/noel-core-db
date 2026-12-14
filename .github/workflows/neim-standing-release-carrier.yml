@@ -9,6 +9,7 @@ on:
       - 'candidates/shared_neim_band_v1/**'
       - 'candidates/shared_neim_band_rehearsal_v1/**'
       - 'candidates/shared_neim_band_continuity_v1/**'
+      - 'candidates/shared_neim_band_recovery_v1/**'
 permissions:
   contents: read
 jobs:
