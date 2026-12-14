@@ -350,6 +350,7 @@ signed_private_callback_executor_probe=false
 signed_private_callback_runtime_probe=false
 signed_radio_publication_probe=false
 signed_radio_completed_intake_probe=false
+signed_radio_completed_publication_probe=false
 signed_managed_completion_probe=false
 signed_worker_acquisition_probe=false
 signed_numbered_outbound_application_probe=false
@@ -800,6 +801,51 @@ if [ "$version" = 20261214185219 ] || [[ "$(basename "$candidate_migration")" =~
     "$completed_root/host/moonwell/completed_media_verifier.py" \
     >"$artifacts_dir/radio-completed-source.log" 2>&1
   signed_radio_completed_intake_probe=true
+  phase="preflight"
+fi
+
+# Exact completed-original publication candidate on installed intake and Radio.
+if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_radio_completed_publication_clone_only_v1[.]sql$ ]]; then
+  phase="completed publication exact source and media preflight"
+  completed_root="$repo_root/candidate"
+  radio_worker_root="$repo_root/radio-worker-proof"
+  completed_expected_head=b685d78171196395258e905e464bd5af0d5390d2
+  completed_expected_name="${version}_shared_radio_completed_publication_clone_only_v1.sql"
+  if [ "$lane" != shared ] ||
+     [ "$(basename "$candidate_migration")" != "$completed_expected_name" ] ||
+     [ "$(git -C "$completed_root" rev-parse HEAD)" != "$completed_expected_head" ] ||
+     [ "$(git -C "$radio_worker_root" rev-parse HEAD)" != 9a39d1539ce8643798396b32f81e391497bc38e9 ] ||
+     [ -n "$candidate_fixture" ] || [ -z "$candidate_validation" ] ||
+     [ "$(git hash-object "$candidate_migration")" != a45d80771e06f31152fc2f6f910c92442962bd14 ] ||
+     [ "$(git hash-object "$candidate_validation")" != 0c51a762d0ddbe969368f19808d39b78b2ce5bd3 ] ||
+     [ "$(git hash-object "$completed_root/candidates/radio_completed_publication_v1/candidate.sql")" != a45d80771e06f31152fc2f6f910c92442962bd14 ] ||
+     [ "$(git hash-object "$completed_root/candidates/radio_completed_publication_v1/postconditions.sql")" != 0c51a762d0ddbe969368f19808d39b78b2ce5bd3 ] ||
+     [ "$(git hash-object "$completed_root/scripts/verify-radio-completed-publication-signed.py")" != cfa6c82b235a4b31118051a55382feec3b5cb04c ] ||
+     [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ] ||
+     [ "$(git hash-object "$completed_root/candidates/radio_completed_intake_v1/candidate.sql")" != dc4e30e80b3ff1868f3aa9d47a30cc4c39f8bb70 ] ||
+     [ "$(git hash-object "$completed_root/candidates/radio_completed_intake_v1/postconditions.sql")" != cc56dabcb26e3a1f577a303bb2a3f3e5c9f7bd85 ] ||
+     [ "$(git hash-object "$completed_root/scripts/verify-radio-completed-intake-signed.py")" != 8b284d70777faa707f8d47f0932cf53bbc6b760e ] ||
+     [ "$(git hash-object "$completed_root/host/moonwell/completed_original_verifier.py")" != 4a865c191367f910ca93a37c8996a00742849a70 ] ||
+     [ "$(git hash-object "$completed_root/host/moonwell/completed_media_verifier.py")" != 686df45cb1b975314e0daacc0de6abaff9883095 ] ||
+     [ "$(git hash-object "$completed_root/host/moonwell/session_store.py")" != 4611afb9f0084473de984b699fb717c790a22dc7 ] ||
+     [ "$(git hash-object "$completed_root/scripts/prepare-radio-signed-fixture-foundation.py")" != 0203cd7f1771228a95bab0ea2943dcc21a6e84ee ] ||
+     [ "$(git hash-object "$completed_root/scripts/prepare-radio-native-artifact-fixture.py")" != f9416744a57c227c6645c0a69133ba9677a2e7e9 ] ||
+     [ "$(git hash-object "$completed_root/scripts/validate-radio-publication-signed-http.py")" != 31deb85b1a6faa7e3c87b1c9f2b3c4310cce16f5 ] ||
+     [ "$(git hash-object "$completed_root/scripts/validate-atlas-c1-signed-http.py")" != 1b82e698705e473280f1fc55b0e762bce243effb ] ||
+     [ "$(git hash-object "$completed_root/candidates/radio_publication_circulation_v1/radio_online_release_written_retry_corrected_candidate.sql")" != 2bd472da68b0e2f12a3c543d1c6a44d69ef5beed ]; then
+    echo 'REFUSE unpinned completed publication clone or hosted credentials' >&2
+    exit 2
+  fi
+  command -v ffmpeg >/dev/null
+  command -v ffprobe >/dev/null
+  ffmpeg -hide_banner -encoders >"$artifacts_dir/radio-completed-codec.log" 2>&1
+  grep -q libmp3lame "$artifacts_dir/radio-completed-codec.log"
+  python3 -m py_compile "$completed_root/scripts/verify-radio-completed-publication-signed.py" \
+    "$completed_root/host/moonwell/completed_original_verifier.py" \
+    "$completed_root/host/moonwell/completed_media_verifier.py" \
+    >"$artifacts_dir/radio-completed-source.log" 2>&1
+  signed_radio_completed_intake_probe=true
+  signed_radio_completed_publication_probe=true
   phase="preflight"
 fi
 
@@ -4504,6 +4550,22 @@ if [ "$signed_radio_completed_intake_probe" = true ]; then
     --db-url "$database_url" --output "$runtime_dir/radio-completed-foundation.json") \
     >"$artifacts_dir/radio-completed-foundation.log" 2>&1
   grep -Fxq 'PASS signed fictional Person/institution foundation; native artifact admissions NOT executed' "$artifacts_dir/radio-completed-foundation.log"
+  if [ "$signed_radio_completed_publication_probe" = true ]; then
+    phase="completed publication signed original circulation and revocation"
+    (cd "$project_dir"; python3 "$completed_root/scripts/verify-radio-completed-publication-signed.py" \
+      --db-url "$database_url" --foundation "$runtime_dir/radio-completed-foundation.json" \
+      --worker-source-root "$radio_worker_root" --output "$artifacts_dir/radio-completed-signed-receipt.json") \
+      >"$artifacts_dir/radio-completed-signed.log" 2>&1
+    python3 - "$artifacts_dir/radio-completed-signed-receipt.json" <<'PY_COMPLETED_PUBLICATION_RECEIPT'
+import json,sys
+with open(sys.argv[1]) as stream:
+    data=json.load(stream)
+assert data==dict(signedCompletedCirculation="PASS",verifiedOriginals=13,chapterCount=43,classCount=6,
+    producerPreviewAssets=10,listenerPresentationAssets=10,subscriptionEnding=True,rightRevocation=True,
+    livePublication=False,browserAcceptance=False,offlineAuthorization=False,playbackEvidence=False)
+PY_COMPLETED_PUBLICATION_RECEIPT
+    echo 'PASS completed original signed publication and revocation; disposable only'
+  else
   phase="completed intake signed originals, private preview and media structure"
   (cd "$project_dir"; python3 "$completed_root/scripts/verify-radio-completed-intake-signed.py" \
     --db-url "$database_url" --foundation "$runtime_dir/radio-completed-foundation.json" \
@@ -4517,6 +4579,7 @@ assert data==dict(signedIntake="PASS",verifiedOriginals=13,chapterCount=43,class
     producerPreviewAssets=10,externalAdmission=False,browserAcceptance=False,livePublication=False)
 PY_COMPLETED_RECEIPT
   echo 'PASS completed production signed intake and producer preview; disposable only'
+  fi
 fi
 
 phase="candidate domain schema lint"
