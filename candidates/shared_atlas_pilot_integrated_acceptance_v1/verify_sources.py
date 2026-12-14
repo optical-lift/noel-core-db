@@ -48,8 +48,6 @@ if "--parse" in sys.argv:
    parse_plpgsql(normalized)
   parsed+=1
  assert parsed==11, "Unexpected legacy PL/pgSQL function count"
- assert b"v_provider_key !~ '^[a-z0-9][a-z0-9_:-]{0,79}
-print("PASS exact 3 immutable held sources and postconditions, ordered; NOT runtime acceptance")
-" in src,"Exact anchored provider regex missing"
+ assert b"v_provider_key !~ '^[a-z0-9][a-z0-9_:-]{0,79}$'" in src,"Exact anchored provider regex missing"
  print("PASS outer SQL and replaced legacy PL/pgSQL grammar; current-schema execution still required")
 print("PASS exact 3 immutable held sources and postconditions, ordered; NOT runtime acceptance")
