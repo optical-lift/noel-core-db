@@ -15,13 +15,13 @@ jobs:
       postgres:
         image: postgres:17
         env:
-          POSTGRES_USER: restore_test_admin
-          POSTGRES_PASSWORD: fictional-local-admin
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
           POSTGRES_DB: postgres
         ports:
           - 38417:5432
         options: >-
-          --health-cmd "pg_isready -U restore_test_admin -d postgres"
+          --health-cmd "pg_isready -U postgres -d postgres"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
@@ -29,10 +29,15 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 920cc97aa3fb28bf1af159352838722ba79af332
+          path: candidate
+          persist-credentials: false
       - name: Prepare fictional catalog only, default-deny function stubs
         run: |
           set -euo pipefail
-          psql 'postgresql://restore_test_admin:fictional-local-admin@127.0.0.1:38417/postgres' -X -v ON_ERROR_STOP=1 <<'SQL'
+          psql 'postgresql://postgres:postgres@127.0.0.1:38417/postgres' -X -v ON_ERROR_STOP=1 <<'SQL'
           CREATE ROLE authenticated NOLOGIN;
           CREATE SCHEMA storage;
           CREATE SCHEMA transcript_core;

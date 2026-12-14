@@ -8,7 +8,8 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 HARNESS = (ROOT/"scripts/validate-production-schema-clone.sh").read_text()
 HELPER = HARNESS.split("restore_released_native_storage_policies() {\n",1)[1].split("\n}\n\nif [ \"$version\" = 20261214020139 ]",1)[0]
-SQL = "postgresql://restore_test_admin:fictional-local-admin@127.0.0.1:38417/postgres"
+GATE = 'if [ "$version" = 20261214020139 ]' + HARNESS.split('if [ "$version" = 20261214020139 ]',1)[1].split('\nphase="baseline domain schema lint"',1)[0]
+SQL = "postgresql://postgres:postgres@127.0.0.1:38417/postgres"
 
 class StorageRestore(unittest.TestCase):
     def test_order_and_existing_callback_path(self):
@@ -18,13 +19,25 @@ class StorageRestore(unittest.TestCase):
     @unittest.skipUnless(os.environ.get("RADIO_RESTORE_PG17")=="1","isolated PG17 CI only")
     def test_exact_restored_policy_and_radio_alter(self):
         with tempfile.TemporaryDirectory() as tmp:
-            env = {**os.environ,"repo_root":str(ROOT),"artifacts_dir":tmp,"database_url":SQL}
-            run=subprocess.run(["bash","-euo","pipefail","-c",HELPER],env=env,capture_output=True,text=True)
+            candidate = ROOT/"candidate"
+            migration = candidate/"supabase/migrations/20261214020139_shared_radio_publication_circulation_v1.sql"
+            validation = candidate/"validation/migrations/20261214020139_shared_radio_publication_circulation_v1.sql"
+            env = {**os.environ,"repo_root":str(ROOT),"artifacts_dir":tmp,"database_url":SQL,
+                   "local_database_port":"38417","version":"20261214020139","lane":"shared",
+                   "candidate_migration":str(migration),"candidate_validation":str(validation),"candidate_fixture":""}
+            script = "restore_released_native_storage_policies() {\n"+HELPER+"\n}\n"+GATE
+            # Reproduce the actual harness's changed working directory.
+            # All real candidate SHA/blob/locality gates remain active.
+            for rejected in ({"lane":"atlas"},{"candidate_validation":""},{"database_url":"postgresql://postgres:postgres@127.0.0.1:38418/postgres"},{"candidate_fixture":"unexpected"}):
+                bad=subprocess.run(["bash","-euo","pipefail","-c",script],cwd=tmp,env={**env,**rejected},capture_output=True,text=True)
+                self.assertEqual(bad.returncode,2,bad.stderr)
+                self.assertIn("REFUSE Radio Storage parity",bad.stderr)
+            run=subprocess.run(["bash","-euo","pipefail","-c",script],cwd=tmp,env=env,capture_output=True,text=True)
             if run.returncode:
                 self.fail(run.stderr+"\n"+"\n".join(p.read_text() for p in Path(tmp).glob("*.log")))
             # Exercise the exact production ALTER POLICY statement, without
             # pretending the minimal fixture proves complete Radio admission.
-            source=(ROOT/"candidates/radio_publication_circulation_v1/radio_online_release_candidate.sql").read_text()
+            source=migration.read_text()
             start=source.index("ALTER POLICY transcript_core_listening_render_read_guard_v1")
             statement=source[start:source.index(";",start)+1]
             subprocess.run(["psql",SQL,"-X","-v","ON_ERROR_STOP=1","-c",statement],check=True)

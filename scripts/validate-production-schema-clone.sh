@@ -2690,9 +2690,10 @@ PY_CALLBACK_EXISTING_STORAGE_POLICIES
 }
 
 if [ "$version" = 20261214020139 ] || [ "$(basename "$candidate_migration")" = 20261214020139_shared_radio_publication_circulation_v1.sql ]; then
+  phase="verify exact Radio Storage baseline restore package"
   if [ "$version" != 20261214020139 ] || [ "$lane" != shared ] ||
      [ "$(basename "$candidate_migration")" != 20261214020139_shared_radio_publication_circulation_v1.sql ] ||
-     [ "$(git -C candidate rev-parse HEAD)" != 920cc97aa3fb28bf1af159352838722ba79af332 ] ||
+     [ "$(git -C "$(dirname "$candidate_migration")" rev-parse HEAD)" != 920cc97aa3fb28bf1af159352838722ba79af332 ] ||
      [ "$(git hash-object "$candidate_migration")" != a998a24b2063e4fccc1c6c1c6f534402c3c74ba7 ] ||
      [ -z "$candidate_validation" ] ||
      [ "$(git hash-object "$candidate_validation")" != 9eb034153fd4c935959c9b329ee5ecbb53ff32a1 ] ||
