@@ -144,6 +144,35 @@ class CompletedIntakeSource(unittest.TestCase):
         self.assertEqual(scenario([504,504,504],[False,False,False],"persisted"),
             ["send",("pause",1),"slot","send",("pause",2),"slot","send",("pause",4),"slot"])
 
+    def test_listener_read_service_error_never_counts_as_denial(self):
+        import importlib.util
+        spec=importlib.util.spec_from_file_location("signed_completed_read",ROOT/"scripts/verify-radio-completed-intake-signed.py")
+        witness=importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(witness)
+        def exercise(statuses,expect=None):
+            events=[]
+            responses=iter(statuses)
+            def send():
+                events.append("read")
+                return next(responses),b"fictional"
+            def diagnostic(body):
+                events.append("diagnostic")
+                return "sanitized"
+            def pause(seconds):
+                events.append(("pause",seconds))
+            if expect:
+                with self.assertRaisesRegex(AssertionError,expect):
+                    witness.require_signed_read_denial(send,diagnostic,pause)
+            else:
+                self.assertIn(witness.require_signed_read_denial(send,diagnostic,pause),(400,401,403,404))
+            return events
+        self.assertEqual(exercise([403]),["read"])
+        self.assertEqual(exercise([500,404]),["read","diagnostic",("pause",1),"read"])
+        self.assertEqual(exercise([504,503,500],"denial not established"),
+            ["read","diagnostic",("pause",1),"read","diagnostic",("pause",2),"read","diagnostic"])
+        self.assertEqual(exercise([200],"unexpected HTTP 200"),["read"])
+        self.assertEqual(exercise([500,206],"unexpected HTTP 206"),["read","diagnostic",("pause",1),"read"])
+
     def test_signed_witness_real_fixture_shape(self):
         import importlib.util
         spec=importlib.util.spec_from_file_location("signed_completed",ROOT/"scripts/verify-radio-completed-intake-signed.py")
