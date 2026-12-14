@@ -76,12 +76,18 @@ begin
  if op='list' then
   select coalesce(jsonb_agg(v.item order by v.starts_at,v.id),'[]'::jsonb) into result from (
    select q.id,q.starts_at,jsonb_build_object('id',q.id,'startsAt',q.starts_at,'durationMinutes',q.duration_minutes,'zone',q.zone,'host',q.host_membership=m.id,'response',p.response,
-   'canceled',q.canceled_at is not null,'hostAvailable',exists(select 1 from neim.band_memberships hm join neim.musician_self_grants mg on mg.person_entity_id=hm.person_entity_id and mg.initial_revision=q.host_musician_scope and mg.revoked_at is null join neim.rehearsal_host_grants hg on hg.person_entity_id=hm.person_entity_id and hg.scope=q.host_rehearsal_scope and hg.revoked_at is null where hm.id=q.host_membership and hm.band_id=b.id and hm.ended_at is null)) item
+   'canceled',q.canceled_at is not null,'participants',case when q.host_membership=m.id then (
+     select coalesce(jsonb_agg(jsonb_build_object('membership',pm.id,'name',case when char_length(btrim(e.display_name)) between 1 and 120 and e.display_name !~ '[[:cntrl:]]' then btrim(e.display_name) else 'Musician' end,'response',pp.response) order by pm.accepted_at,pm.id),'[]'::jsonb)
+     from neim.band_scheduled_participants pp join neim.band_memberships pm on pm.id=pp.membership_id and pm.band_id=b.id and pm.ended_at is null
+     join reality.entities e on e.id=pm.person_entity_id and e.entity_kind='person' and e.identity_state='canonical'
+     join neim.musician_self_grants pg on pg.person_entity_id=pm.person_entity_id and pg.revoked_at is null
+     where pp.occurrence_id=q.id
+   ) else null end,'hostAvailable',exists(select 1 from neim.band_memberships hm join neim.musician_self_grants mg on mg.person_entity_id=hm.person_entity_id and mg.initial_revision=q.host_musician_scope and mg.revoked_at is null join neim.rehearsal_host_grants hg on hg.person_entity_id=hm.person_entity_id and hg.scope=q.host_rehearsal_scope and hg.revoked_at is null where hm.id=q.host_membership and hm.band_id=b.id and hm.ended_at is null)) item
    from neim.band_scheduled_rehearsals q join neim.band_scheduled_participants p on p.occurrence_id=q.id and p.membership_id=m.id
    where q.band_id=b.id and q.starts_at+make_interval(mins=>q.duration_minutes)>t-interval '1 day'
    order by q.starts_at,q.id limit 100
   ) v;
-  return jsonb_build_object('band',b.id,'occurrences',result);
+  return jsonb_build_object('band',b.id,'canSchedule',exists(select 1 from neim.rehearsal_host_grants g where g.person_entity_id=person and g.revoked_at is null),'occurrences',result);
  end if;
  sid:=(p_request->>'occurrence')::uuid;
  select * into s from neim.band_scheduled_rehearsals q where q.id=sid and q.band_id=b.id for update;

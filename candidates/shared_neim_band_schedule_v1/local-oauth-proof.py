@@ -50,17 +50,23 @@ def exercise(people,first,c1):
     check(schedule(first,"schedule",b,**request)["id"]==sid,"Idempotent creation")
     schedule(first,"schedule",b,400,**{**request,"durationMinutes":40})
     check(sql("select count(*) from neim.rehearsal_rooms")=="0","Scheduling created playback room")
-    a=schedule(first,"list",b)["occurrences"][0]
-    z=schedule(second,"list",b)["occurrences"][0]
+    host_list=schedule(first,"list",b)
+    member_list=schedule(second,"list",b)
+    check(host_list["canSchedule"] and not member_list["canSchedule"],"Scheduling authority projection")
+    a=host_list["occurrences"][0]
+    z=member_list["occurrences"][0]
+    check(len(a["participants"])==2 and z["participants"] is None,"Organizer-only responses")
     check(a["id"]==sid and a["host"] and a["response"]=="accepted" and z["response"]=="pending" and not z["host"],"Invitation semantics")
     check(z["hostAvailable"] and z["zone"]=="America/Chicago","Source time projection")
     schedule(second,"cancel",b,403,occurrence=sid)
     schedule(second,"respond",b,occurrence=sid,response="accepted")
     check(schedule(second,"list",b)["occurrences"][0]["response"]=="accepted","Own response")
+    check(all(q["response"]=="accepted" for q in schedule(first,"list",b)["occurrences"][0]["participants"]),"Organizer sees response")
     schedule(second,"respond",b,occurrence=sid,response="declined")
     check(schedule(second,"list",b)["occurrences"][0]["response"]=="declined","Own response change")
     band(first,"remove",band=b,member=second_id)
     schedule(second,"list",b,403)
+    check(len(schedule(first,"list",b)["occurrences"][0]["participants"])==1,"Removed membership excluded")
     band(second,"accept",token=band(first,"invite",band=b)["token"])
     check(schedule(second,"list",b)["occurrences"]==[],"New membership inherits old invitation")
     schedule(second,"respond",b,403,occurrence=sid,response="accepted")
