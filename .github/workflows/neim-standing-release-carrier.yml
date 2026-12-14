@@ -1,0 +1,19 @@
+name: Neim standing release exact carrier
+on:
+  pull_request:
+    paths:
+      - 'scripts/validate-production-schema-clone.sh'
+      - 'scripts/test-neim-standing-release-selector.py'
+      - '.github/workflows/neim-standing-release-carrier.yml'
+      - 'candidates/shared_neim_person_presence_v1/**'
+      - 'candidates/shared_neim_band_v1/**'
+      - 'candidates/shared_neim_band_rehearsal_v1/**'
+permissions:
+  contents: read
+jobs:
+  selector:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash -n scripts/validate-production-schema-clone.sh
+      - run: python3 scripts/test-neim-standing-release-selector.py
