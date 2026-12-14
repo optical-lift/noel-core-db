@@ -225,9 +225,15 @@ BEGIN
  IF (p_member_id IS NULL)=(p_request_id IS NULL) OR length(name) NOT BETWEEN 1 AND 150 OR length(coalesce(rel,''))>150
  THEN RAISE EXCEPTION 'Exact member edit or stable create request required' USING ERRCODE='22023'; END IF;
  SELECT * INTO STRICT actor FROM atlas.operational_extension_actor_service_v1(p_token_hash,'household_members','personal.household.member.upsert');
+ -- Stabilize active principal selection and the current Household row.
+ PERFORM 1 FROM atlas.principals p WHERE p.id=actor.principal_id AND p.user_id=actor.user_id AND p.status='active' FOR SHARE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Current Principal unavailable' USING ERRCODE='42501'; END IF;
  h:=atlas.current_household_for_actor_operation_core_v1(actor.user_id);
  IF h IS NULL THEN RAISE EXCEPTION 'Active Household required' USING ERRCODE='42501'; END IF;
- PERFORM 1 FROM atlas.households WHERE id=h FOR UPDATE;
+ PERFORM 1 FROM atlas.households x WHERE x.id=h AND x.principal_id=actor.principal_id AND x.status='active' FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Current Household unavailable' USING ERRCODE='42501'; END IF;
+ IF h IS DISTINCT FROM atlas.current_household_for_actor_operation_core_v1(actor.user_id) THEN
+  RAISE EXCEPTION 'Household selection changed' USING ERRCODE='40001'; END IF;
  input:=jsonb_build_object('displayName',name,'relationship',rel);
  IF p_member_id IS NOT NULL THEN
   SELECT * INTO m FROM atlas.household_members WHERE id=p_member_id AND household_id=h AND active FOR UPDATE;
@@ -247,10 +253,8 @@ BEGIN
    RAISE EXCEPTION 'Existing Household member requires exact edit' USING ERRCODE='23505'; END IF;
   input:=input||jsonb_build_object('requestKey',request_key);
  END IF;
- -- The shared core reselects Household; ensure current selection is unchanged.
- IF h IS DISTINCT FROM atlas.current_household_for_actor_operation_core_v1(actor.user_id) THEN
-  RAISE EXCEPTION 'Household selection changed' USING ERRCODE='40001'; END IF;
- RETURN atlas.personal_household_upsert_member_operation_core_v1(actor.user_id,input)||jsonb_build_object('contractVersion','atlas_household_member_upsert_v1');
+ -- The shared core must use the same exact Household or fail without writing.
+ RETURN atlas.personal_household_upsert_member_operation_core_v1(actor.user_id,input,h)||jsonb_build_object('contractVersion','atlas_household_member_upsert_v1');
 END
 $body$;
 REVOKE ALL ON FUNCTION public.shared_atlas_household_member_upsert_service_v1(text,uuid,uuid,text,text) FROM PUBLIC,anon,authenticated,service_role;
