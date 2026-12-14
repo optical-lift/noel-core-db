@@ -1040,6 +1040,15 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
 
+      - name: Checkout immutable Radio native worker witness
+        if: steps.request.outputs.migration_version == '20261214034915'
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 9a39d1539ce8643798396b32f81e391497bc38e9
+          path: radio-worker-proof
+          persist-credentials: false
+          fetch-depth: 1
+
       - name: Checkout pinned held Titus U1 dependencies
         if: steps.request.outputs.migration_version == 'held-titus-institution-foundation' || steps.request.outputs.migration_version == 'held-titus-institutional-classroom-matrix' || steps.request.outputs.migration_version == 'held-titus-scheduled-offering-delivery' || steps.request.outputs.migration_version == 'held-titus-scheduled-offering-delivery-subject-correspondence' || steps.request.outputs.migration_version == 'held-titus-offering-capacity'
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -2899,6 +2908,20 @@ jobs:
           if [[ "${#validations[@]}" -gt 1 ]]; then
             echo "::error::Expected at most one candidate postcondition file for ${MIGRATION_VERSION}; found ${#validations[@]}."
             exit 1
+          fi
+
+          # Corrected numbered Radio package, existing independent native worker proof.
+          # The actual signed journey runs only after restoring the disposable clone.
+          if [[ "$MIGRATION_VERSION" == "20261214034915" ]]; then
+            test "$RELEASE_LANE" = shared
+            test "$(git -C candidate rev-parse HEAD)" = 24e718bf50bc67143972714b21a2e439e9805a8d
+            test "$(git -C radio-worker-proof rev-parse HEAD)" = 9a39d1539ce8643798396b32f81e391497bc38e9
+            test "$(basename "$candidate_migration")" = "20261214034915_shared_radio_publication_circulation_v1.sql"
+            test "$(git hash-object "$candidate_migration")" = 2bd472da68b0e2f12a3c543d1c6a44d69ef5beed
+            test "${#fixtures[@]}" -eq 0
+            test "${#validations[@]}" -eq 1
+            test "$(git hash-object "${validations[0]}")" = 9eb034153fd4c935959c9b329ee5ecbb53ff32a1
+            test "$(git hash-object candidates/radio_publication_circulation_v1/radio_online_release_written_retry_corrected_candidate.sql)" = 2bd472da68b0e2f12a3c543d1c6a44d69ef5beed
           fi
 
           # Exact numbered outbound worker package and independent held driver witness.
