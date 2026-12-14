@@ -25,6 +25,10 @@ AS $fn$
  WHERE r.activated_ledger_id=p_ledger AND r.routing_organization_id=p_org
  AND r.sponsor_decision='accepted' AND r.withdrawn_at IS NULL AND c.state='partially_active'
  AND c.pilot_sponsor_person_id=p_person AND nl.ledger_state='active' AND nl.retired_at IS NULL
+ AND EXISTS(SELECT 1 FROM reality.auth_person_bindings b JOIN auth.users u ON u.id=b.auth_user_id
+  WHERE b.person_entity_id=p_person AND b.binding_state='active' AND b.retired_at IS NULL
+  AND u.deleted_at IS NULL AND u.email_confirmed_at IS NOT NULL AND NOT coalesce(u.is_anonymous,false)
+  AND (u.banned_until IS NULL OR u.banned_until<=now()))
  AND atlas.person_has_native_ledger_connection_v1(p_org,p_ledger,p_person)
  AND p_operation IN ('ledger.connection.propose','ledger.connection.withdraw','work.standing.propose','work.standing.revoke',
  'work.create','work.assign','work.read','work.comment.read','work.comment.write','work.result.read')
@@ -89,4 +93,15 @@ BEGIN
 END;
 $fn$;
 REVOKE ALL ON FUNCTION atlas.pilot_standing_issuer_current_internal_v1(uuid,uuid,uuid,boolean) FROM PUBLIC,anon,authenticated,service_role;
+-- Read-only exact live-session predicate for existing recipient projections.
+CREATE FUNCTION atlas.pilot_signed_session_current_internal_v1()
+RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=''
+AS $fn$
+BEGIN
+ PERFORM atlas.existing_person_claim_signed_actor_v1();
+ RETURN true;
+EXCEPTION WHEN SQLSTATE '42501' THEN RETURN false;
+END;
+$fn$;
+REVOKE ALL ON FUNCTION atlas.pilot_signed_session_current_internal_v1() FROM PUBLIC,anon,authenticated,service_role;
 COMMIT;
