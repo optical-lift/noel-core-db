@@ -128,9 +128,32 @@ class RadioPublicationSourceContract(unittest.TestCase):
         self.assertNotIn("CREATE TABLE ledger.ledgers", self.sql)
         self.assertNotIn("CREATE TABLE reality.entities", self.sql)
 
-    def test_no_release_migration_or_live_execution_added(self):
-        self.assertFalse(any(ROOT.glob("supabase/migrations/*_radio_publication_circulation_v1.sql")) )
+    def test_only_exact_numbered_release_migration_in_custody(self):
+        import hashlib
+        files = list(ROOT.glob("supabase/migrations/*_radio_publication_circulation_v1.sql"))
+        self.assertEqual([f.name for f in files], ["20261214020139_shared_radio_publication_circulation_v1.sql"])
+        body = files[0].read_bytes()
+        self.assertEqual(hashlib.sha1(b"blob "+str(len(body)).encode()+bytes([0])+body).hexdigest(),
+                         "a998a24b2063e4fccc1c6c1c6f534402c3c74ba7")
         self.assertIn("HELD Radio realization/circulation adapter", self.sql)
+
+    def test_signed_journey_import_and_loopback_boundary(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("radio_signed_journey", ROOT / "scripts/validate-radio-publication-signed-http.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        for remote in ("https://127.0.0.1:54321", "http://example.invalid:54321",
+                       "http://localhost:54321", "http://127.0.0.1:54321/path",
+                       "http://127.0.0.1:54321?target=hosted"):
+            with self.assertRaises(AssertionError):
+                mod.LocalHTTP(remote, "fixture")
+        local = mod.LocalHTTP("http://127.0.0.1:54321", "fixture")
+        self.assertEqual(local.api, "http://127.0.0.1:54321")
+        self.assertIsNone(mod.NoRedirect().redirect_request(None, None, 302, "", {}, "https://example.invalid"))
+        with self.assertRaises(AssertionError):
+            mod.fixture_uuid("00000000-0000-4000-8000-000000000001")
+        self.assertEqual(mod.fixture_uuid("f9a00000-0000-4000-8000-000000000001"),
+                         "f9a00000-0000-4000-8000-000000000001")
 
 
 if __name__ == "__main__":
