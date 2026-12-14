@@ -14,6 +14,10 @@ BEGIN
   ('atlas.require_active_task_principal_v1()','7956e4775c8ea16c9b88a8cf200f339c'),
   ('atlas.create_atlas_task_initial_details_internal_v1(text,date,text,text)','771bf7c5ea5c73bc51eaaacfc05c2c5c'),
   ('atlas.create_atlas_task_initial_details_operation_core_v1(uuid,uuid,text,date,text,text)','ba38bce4b6c358fd2516337b2c3b51da')
+  ,('atlas.personal_atlas_access_status_self_api_v1()','2a51f336438e9760b848462757a5223c')
+  ,('atlas.current_principal_id_v1()','0769282ae571c11c3d2ecd436070d97d')
+  ,('atlas.current_person_id_v1()','dfd064184321e57ae542ab62ae18f2ab')
+  ,('atlas.personal_sent_original_tasks_self_api_v1(integer,uuid)','caa8d56c72dbc94582ff37719eb803a4')
  ) AS v(signature,expected_md5) LOOP
   f:=to_regprocedure(r.signature);
   IF f IS NULL OR (SELECT md5(prosrc) FROM pg_proc WHERE oid=f) IS DISTINCT FROM r.expected_md5 THEN
@@ -21,6 +25,121 @@ BEGIN
  END LOOP;
 END
 $pin$;
+
+CREATE FUNCTION atlas.personal_atlas_access_status_operation_core_v1(p_actor_user_id uuid,p_principal_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY INVOKER
+ SET search_path TO 'pg_catalog', 'atlas', 'auth'
+AS $core$
+declare
+  v_user_id uuid;
+  v_email text;
+  v_purchase atlas.personal_atlas_purchases%rowtype;
+  v_latest atlas.personal_atlas_purchases%rowtype;
+  v_principal_id uuid;
+  v_implementation_case_id uuid;
+  v_implementation_purchase_id uuid;
+  v_grant atlas.personal_atlas_access_grants%rowtype;
+  v_eligible boolean;
+  v_complimentary_invite_id uuid;
+begin
+  v_user_id := p_actor_user_id;
+  if v_user_id is null then
+    raise exception 'Sign in required.' using errcode='42501';
+  end if;
+
+  select lower(email) into v_email
+  from auth.users
+  where id = v_user_id;
+
+  -- Durable Principal identity resolves through canonical Person.
+  v_principal_id := p_principal_id;
+
+  -- Purchase/claim evidence remains credential-bound in this tranche.
+  select * into v_purchase
+  from atlas.personal_atlas_purchases
+  where purchase_state='active'
+    and (
+      claimed_by_user_id=v_user_id
+      or (claimed_by_user_id is null and purchaser_email=v_email)
+    )
+  order by purchased_at desc,id desc
+  limit 1;
+
+  select * into v_latest
+  from atlas.personal_atlas_purchases
+  where claimed_by_user_id=v_user_id
+     or (claimed_by_user_id is null and purchaser_email=v_email)
+  order by purchased_at desc,id desc
+  limit 1;
+
+  if v_purchase.id is null then
+    select c.id,p.id
+      into v_implementation_case_id,v_implementation_purchase_id
+    from atlas.implementation_case_participants sponsor
+    join atlas.implementation_cases c
+      on c.id=sponsor.implementation_case_id
+    join atlas.implementation_purchases p
+      on p.id=c.implementation_purchase_id
+    where sponsor.human_user_id=v_user_id
+      and sponsor.relationship_kind='setup_sponsor'
+      and sponsor.active
+      and c.state not in ('closed','cancelled')
+      and p.purchase_state='active'
+    order by p.purchased_at desc,c.id desc
+    limit 1;
+  end if;
+
+  if v_principal_id is not null then
+    select * into v_grant
+    from atlas.personal_atlas_access_grants g
+    where g.principal_id=v_principal_id
+      and g.state='active'
+    order by g.granted_at desc,g.id desc
+    limit 1;
+  end if;
+
+  -- The unestablished Principal is eligible only after an explicitly
+  -- redeemed and verified-email-bound testing invitation.
+  if v_principal_id is null then
+    select i.id into v_complimentary_invite_id
+    from atlas.personal_atlas_complimentary_test_invitations i
+    where i.claimed_by_user_id=v_user_id
+      and i.email=v_email
+      and i.state='issued'
+      and i.claimed_at is not null
+    limit 1;
+  end if;
+
+  v_eligible := v_purchase.id is not null
+    or v_implementation_case_id is not null
+    or v_grant.id is not null
+    or v_complimentary_invite_id is not null;
+
+  return jsonb_build_object(
+    'ok',true,
+    'hasPrincipal',v_principal_id is not null,
+    'eligible',v_eligible,
+    'accessState',case when v_eligible then 'active' else 'locked' end,
+    'accessBasis',case
+      when v_purchase.id is not null then 'personal_atlas_purchase'
+      when v_implementation_case_id is not null then 'organization_implementation_setup_sponsor'
+      when v_grant.id is not null then 'personal_atlas_access_grant'
+      when v_complimentary_invite_id is not null then 'complimentary_testing_invitation'
+      else null
+    end,
+    'purchaseId',coalesce(v_purchase.id,v_latest.id),
+    'purchaseState',v_latest.purchase_state,
+    'claimed',coalesce(v_purchase.claimed_by_user_id,v_latest.claimed_by_user_id) is not null,
+    'implementationCaseId',v_implementation_case_id,
+    'implementationPurchaseId',v_implementation_purchase_id,
+    'grantId',v_grant.id,
+    'grantKind',v_grant.grant_kind
+  );
+end;
+$core$;
+REVOKE ALL ON FUNCTION atlas.personal_atlas_access_status_operation_core_v1(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 
 CREATE FUNCTION atlas.personal_connected_task_choices_operation_core_v1(p_actor_user_id uuid, p_principal_id uuid)
  RETURNS jsonb
@@ -37,6 +156,8 @@ BEGIN
  ) OR (SELECT count(*) FROM atlas.principals p WHERE p.user_id=p_actor_user_id AND p.status='active')<>1
  OR atlas.personal_task_ready_person_v1(p_actor_user_id) IS NULL THEN
   RAISE EXCEPTION 'Current verified Person and Principal required' USING ERRCODE='42501'; END IF;
+ IF (atlas.personal_atlas_access_status_operation_core_v1(p_actor_user_id,p_principal_id)->>'eligible') IS DISTINCT FROM 'true' THEN
+  RAISE EXCEPTION 'Current Personal Atlas access required' USING ERRCODE='42501'; END IF;
  IF v_principal IS NULL OR v_actor IS NULL THEN
   RAISE EXCEPTION 'Signed Person required' USING ERRCODE='42501'; END IF;
  SELECT coalesce(jsonb_agg(jsonb_build_object('personId',q.peer_person_id,'name',q.peer_name)
@@ -70,6 +191,8 @@ BEGIN
  ) OR (SELECT count(*) FROM atlas.principals p WHERE p.user_id=p_actor_user_id AND p.status='active')<>1
  OR atlas.personal_task_ready_person_v1(p_actor_user_id) IS NULL THEN
   RAISE EXCEPTION 'Current verified Person and Principal required' USING ERRCODE='42501'; END IF;
+ IF (atlas.personal_atlas_access_status_operation_core_v1(p_actor_user_id,p_principal_id)->>'eligible') IS DISTINCT FROM 'true' THEN
+  RAISE EXCEPTION 'Current Personal Atlas access required' USING ERRCODE='42501'; END IF;
  IF v_actor IS NULL OR p_task_id IS NULL OR p_source_action_id IS NULL
   OR p_expected_revision IS NULL OR p_expected_revision<0
   OR p_primary_person_id IS NULL OR p_participant_person_ids IS NULL
@@ -155,6 +278,8 @@ BEGIN
  ) OR (SELECT count(*) FROM atlas.principals p WHERE p.user_id=p_actor_user_id AND p.status='active')<>1
  OR atlas.personal_task_ready_person_v1(p_actor_user_id) IS NULL THEN
   RAISE EXCEPTION 'Current verified Person and Principal required' USING ERRCODE='42501'; END IF;
+ IF (atlas.personal_atlas_access_status_operation_core_v1(p_actor_user_id,p_principal_id)->>'eligible') IS DISTINCT FROM 'true' THEN
+  RAISE EXCEPTION 'Current Personal Atlas access required' USING ERRCODE='42501'; END IF;
  IF v_actor IS NULL OR p_task_id IS NULL THEN
   RAISE EXCEPTION 'Exact signed Person and original required' USING ERRCODE='42501';
  END IF;
@@ -226,6 +351,8 @@ BEGIN
  ) OR (SELECT count(*) FROM atlas.principals p WHERE p.user_id=p_actor_user_id AND p.status='active')<>1
  OR atlas.personal_task_ready_person_v1(p_actor_user_id) IS NULL THEN
   RAISE EXCEPTION 'Current verified Person and Principal required' USING ERRCODE='42501'; END IF;
+ IF (atlas.personal_atlas_access_status_operation_core_v1(p_actor_user_id,p_principal_id)->>'eligible') IS DISTINCT FROM 'true' THEN
+  RAISE EXCEPTION 'Current Personal Atlas access required' USING ERRCODE='42501'; END IF;
  IF v_principal IS NULL OR v_actor IS NULL OR p_recipient_person_id IS NULL
   OR p_recipient_person_id=v_actor OR p_source_action_id IS NULL THEN
   RAISE EXCEPTION 'Exact connected Person and action required' USING ERRCODE='22023'; END IF;
@@ -249,6 +376,43 @@ BEGIN
 END
 $core$;
 REVOKE ALL ON FUNCTION atlas.create_connected_personal_task_initial_details_operation_core_v1(uuid,uuid,text,date,uuid,uuid,text) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE FUNCTION atlas.personal_sent_original_tasks_operation_core_v1(p_actor_user_id uuid,p_principal_id uuid,p_limit integer DEFAULT 50, p_before_id uuid DEFAULT NULL::uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY INVOKER
+ SET search_path TO ''
+AS $core$
+DECLARE v_principal uuid:=p_principal_id;v_rows jsonb;v_more boolean;
+BEGIN
+ IF p_actor_user_id IS NULL OR p_principal_id IS NULL OR NOT EXISTS(
+  SELECT 1 FROM atlas.principals p WHERE p.id=p_principal_id AND p.user_id=p_actor_user_id AND p.status='active'
+ ) OR (SELECT count(*) FROM atlas.principals p WHERE p.user_id=p_actor_user_id AND p.status='active')<>1
+ OR atlas.personal_task_ready_person_v1(p_actor_user_id) IS NULL THEN
+  RAISE EXCEPTION 'Current verified Person and Principal required' USING ERRCODE='42501'; END IF;
+ IF (atlas.personal_atlas_access_status_operation_core_v1(p_actor_user_id,p_principal_id)->>'eligible') IS DISTINCT FROM 'true' THEN
+  RAISE EXCEPTION 'Current Personal Atlas access required' USING ERRCODE='42501'; END IF;
+ IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 100 THEN
+  RAISE EXCEPTION 'Bounded original history page required' USING ERRCODE='22023'; END IF;
+ SELECT coalesce(jsonb_agg(jsonb_build_object('id',q.id,'sentence',q.sentence,
+  'dueDate',q.due_date,'status',q.status,'assignedToSelf',false,
+  'isOriginalOwner',true) ORDER BY q.id DESC),'[]'::jsonb) INTO v_rows
+ FROM (
+ SELECT t.id,t.sentence,t.due_date,t.status FROM atlas.task_entries t
+ WHERE t.owner_user_id=p_actor_user_id AND t.principal_id=v_principal
+ AND t.archived_at IS NULL
+ AND EXISTS(SELECT 1 FROM atlas.personal_task_assignment_revisions_v1 a WHERE a.task_id=t.id)
+ AND NOT atlas.personal_task_assigned_actor_v1(t.id,p_actor_user_id,v_principal)
+ AND (p_before_id IS NULL OR t.id<p_before_id)
+ ORDER BY t.id DESC LIMIT p_limit+1) q;
+ v_more:=jsonb_array_length(v_rows)>p_limit;
+ IF v_more THEN v_rows:=v_rows-p_limit; END IF;
+ RETURN jsonb_build_object('ok',true,'contractVersion','personal_sent_original_tasks_v1',
+ 'items',v_rows,'hasMore',v_more,'nextBeforeId',CASE WHEN v_more THEN
+ v_rows->(jsonb_array_length(v_rows)-1)->>'id' ELSE NULL END,'activeResponsibility',false);
+END
+$core$;
+REVOKE ALL ON FUNCTION atlas.personal_sent_original_tasks_operation_core_v1(uuid,uuid,integer,uuid) FROM PUBLIC,anon,authenticated,service_role;
 
 -- Signed wrappers retain original signatures, volatility, security and search path.
 CREATE OR REPLACE FUNCTION atlas.personal_connected_task_choices_self_api_v1()
@@ -294,4 +458,26 @@ BEGIN
  RETURN atlas.create_connected_personal_task_initial_details_operation_core_v1(auth.uid(),atlas.require_active_task_principal_v1(),p_sentence,p_due_date,p_recipient_person_id,p_source_action_id,p_details);
 END
 $function$;
+CREATE OR REPLACE FUNCTION atlas.personal_atlas_access_status_self_api_v1()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'atlas', 'auth'
+AS $function$
+BEGIN
+ RETURN atlas.personal_atlas_access_status_operation_core_v1(auth.uid(),atlas.current_principal_id_v1());
+END
+$function$;
+
+CREATE OR REPLACE FUNCTION atlas.personal_sent_original_tasks_self_api_v1(p_limit integer DEFAULT 50, p_before_id uuid DEFAULT NULL::uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+BEGIN
+ RETURN atlas.personal_sent_original_tasks_operation_core_v1(auth.uid(),atlas.require_active_task_principal_v1(),p_limit,p_before_id);
+END
+$function$;
+
 COMMIT;
