@@ -5,6 +5,11 @@ on:
     paths:
       - 'candidates/radio_publication_circulation_v1/**'
       - 'tests/test_radio_publication_source_contract.py'
+      - 'custody/radio-uninstalled-migration-disposition-v1.json'
+      - 'supabase/migrations/*_shared_radio_publication_circulation_v1.sql'
+      - 'validation/migrations/*_shared_radio_publication_circulation_v1.sql'
+      - 'scripts/prepare-radio-*.py'
+      - 'scripts/validate-radio-publication-signed-http.py'
       - '.github/workflows/radio-publication-canonical-source.yml'
 
 permissions:
