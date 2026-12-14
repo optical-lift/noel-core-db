@@ -28,6 +28,10 @@ class AdmissionSource(unittest.TestCase):
         folder=ROOT/"candidates/radio_completed_publication_v1"
         publisher=(folder/"publisher.sql").read_text()
         listener=(folder/"listener.sql").read_text()
+        composed=(folder/"candidate.sql").read_text()
+        self.assertEqual(composed,SOURCE.rstrip()[:-7]+"\n"+publisher.rstrip()+"\n\n"+listener.rstrip()+"\n\nCOMMIT;\n")
+        statements=parse_sql(composed)
+        self.assertEqual([i for i,s in enumerate(statements) if isinstance(s.stmt,ast.TransactionStmt)],[0,len(statements)-1])
         for part in (publisher,listener):
             self.assertGreater(len(parse_sql(part)),0)
             self.assertNotRegex(part,r"(?i)INSERT\s+INTO\s+(?:transcript_core|titus\.radio_distribution_rights)")
