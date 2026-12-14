@@ -107,5 +107,23 @@ class CompletedIntakeSource(unittest.TestCase):
                 compare_timeline(wrong,continuous,classes)
             with self.assertRaises(RuntimeError):
                 inspect_audio(directory,{**manifest[0],"sha256":"0"*64})
+    def test_signed_witness_real_fixture_shape(self):
+        import importlib.util
+        spec=importlib.util.spec_from_file_location("signed_completed",ROOT/"scripts/verify-radio-completed-intake-signed.py")
+        witness=importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(witness)
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            title,manifest=witness.make_package(root)
+            self.assertEqual(title,"Fictional Radio audio-first")
+            self.assertEqual(len(manifest),13)
+            meta=json.loads((root/"publication-metadata.json").read_text())
+            continuous=next(s for s in manifest if s["role"]=="continuous_audio")
+            classes=[s for s in manifest if s["role"]=="class_audio"]
+            self.assertEqual(compare_timeline(meta,inspect_audio(root,continuous),
+                {s["name"]:inspect_audio(root,s) for s in classes}),(43,6,24000))
+            self.assertEqual(len({s["name"] for s in manifest}),13)
+            self.assertEqual(witness.blob(DIR/"candidate.sql"),witness.CANDIDATE)
+
 if __name__=="__main__":
     unittest.main()
