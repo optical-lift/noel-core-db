@@ -6,6 +6,8 @@ on:
       - 'host/moonwell/completed_original_verifier.py'
       - 'host/moonwell/completed_media_verifier.py'
       - 'host/moonwell/session_store.py'
+      - 'host/moonwell/completed_verification_coordinator.py'
+      - 'tests/test_radio_completed_verification_coordinator.py'
       - 'tests/test_radio_completed_intake_source.py'
       - 'scripts/verify-radio-completed-intake-signed.py'
       - '.github/workflows/radio-completed-intake-source.yml'
@@ -32,3 +34,4 @@ jobs:
           fi
           ffmpeg -hide_banner -encoders 2>/dev/null | grep 'libmp3lame'
       - run: python -m unittest discover -s tests -p test_radio_completed_intake_source.py -v
+      - run: python -m unittest discover -s tests -p test_radio_completed_verification_coordinator.py -v
