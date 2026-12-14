@@ -250,6 +250,7 @@ signed_generated_listening_storage_probe=false
 signed_private_mp3_profile_probe=false
 signed_private_callback_executor_probe=false
 signed_private_callback_runtime_probe=false
+signed_radio_publication_probe=false
 signed_managed_completion_probe=false
 signed_worker_acquisition_probe=false
 signed_numbered_outbound_application_probe=false
@@ -615,6 +616,33 @@ if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_moonwell_applica
   "$app_python" -m py_compile "$app_runtime/moonwell-application-proof/"*.py "$app_runtime/moonwell-application-proof/source/"*.py
   signed_moonwell_application_probe=true
   signed_private_callback_runtime_probe=true
+fi
+
+# Corrected exact numbered Radio package; require immutable candidate and
+# prior signed worker helper source before any disposable fixture execution.
+if [ "$version" = 20261214034915 ] || [ "$(basename "$candidate_migration")" = 20261214034915_shared_radio_publication_circulation_v1.sql ]; then
+  radio_worker_root="$repo_root/radio-worker-proof"
+  if [ "$lane" != shared ] || [ "$version" != 20261214034915 ] ||
+     [ "$(basename "$candidate_migration")" != 20261214034915_shared_radio_publication_circulation_v1.sql ] ||
+     [ "$(git -C "$(dirname "$candidate_migration")" rev-parse HEAD)" != 24e718bf50bc67143972714b21a2e439e9805a8d ] ||
+     [ "$(git -C "$radio_worker_root" rev-parse HEAD)" != 9a39d1539ce8643798396b32f81e391497bc38e9 ] ||
+     [ "$(git hash-object "$candidate_migration")" != 2bd472da68b0e2f12a3c543d1c6a44d69ef5beed ] ||
+     [ -z "$candidate_validation" ] ||
+     [ "$(git hash-object "$candidate_validation")" != 9eb034153fd4c935959c9b329ee5ecbb53ff32a1 ] ||
+     [ -n "$candidate_fixture" ] ||
+     [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ] ||
+     [ "$(git hash-object "$repo_root/candidates/radio_publication_circulation_v1/radio_online_release_written_retry_corrected_candidate.sql")" != 2bd472da68b0e2f12a3c543d1c6a44d69ef5beed ] ||
+     [ "$(git hash-object "$repo_root/scripts/prepare-radio-signed-fixture-foundation.py")" != eef1f13a9fa422c69ac7163fcb5f10e85e66d7a8 ] ||
+     [ "$(git hash-object "$repo_root/scripts/prepare-radio-native-artifact-fixture.py")" != f9416744a57c227c6645c0a69133ba9677a2e7e9 ] ||
+     [ "$(git hash-object "$repo_root/scripts/validate-radio-publication-signed-http.py")" != 31deb85b1a6faa7e3c87b1c9f2b3c4310cce16f5 ] ||
+     [ "$(git hash-object "$repo_root/scripts/validate-atlas-c1-signed-http.py")" != 1b82e698705e473280f1fc55b0e762bce243effb ]; then
+    echo 'REFUSE unpinned corrected Radio signed carrier or hosted credentials' >&2
+    exit 2
+  fi
+  command -v ffmpeg >/dev/null
+  python3 -m py_compile "$repo_root/scripts/prepare-radio-signed-fixture-foundation.py" \
+    "$repo_root/scripts/prepare-radio-native-artifact-fixture.py" "$repo_root/scripts/validate-radio-publication-signed-http.py"
+  signed_radio_publication_probe=true
 fi
 
 # Refuse the superseded uninstalled generated package rather than falling through to generic validation.
@@ -2161,6 +2189,9 @@ while [ "$startup_attempt" -le "$startup_max_attempts" ]; do
   elif [ "$signed_sk101_course_management_probe" = true ] || [ "$signed_sk101_admission_probe" = true ] || [ "$signed_sk101_draft_fence_probe" = true ] || [ "$signed_sk101_standing_management_probe" = true ]; then
     # Same disposable PostgreSQL/Auth/REST footprint as the existing signed Course proof.
     supabase start -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor >"$startup_log" 2>&1
+  elif [ "$signed_radio_publication_probe" = true ]; then
+    # Real local Auth, PostgREST, Storage and native worker/callback LOGIN only.
+    supabase start -x realtime,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor >"$startup_log" 2>&1
   elif [ "$signed_private_callback_executor_probe" = true ] || [ "$signed_private_callback_runtime_probe" = true ]; then
     # Genuine loopback GoTrue, Storage, REST and DB on the ORIGINAL protected clone.
     supabase start -x realtime,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor >"$startup_log" 2>&1
@@ -2704,6 +2735,16 @@ if [ "$version" = 20261214020139 ] || [ "$(basename "$candidate_migration")" = 2
      [ "$local_database_port" -lt 38000 ] || [ "$local_database_port" -ge 61000 ]; then
     echo 'REFUSE Radio Storage parity without exact local numbered package' >&2; exit 2
   fi
+  restore_released_native_storage_policies
+fi
+
+# The old exact gate above remains historical evidence for the original run.
+# Corrected package uses the SAME restoration function, before DDL.
+if [ "${signed_radio_publication_probe:-false}" = true ]; then
+  phase="verify corrected Radio local Storage baseline restoration"
+  [[ "$database_url" == "postgresql://postgres:postgres@127.0.0.1:${local_database_port}/postgres" ]]
+  [[ "$local_database_port" =~ ^[0-9]{5}$ ]]
+  (( local_database_port >= 38000 && local_database_port <= 60999 ))
   restore_released_native_storage_policies
 fi
 
@@ -4230,6 +4271,40 @@ if [ "$signed_neim_musician_probe" = true ]; then
       >"$artifacts_dir/neim-signed-oauth.log" 2>&1
     grep -Fxq 'PASS: actual local OAuth PKCE, genuine Auth JWT and PostgREST self-only CAS (local issuer overlay restored; canonical Person schema)' "$artifacts_dir/neim-signed-oauth.log"
   fi
+fi
+
+if [ "$signed_radio_publication_probe" = true ]; then
+  phase="corrected Radio signed canonical fixture foundation"
+  [[ "$database_url" == "postgresql://postgres:postgres@127.0.0.1:${local_database_port}/postgres" ]]
+  [[ "$local_database_port" =~ ^[0-9]{5}$ ]]
+  (( local_database_port >= 38000 && local_database_port <= 60999 ))
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema'" >"$artifacts_dir/radio-local-reload.log" 2>&1
+  # Fixture packets remain in job-owned temporary runtime, not uploaded.
+  (cd "$project_dir"; python3 "$repo_root/scripts/prepare-radio-signed-fixture-foundation.py" \
+    --db-url "$database_url" --output "$runtime_dir/radio-foundation.json") \
+    >"$artifacts_dir/radio-signed-foundation.log" 2>&1
+  grep -Fxq 'PASS signed fictional Person/institution foundation; native artifact admissions NOT executed' "$artifacts_dir/radio-signed-foundation.log"
+  phase="corrected Radio signed native worker and written artifact admissions"
+  (cd "$project_dir"; python3 "$repo_root/scripts/prepare-radio-native-artifact-fixture.py" \
+    --db-url "$database_url" --foundation "$runtime_dir/radio-foundation.json" \
+    --worker-source-root "$radio_worker_root" --output "$runtime_dir/radio-fixture.json") \
+    >"$artifacts_dir/radio-signed-native-artifacts.log" 2>&1
+  grep -Fxq 'PASS native fictional audio and PDF admission, signed callback, worker claim and exact byte readback; NOT publication' "$artifacts_dir/radio-signed-native-artifacts.log"
+  phase="corrected Radio signed publication, listening, written and revocation journey"
+  (cd "$project_dir"; python3 "$repo_root/scripts/validate-radio-publication-signed-http.py" \
+    --db-url "$database_url" --fixture "$runtime_dir/radio-fixture.json" \
+    --output "$artifacts_dir/radio-signed-circulation-receipt.json") \
+    >"$artifacts_dir/radio-signed-circulation.log" 2>&1
+  python3 - "$artifacts_dir/radio-signed-circulation-receipt.json" <<'PY_RADIO_RECEIPT'
+import json,sys
+with open(sys.argv[1]) as stream:
+    data=json.load(stream)
+assert data["migrationVersion"]=="20261214034915"
+assert data["migrationBlob"]=="2bd472da68b0e2f12a3c543d1c6a44d69ef5beed"
+assert data["signedCirculationJourney"]=="PASS"
+assert data["livePublication"] is False and data["playbackEvidence"] is False
+PY_RADIO_RECEIPT
+  echo 'PASS corrected Radio native signed admission and circulation witness; disposable only'
 fi
 
 phase="candidate domain schema lint"
