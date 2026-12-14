@@ -757,15 +757,21 @@ if [ "$version" = 20261214034915 ] || [ "$(basename "$candidate_migration")" = 2
   phase="preflight"
 fi
 
-# Exact held completed-production intake only. Existing Radio is restored
+# Exact held or numbered completed-production intake. Existing Radio is restored
 # from the current schema, never reapplied. The scratch version cannot release.
-if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_radio_completed_intake_clone_only_v1[.]sql$ ]]; then
-  phase="held completed intake exact source and media preflight"
+if [ "$version" = 20261214185219 ] || [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_radio_completed_intake(_clone_only)?_v1[.]sql$ ]]; then
+  phase="completed intake exact source and media preflight"
   completed_root="$repo_root/candidate"
   radio_worker_root="$repo_root/radio-worker-proof"
+  completed_expected_head=942f98523a25401b6471afba322f8ca9e22968a1
+  completed_expected_name="${version}_shared_radio_completed_intake_clone_only_v1.sql"
+  if [ "$version" = 20261214185219 ]; then
+    completed_expected_head=4c16004c3938810699711270144dab0cdea7989f
+    completed_expected_name="${version}_shared_radio_completed_intake_v1.sql"
+  fi
   if [ "$lane" != shared ] ||
-     [ "$(basename "$candidate_migration")" != "${version}_shared_radio_completed_intake_clone_only_v1.sql" ] ||
-     [ "$(git -C "$completed_root" rev-parse HEAD)" != 942f98523a25401b6471afba322f8ca9e22968a1 ] ||
+     [ "$(basename "$candidate_migration")" != "$completed_expected_name" ] ||
+     [ "$(git -C "$completed_root" rev-parse HEAD)" != "$completed_expected_head" ] ||
      [ "$(git -C "$radio_worker_root" rev-parse HEAD)" != 9a39d1539ce8643798396b32f81e391497bc38e9 ] ||
      [ -n "$candidate_fixture" ] || [ -z "$candidate_validation" ] ||
      [ "$(git hash-object "$candidate_migration")" != dc4e30e80b3ff1868f3aa9d47a30cc4c39f8bb70 ] ||
