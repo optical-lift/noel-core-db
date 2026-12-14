@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+"""Current-schema signed completed-intake witness, fictional only.
+
+Requires a disposable PG17 clone with installed Radio and this exact held
+intake candidate, the existing signed foundation packet, and local Supabase
+at 127.0.0.1:55321 (the recovered host verifier's reviewed local origin).
+This proves signed transfer, original custody, WEM binding and producer
+preview. It is NOT browser/TUS or external publication acceptance.
+"""
+import argparse
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import uuid
+
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT))
+from host.moonwell.completed_original_verifier import SignedCompletedIntakeStorage, CompletedOriginalVerifier
+from host.moonwell.completed_media_verifier import completed_media_report
+
+def load(name,path):
+    spec=importlib.util.spec_from_file_location(name,path)
+    module=importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+foundation=load("foundation",ROOT/"scripts/prepare-radio-signed-fixture-foundation.py")
+probe=foundation.probe
+require=probe.require
+BUCKET="transcript-core-completed-productions"
+NATIVE="candidates/shared-listening-delivery-artifact-v1"
+PINS={
+ "verify_generated_listening_storage_signed.py":"e7d3f38887ea1419940bf371f1dbb8aea7b16455",
+ "verify_private_callback_executor_signed.py":"2431a312b1002bc05241bafad1c81da002dfa7df",
+ "verify_private_callback_runtime_signed.py":"944c6d2bef403abf899f92ce3fa8343bb3860c11",
+}
+CANDIDATE="dc4e30e80b3ff1868f3aa9d47a30cc4c39f8bb70"
+VERIFY="transcript_core_callback_v1.private_verify_completed_intake_asset_v1"
+STRUCTURE="transcript_core_callback_v1.private_verify_completed_media_structure_v1"
+def blob(path):
+    body=path.read_bytes()
+    return hashlib.sha1(b"blob "+str(len(body)).encode()+bytes([0])+body).hexdigest()
+def make_package(directory):
+    # Short fictional production with the actual 43-section/six-class shape.
+    from struct import pack
+    import zlib
+    duration=24
+    title="Fictional Radio audio-first"
+    chapters=[dict(ordinal=i+1,title=f"Fictional section {i+1}",
+        startMs=duration*1000*i//43,endMs=duration*1000*(i+1)//43) for i in range(43)]
+    metadata_file=directory/"chapters.ffmeta"
+    metadata_file.write_text(";FFMETADATA1\n"+"\n".join(
+        "[CHAPTER]\nTIMEBASE=1/1000\nSTART={startMs}\nEND={endMs}\ntitle={title}".format(**c) for c in chapters)+"\n")
+    def ffmpeg(args):
+        subprocess.run(["ffmpeg","-nostdin","-v","error","-y",*map(str,args)],check=True,capture_output=True,timeout=90)
+    audio=directory/"continuous.m4b"
+    ffmpeg(["-f","lavfi","-i","sine=frequency=440:sample_rate=44100",
+        "-f","ffmetadata","-i",metadata_file,"-map","0:a","-map_metadata","1","-map_chapters","1",
+        "-t",duration,"-c:a","aac","-b:a","96k","-f","mp4",audio])
+    metadata_file.unlink()
+    classes=[]
+    for n in range(6):
+        path=directory/f"class-{n+1:02d}.mp3"
+        ffmpeg(["-ss",n*4,"-i",audio,"-t",4,"-map","0:a","-c:a","libmp3lame","-b:a","128k",path])
+        classes.append(dict(ordinal=n+1,title=f"Fictional class {n+1}",file=path.name,startMs=n*4000,endMs=(n+1)*4000))
+    def png_chunk(tag,data):
+        return pack(">I",len(data))+tag+data+pack(">I",zlib.crc32(tag+data)&0xffffffff)
+    (directory/"cover.png").write_bytes(b"\x89PNG\r\n\x1a\n"+png_chunk(b"IHDR",pack(">2I5B",32,32,8,2,0,0,0))
+        +png_chunk(b"IDAT",zlib.compress((b"\x00"+bytes([38,72,61])*32)*32))+png_chunk(b"IEND",b""))
+    media=load("radio_native_media",ROOT/"scripts/prepare-radio-native-artifact-fixture.py")
+    (directory/"companion.pdf").write_bytes(media.make_pdf())
+    def write(name,obj):
+        (directory/name).write_text(json.dumps(obj))
+    write("publication-metadata.json",dict(title=title,durationSeconds=duration,continuousAudio=audio.name,classes=classes,
+        chapters=chapters,cover="cover.png",companion="companion.pdf",producer="Fictional Radio institution 1",fictional=True))
+    def descriptor(name,role,mime,ordinal=1):
+        raw=(directory/name).read_bytes()
+        return dict(name=name,role=role,mimeType=mime,ordinal=ordinal,byteSize=len(raw),sha256=hashlib.sha256(raw).hexdigest())
+    files=[descriptor(audio.name,"continuous_audio","audio/mp4")]
+    files.extend(descriptor(c["file"],"class_audio","audio/mpeg",c["ordinal"]) for c in classes)
+    files.extend([descriptor("cover.png","cover_art","image/png"),descriptor("companion.pdf","companion_pdf","application/pdf"),
+        descriptor("publication-metadata.json","publication_metadata","application/json")])
+    write("mastering-manifest.json",dict(fictional=True,originals=files))
+    files.append(descriptor("mastering-manifest.json","mastering_manifest","application/json"))
+    write("release-verification.json",dict(fictional=True,publicationApproved=False))
+    files.append(descriptor("release-verification.json","release_receipt","application/json"))
+    (directory/"approval-status.md").write_text("Fictional validation only; no real publication authorization.\n")
+    files.append(descriptor("approval-status.md","approval_status","text/markdown"))
+    return title,files
+
+def main():
+    p=argparse.ArgumentParser()
+    p.add_argument("--db-url",required=True)
+    p.add_argument("--foundation",type=Path,required=True)
+    p.add_argument("--worker-source-root",type=Path,required=True)
+    p.add_argument("--output",type=Path,required=True)
+    a=p.parse_args()
+    require(not any(os.getenv(k) for k in probe.HOSTED),"hosted credentials forbidden")
+    require(re.fullmatch(r"postgresql://postgres:postgres@127[.]0[.]0[.]1:[0-9]+/postgres",a.db_url),"local database required")
+    require(blob(ROOT/"candidates/radio_completed_intake_v1/candidate.sql")==CANDIDATE,"exact completed intake source required")
+    root=a.worker_source_root.resolve()
+    for name,pin in PINS.items():
+        require(blob(root/NATIVE/name)==pin,"native witness pin mismatch")
+    sys.path.insert(0,str(root/NATIVE))
+    import verify_private_callback_runtime_signed as runtime
+    native=runtime.native
+    sql=lambda q:foundation.local_sql(a.db_url,q)
+    require(sql("select current_setting('server_version_num')::int/10000")=="17","PG17 required")
+    require(sql("select count(*) from auth.users")=="4","four fictional users required")
+    require(sql("select count(*) from titus.radio_completed_production_intakes_v1")=="0","fresh completed intake required")
+    packet=json.loads(a.foundation.read_text())
+    require(packet["contract"]=="fictional_radio_fixture_foundation_v1" and set(packet["actors"])==set(probe.ROLES),"exact foundation required")
+    for actor in packet["actors"].values():
+        for field in ("personId","authUserId"):actor[field]=probe.fixture_uuid(actor[field])
+    owner=packet["actors"]["publisher-a"]["personId"]
+    ledger=probe.fixture_uuid(packet["ledgers"]["publisher-a"])
+    edition={k:probe.fixture_uuid(v) for k,v in packet["editions"]["audio-first"].items()}
+    auth=load("local_auth",ROOT/"scripts/validate-atlas-c1-signed-http.py")
+    api,key=auth.local_status()
+    require(api=="http://127.0.0.1:55321","exact reviewed local host verifier origin required")
+    http=probe.LocalHTTP(api,key)
+    storage=SignedCompletedIntakeStorage(api,key)
+    tokens={}
+    for role,actor in packet["actors"].items():
+        status,raw=http.call("/auth/v1/token?grant_type=password",{"email":"atlas-c1-radio-"+role+"@example.invalid","password":auth.PASSWORD})
+        require(status==200,"fixture sign-in failed")
+        token=json.loads(raw)["access_token"]
+        claims=storage.claims(token)
+        require(claims["sub"]==actor["authUserId"],"signed actor mismatch")
+        tokens[role]=token
+    def rpc(role,name,body,state=None):
+        status,raw=http.call("/rest/v1/rpc/titus_radio_"+name,body,tokens[role])
+        value=json.loads(raw)
+        if state:
+            require(status>=400 and value.get("code")==state,"expected "+name+" denial "+state)
+            return
+        require(status==200 and isinstance(value,dict),"signed "+name+" failed: "+str(status)+"/"+str(value.get("code")))
+        return value
+    proof=runtime.RuntimeProof(a.db_url,False)
+    lit=native.literal
+    class Callback:
+        def invoke(self,claims,fn,args,state=None):
+            require(fn in (VERIFY,STRUCTURE),"fixed completed verification callback required")
+            command=("BEGIN;\n"+runtime.IDENTITY+"\nSET LOCAL ROLE "+runtime.ROLE+";\n"+runtime.IDENTITY+"\n"
+                +"SELECT set_config('request.jwt.claims',"+lit(json.dumps(claims,separators=(",",":")))+",true) IS NOT NULL;\n"
+                +"SELECT set_config('request.jwt.claim.sub',"+lit(claims["sub"])+",true) IS NOT NULL;\n"
+                +"SELECT "+fn+"("+",".join(args)+")::text;\nCOMMIT;\n"+runtime.CLEAN)
+            result=proof.connect(command)
+            lines=runtime.lines(result)
+            require(lines[:4]==[runtime.BEFORE,runtime.DURING,"t","t"],"restricted callback identity/claims boundary")
+            if state:
+                require(result.returncode!=0 and lines==[runtime.BEFORE,runtime.DURING,"t","t"] and runtime.failure(result)==(7,state),
+                    "expected restricted callback denial "+state)
+                return
+            require(result.returncode==0 and len(lines)==6 and lines[-1]==runtime.BEFORE+"/clean","restricted callback failed "+str(runtime.failure(result)))
+            receipt=json.loads(lines[4])
+            require(receipt["publicationApproved"] is False,"verification cannot publish")
+            return receipt
+        def verify_original(self,claims,snap,digest,count,state=None):
+            return self.invoke(claims,VERIFY,[lit(snap["intakeId"])+"::uuid",lit(snap["slotId"])+"::uuid",
+                lit(snap["objectId"])+"::uuid",lit(snap["objectVersion"]),lit(digest),str(count)+"::bigint"],state)
+    callback=Callback()
+    with tempfile.TemporaryDirectory(prefix="fictional-radio-completed-") as tmp, proof.credential():
+        proof.boundaries()
+        directory=Path(tmp)
+        title,manifest=make_package(directory)
+        prepare={"p_ledger_id":ledger,"p_request_id":probe.uid(),"p_title":title,"p_manifest":manifest}
+        rpc("outsider","prepare_completed_intake_self_api_v1",prepare,"42501")
+        receipt=rpc("publisher-a","prepare_completed_intake_self_api_v1",prepare)
+        require(receipt["personId"]==owner and receipt["ledgerId"]==ledger and receipt["publicationApproved"] is False
+            and len(receipt["slots"])==13,"exact private intake receipt required")
+        require(rpc("publisher-a","prepare_completed_intake_self_api_v1",prepare)==receipt,"intake replay differs")
+        rpc("publisher-a","prepare_completed_intake_self_api_v1",{**prepare,"p_title":"Different fictional title"},"23505")
+        intake=probe.exact_uuid(receipt["intakeId"])
+        req={"p_intake_id":intake}
+        for role in ("publisher-b","listener","outsider"):
+            rpc(role,"read_completed_intake_self_api_v1",req,"42501")
+        verifier=CompletedOriginalVerifier(storage,callback)
+        for slot in receipt["slots"]:
+            slotreq={**req,"p_slot_id":slot["slotId"]}
+            permit=rpc("publisher-a","completed_intake_slot_self_api_v1",slotreq)
+            require(permit["stored"] is False and permit["bucket"]==BUCKET and permit["sha256"]==slot["sha256"],"exact upload slot required")
+            path="/storage/v1/object/"+BUCKET+"/"+native.urllib.parse.quote(permit["path"],safe="/")
+            data=(directory/slot["name"]).read_bytes()
+            native.denied(native.request(api,key,path,"POST",tokens["outsider"],data,slot["mimeType"],{"x-upsert":"false"}),"outsider upload")
+            native.ok(native.request(api,key,path,"POST",tokens["publisher-a"],data,slot["mimeType"],{"x-upsert":"false"}),"signed original upload")
+            native.denied(native.request(api,key,path,"POST",tokens["publisher-a"],data,slot["mimeType"],{"x-upsert":"true"}),"overwrite original")
+            read_path=path.replace("/object/","/object/authenticated/",1)
+            native.denied(native.request(api,key,read_path,token=tokens["listener"]),"listener private original")
+            snap=storage.snapshot(tokens["publisher-a"],intake,slot["slotId"])
+            callback.verify_original(storage.claims(tokens["publisher-a"]),snap,"0"*64,slot["byteSize"],"23514")
+            callback.verify_original(storage.claims(tokens["outsider"]),snap,slot["sha256"],slot["byteSize"],"42501")
+            first=verifier.verify_slot(tokens["publisher-a"],intake,slot["slotId"])
+            require(first==verifier.verify_slot(tokens["publisher-a"],intake,slot["slotId"]),"native receipt replay differs")
+        status=rpc("publisher-a","completed_intake_verified_self_api_v1",req)
+        require(status["allFilesVerified"] is True and len(status["verifiedSlots"])==13,"all originals independently verified")
+        binding={**req,"p_work_id":edition["workId"],"p_expression_id":edition["expressionId"],
+            "p_manifestation_id":edition["manifestationId"],"p_request_id":probe.uid()}
+        rpc("publisher-a","bind_completed_production_self_api_v1",{**binding,"p_expression_id":probe.uid()},"42501")
+        rpc("listener","bind_completed_production_self_api_v1",binding,"42501")
+        bound=rpc("publisher-a","bind_completed_production_self_api_v1",binding)
+        require(bound==rpc("publisher-a","bind_completed_production_self_api_v1",binding),"binding replay differs")
+        spool=directory/"spool";spool.mkdir(mode=0o700)
+        report=completed_media_report(storage,tokens["publisher-a"],intake,spool)
+        require(report["chapterCount"]==43 and report["classCount"]==6 and report["durationMs"]==24000,"measured fictional media structure differs")
+        args=[lit(intake)+"::uuid",lit(json.dumps(report,separators=(",",":")))+"::jsonb"]
+        callback.invoke(storage.claims(tokens["listener"]),STRUCTURE,args,"42501")
+        wrong={**report,"members":[{**report["members"][0],"sha256":"0"*64},*report["members"][1:]]}
+        callback.invoke(storage.claims(tokens["publisher-a"]),STRUCTURE,[args[0],lit(json.dumps(wrong))+"::jsonb"],"23514")
+        media=callback.invoke(storage.claims(tokens["publisher-a"]),STRUCTURE,args)
+        require(media==callback.invoke(storage.claims(tokens["publisher-a"]),STRUCTURE,args) and media["classContentEquivalenceVerified"] is False,
+            "structural verification exact replay required")
+        preview_count=0
+        for slot in receipt["slots"]:
+            slotreq={**req,"p_slot_id":slot["slotId"]}
+            rpc("listener","completed_preview_asset_self_api_v1",slotreq,"42501")
+            if slot["role"] not in ("continuous_audio","class_audio","cover_art","companion_pdf","publication_metadata"):
+                rpc("publisher-a","completed_preview_asset_self_api_v1",slotreq,"42501");continue
+            preview=rpc("publisher-a","completed_preview_asset_self_api_v1",slotreq)
+            require(preview["sha256"]==slot["sha256"] and preview["publicationApproved"] is False,"exact preview permit")
+            path="/storage/v1/object/authenticated/"+BUCKET+"/"+native.urllib.parse.quote(preview["path"],safe="/")
+            count=min(128,slot["byteSize"])
+            code,body=http.call(path,token=tokens["publisher-a"],byte_range=f"bytes=0-{count-1}")
+            require(code==206 and body==(directory/slot["name"]).read_bytes()[:count],"exact private preview range")
+            preview_count+=1
+        require(preview_count==10,"ten permitted preview assets required")
+        require(sql("select (not exists(select 1 from titus.radio_publication_receipts_v1) and "
+            "not exists(select 1 from titus.radio_verified_artifact_admissions_v1) and "
+            "not exists(select 1 from titus.radio_distribution_rights_v1))")=="t","intake must not admit or publish")
+    a.output.write_text(json.dumps(dict(signedIntake="PASS",verifiedOriginals=13,chapterCount=43,classCount=6,
+        producerPreviewAssets=10,externalAdmission=False,browserAcceptance=False,livePublication=False))+"\n")
+    print("PASS signed completed intake, independent original verification, native WEM, structural verification and producer preview; NOT publication")
+if __name__=="__main__":
+    main()
