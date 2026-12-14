@@ -41,3 +41,10 @@ INSERT INTO atlas.delegated_agent_authorizations(
 INSERT INTO atlas.delegated_agent_credentials(id,authorization_id,token_hash,credential_state,expires_at,metadata) VALUES
  ('e5210000-0000-4000-8000-000000000401','e5210000-0000-4000-8000-000000000301',repeat('a',64),'active',NULL,
   '{"operationalConnectionCredentialV1":"true"}'::jsonb);
+
+-- Fictional custody source for the Work-linked removal witness.
+INSERT INTO atlas.organizations(id,stable_key,name,status,onboarding_state) VALUES
+ ('e5210000-0000-4000-8000-000000000501','atlas-operational-task-validation-organization','Fictional Task Validation Organization','active','ready');
+INSERT INTO atlas.personal_atlas_access_grants(principal_id,grant_kind,basis) VALUES
+ ('e5210000-0000-4000-8000-000000000111','disposable_test','{"cloneOnly":true}'),
+ ('e5210000-0000-4000-8000-000000000112','disposable_test','{"cloneOnly":true}');
