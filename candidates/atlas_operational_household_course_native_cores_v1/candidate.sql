@@ -78,7 +78,7 @@ begin
 end;
 $core$;
 REVOKE ALL ON FUNCTION atlas.personal_household_members_operation_core_v1(uuid) FROM PUBLIC,anon,authenticated,service_role;
-CREATE FUNCTION atlas.personal_household_upsert_member_operation_core_v1(p_actor_user_id uuid, p_input jsonb) RETURNS jsonb
+CREATE FUNCTION atlas.personal_household_upsert_member_operation_core_v1(p_actor_user_id uuid, p_input jsonb, p_expected_household uuid DEFAULT NULL) RETURNS jsonb
 LANGUAGE plpgsql SECURITY INVOKER SET search_path='pg_catalog'
 AS $core$
 declare
@@ -99,6 +99,10 @@ begin
   v_household_id := atlas.current_household_for_actor_operation_core_v1(p_actor_user_id);
   if v_household_id is null then
     raise exception 'Active Principal household required.' using errcode='42501';
+  end if;
+
+  if p_expected_household is not null and v_household_id is distinct from p_expected_household then
+    raise exception 'Household selection changed' using errcode='40001';
   end if;
 
   v_name := nullif(trim(p_input->>'displayName'),'');
@@ -180,7 +184,7 @@ begin
   ));
 end;
 $core$;
-REVOKE ALL ON FUNCTION atlas.personal_household_upsert_member_operation_core_v1(uuid,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION atlas.personal_household_upsert_member_operation_core_v1(uuid,jsonb,uuid) FROM PUBLIC,anon,authenticated,service_role;
 CREATE FUNCTION atlas.private_course_catalog_operation_core_v1(p_actor_person_id uuid) RETURNS jsonb
 LANGUAGE plpgsql SECURITY INVOKER SET search_path='pg_catalog'
 AS $core$
