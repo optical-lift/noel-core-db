@@ -2852,6 +2852,33 @@ if [ "$worker_day_queue_projection_proof" = true ]; then
     >"$artifacts_dir/worker-day-projection-all-atlas-row-baseline.log" 2>&1
 fi
 
+# Exact nominal planning candidate: read-only catalog diagnostics on the same
+# disposable database, after fixture application and before candidate SQL.
+# Never normalize ACLs or change the held migration based on assumed parity.
+if [ "$version" = 20261214024316 ] && [ "$person_day_arbitration_probe" = true ]; then
+  phase="nominal planning restored read-boundary catalog"
+  [[ "$database_url" == "postgresql://postgres:postgres@127.0.0.1:${local_database_port}/postgres" ]]
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -qAt <<'SQL' >"$artifacts_dir/nominal-planning-restored-read-boundary.json"
+BEGIN READ ONLY;
+WITH signatures(signature) AS (VALUES
+  ('atlas.personal_day_arbitration_and_fit_self_api_v1(date,uuid,integer)'),
+  ('public.personal_day_arbitration_and_fit_self_api_v1(date,uuid,integer)'),
+  ('atlas.personal_cumulative_planning_evidence_internal_v1(date,uuid)'),
+  ('public.personal_day_commitment_correspondence_self_api_v1(date)')
+)
+SELECT jsonb_build_object('scope','disposable-clone-only','functions',
+  jsonb_agg(jsonb_build_object(
+    'signature',s.signature,'present',p.oid IS NOT NULL,
+    'owner',p.proowner::regrole::text,'security_definer',p.prosecdef,
+    'anon_execute',has_function_privilege('anon',p.oid,'EXECUTE'),
+    'authenticated_execute',has_function_privilege('authenticated',p.oid,'EXECUTE'),
+    'service_role_execute',has_function_privilege('service_role',p.oid,'EXECUTE'),
+    'explicit_acl',p.proacl::text) ORDER BY s.signature))
+FROM signatures s LEFT JOIN pg_proc p ON p.oid=to_regprocedure(s.signature);
+COMMIT;
+SQL
+fi
+
 # PRE1 TEST ONLY: inspect ALL local Atlas base table rows, including original
 # Work IDs, physical history, and associated metadata, before function-only DROP.
 # Snapshot is kept in the disposable runtime directory and never uploaded.

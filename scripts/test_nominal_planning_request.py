@@ -68,3 +68,24 @@ class NominalRequest(unittest.TestCase):
     for name in ("native_plan_installation_probe","cumulative_installation_probe","person_day_arbitration_probe"):
         self.assertEqual(shell.count(name+"=false"),1)
         self.assertLess(shell.index(name+"=false"),shell.index('while [ "$#" -gt 0 ]; do'))
+
+ def test_nominal_catalog_diagnostic_is_read_only_and_local(self):
+    shell=(ROOT/"scripts/validate-production-schema-clone.sh").read_text()
+    begin=shell.index("# Exact nominal planning candidate: read-only catalog diagnostics")
+    end=shell.index("# PRE1 TEST ONLY: inspect ALL local Atlas",begin)
+    probe=shell[begin:end]
+    self.assertLess(shell.index('phase="candidate validation fixture application"'),begin)
+    self.assertLess(end,shell.index('phase="candidate migration application"'))
+    self.assertIn('[ "$version" = 20261214024316 ] && [ "$person_day_arbitration_probe" = true ]',probe)
+    self.assertIn('127.0.0.1:',probe)
+    self.assertIn("BEGIN READ ONLY;",probe)
+    self.assertIn("nominal-planning-restored-read-boundary.json",probe)
+    for role in ("anon","authenticated","service_role"):
+        self.assertIn("has_function_privilege('"+role+"',p.oid,'EXECUTE')",probe)
+    for name in ("atlas.personal_day_arbitration_and_fit_self_api_v1",
+                 "public.personal_day_arbitration_and_fit_self_api_v1",
+                 "atlas.personal_cumulative_planning_evidence_internal_v1",
+                 "public.personal_day_commitment_correspondence_self_api_v1"):
+        self.assertIn(name,probe)
+    for forbidden in ("REVOKE ","GRANT ","CREATE OR REPLACE ","ALTER ROLE "):
+        self.assertNotIn(forbidden,probe)
