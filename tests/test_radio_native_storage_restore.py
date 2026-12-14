@@ -16,6 +16,35 @@ class StorageRestore(unittest.TestCase):
         self.assertLess(HARNESS.index("restore_released_native_storage_policies\nfi\n\nphase=\"baseline"),HARNESS.index('phase="candidate migration application"'))
         self.assertIn('if [ "$signed_private_callback_executor_probe" = true ] || [ "$signed_private_callback_runtime_probe" = true ]; then\n  restore_released_native_storage_policies', HARNESS)
         self.assertIn("d3ba560a91e6c042fc1c8601d6df08c1",HELPER)
+    def test_corrected_numbered_carrier_is_pinned_and_mandatory(self):
+        workflow = (ROOT/".github/workflows/production-schema-clone-validation.yml").read_text()
+        version = "20261214034915"
+        head = "24e718bf50bc67143972714b21a2e439e9805a8d"
+        blob = "2bd472da68b0e2f12a3c543d1c6a44d69ef5beed"
+        worker = "9a39d1539ce8643798396b32f81e391497bc38e9"
+        for pin in (version, head, blob, worker, "9eb034153fd4c935959c9b329ee5ecbb53ff32a1"):
+            self.assertIn(pin,HARNESS)
+            self.assertIn(pin,workflow)
+        early = HARNESS.index("REFUSE unpinned corrected Radio signed carrier or hosted credentials")
+        startup = HARNESS.index('elif [ "$signed_radio_publication_probe" = true ]; then')
+        restore = HARNESS.index('phase="verify corrected Radio local Storage baseline restoration"')
+        application = HARNESS.index('phase="candidate migration application"')
+        postconditions = HARNESS.index('>"$artifacts_dir/postconditions.log"')
+        foundation = HARNESS.index('phase="corrected Radio signed canonical fixture foundation"')
+        artifacts = HARNESS.index('phase="corrected Radio signed native worker and written artifact admissions"')
+        circulation = HARNESS.index('phase="corrected Radio signed publication, listening, written and revocation journey"')
+        lint = HARNESS.index('phase="candidate domain schema lint"')
+        self.assertEqual(sorted([early,startup,restore,application,postconditions,foundation,artifacts,circulation,lint]),
+                         [early,startup,restore,application,postconditions,foundation,artifacts,circulation,lint])
+        self.assertIn('signed_radio_publication_probe=true',HARNESS[early:startup])
+        self.assertIn('restore_released_native_storage_policies',HARNESS[restore:application])
+        self.assertNotIn('storage-api',HARNESS[startup:HARNESS.index('elif',startup+5)])
+        self.assertIn('data["signedCirculationJourney"]=="PASS"',HARNESS[circulation:lint])
+        self.assertIn('data["migrationVersion"]=="20261214034915"',HARNESS[circulation:lint])
+        self.assertIn('data["livePublication"] is False',HARNESS[circulation:lint])
+        self.assertIn('--worker-source-root "$radio_worker_root"',HARNESS[artifacts:circulation])
+        self.assertNotIn('restore_released_native_storage_policies',HARNESS[foundation:lint])
+
     @unittest.skipUnless(os.environ.get("RADIO_RESTORE_PG17")=="1","isolated PG17 CI only")
     def test_exact_restored_policy_and_radio_alter(self):
         with tempfile.TemporaryDirectory() as tmp:
