@@ -25,6 +25,8 @@ verify(private_dir(sys.argv[2]),sys.argv[3])
 private_dir(sys.argv[4])
 PY
 python3 "$here/verify_sources.py" --parse
+operations="$repo_root/candidates/shared_atlas_pilot_operational_authority_v1"
+python3 "$operations/verify_sources.py"
 fixture="$repo_root/validation/fixtures/20261023142430_shared_existing_person_new_auth_claim_v1.sql"
 # Read-only source identity, including exact existing fixture and local runner.
 git -C "$repo_root" diff --quiet HEAD -- "$fixture" "$here/signed_probe.py" "$here/verify_sources.py"
@@ -239,4 +241,15 @@ psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$activation/postconditions.sql" >
 phase="genuine fictional signed native activation"
 python3 "$activation/signed_probe.py" --db-url "$database_url" --output "$artifacts_dir/activation-signed.txt" >"$artifacts_dir/activation-signed.log" 2>&1
 test -s "$artifacts_dir/activation-signed.txt"
-phase="completed local signed native activation (fictional evidence only)"
+phase="operational extension source integrity"
+python3 "$operations/verify_sources.py"
+phase="held exact operational authority and existing operation integration"
+for source in authority.sql existing_work_operations.sql existing_connection_operations.sql pilot_operations.sql; do
+ psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$operations/$source" >"$artifacts_dir/operations-$source.log" 2>&1
+done
+phase="operational structural postconditions"
+psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$operations/postconditions.sql" >"$artifacts_dir/operations-postconditions.log" 2>&1
+phase="genuine fictional signed contractor Work journey"
+python3 "$operations/signed_probe.py" --db-url "$database_url" --output "$artifacts_dir/operations-signed.txt" >"$artifacts_dir/operations-signed.log" 2>&1
+test -s "$artifacts_dir/operations-signed.txt"
+phase="completed local signed contractor Work journey (fictional evidence only)"
