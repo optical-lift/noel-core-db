@@ -710,7 +710,7 @@ if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_radio_completed_
   radio_worker_root="$repo_root/radio-worker-proof"
   if [ "$lane" != shared ] ||
      [ "$(basename "$candidate_migration")" != "${version}_shared_radio_completed_intake_clone_only_v1.sql" ] ||
-     [ "$(git -C "$completed_root" rev-parse HEAD)" != 3da12754d96b6824e5c56093e568dba97547cc36 ] ||
+     [ "$(git -C "$completed_root" rev-parse HEAD)" != 4b2a958c4a37ed01ab6f82963441f382ef7a7672 ] ||
      [ "$(git -C "$radio_worker_root" rev-parse HEAD)" != 9a39d1539ce8643798396b32f81e391497bc38e9 ] ||
      [ -n "$candidate_fixture" ] || [ -z "$candidate_validation" ] ||
      [ "$(git hash-object "$candidate_migration")" != dc4e30e80b3ff1868f3aa9d47a30cc4c39f8bb70 ] ||
@@ -718,7 +718,7 @@ if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_radio_completed_
      [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ] ||
      [ "$(git hash-object "$completed_root/candidates/radio_completed_intake_v1/candidate.sql")" != dc4e30e80b3ff1868f3aa9d47a30cc4c39f8bb70 ] ||
      [ "$(git hash-object "$completed_root/candidates/radio_completed_intake_v1/postconditions.sql")" != cc56dabcb26e3a1f577a303bb2a3f3e5c9f7bd85 ] ||
-     [ "$(git hash-object "$completed_root/scripts/verify-radio-completed-intake-signed.py")" != 6326faf090a48c268c2b0c0651085da3e8904944 ] ||
+     [ "$(git hash-object "$completed_root/scripts/verify-radio-completed-intake-signed.py")" != 17953d760333de13ec2097e979224fef7c98f153 ] ||
      [ "$(git hash-object "$completed_root/host/moonwell/completed_original_verifier.py")" != 4a865c191367f910ca93a37c8996a00742849a70 ] ||
      [ "$(git hash-object "$completed_root/host/moonwell/completed_media_verifier.py")" != 686df45cb1b975314e0daacc0de6abaff9883095 ] ||
      [ "$(git hash-object "$completed_root/host/moonwell/session_store.py")" != 4611afb9f0084473de984b699fb717c790a22dc7 ] ||
