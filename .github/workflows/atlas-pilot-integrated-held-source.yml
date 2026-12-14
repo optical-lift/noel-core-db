@@ -4,6 +4,7 @@ on:
     paths:
       - 'candidates/shared_atlas_pilot_integrated_acceptance_v1/**'
       - 'candidates/shared_atlas_pilot_native_ledger_activation_v1/**'
+      - 'candidates/shared_atlas_pilot_operational_authority_v1/**'
       - '.github/workflows/atlas-pilot-integrated-held-source.yml'
 permissions:
   contents: read
@@ -48,5 +49,6 @@ jobs:
                   parse_plpgsql(re.sub(r'\b(?:atlas|auth|ledger|reality|compatibility)\.','public.',fn,flags=re.I))
           print('PASS activation SQL and function grammar; actual clone execution still required')
           PY
+          python candidates/shared_atlas_pilot_operational_authority_v1/verify_sources.py
           bash -n candidates/shared_atlas_pilot_integrated_acceptance_v1/run-local-only.sh
           echo 'Source check only; no schema clone, no signed behavior and no production release.'
