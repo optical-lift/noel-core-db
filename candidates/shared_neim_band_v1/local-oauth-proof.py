@@ -25,8 +25,8 @@ def scope_denial(reply,label):
     print("PASS",label,flush=True)
 
 BAND="neim_band_v1"
-def band(token,op,**kwargs):
-    return rpc(BAND,{"p_request":{"op":op,**kwargs}},token)
+def band(bearer,op,**kwargs):
+    return rpc(BAND,{"p_request":{"op":op,**kwargs}},bearer)
 
 def exercise(people,first,c1):
     second,_=v1.oauth(people[1][2],CLIENT)

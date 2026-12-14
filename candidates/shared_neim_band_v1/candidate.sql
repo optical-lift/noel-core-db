@@ -47,7 +47,7 @@ begin
  when 'revoke_invite' then array['op','band','invitation'] end;
  if allowed is null or exists(select 1 from jsonb_object_keys(p_request) k where not(k=any(allowed))) then raise invalid_parameter_value;end if;
  -- Serialize create and prevent an active grant from being revoked during mutation.
- if op='create' then
+ if op in ('create','accept') then
   perform 1 from neim.musician_self_grants g where g.person_entity_id=person and g.revoked_at is null for update;
  else
   perform 1 from neim.musician_self_grants g where g.person_entity_id=person and g.revoked_at is null for share;
@@ -63,7 +63,7 @@ begin
   if jsonb_typeof(p_request->'name') is distinct from 'string' then raise invalid_parameter_value;end if;
   band_name:=btrim(p_request->>'name');
   if char_length(band_name) not between 1 and 80 or band_name ~ '[[:cntrl:]]' then raise invalid_parameter_value;end if;
-  if (select count(*) from neim.bands b where b.owner_person=person and b.archived_at is null)>=20 then raise invalid_parameter_value;end if;
+  if (select count(*) from neim.bands b where b.owner_person=person and b.archived_at is null)>=20 or (select count(*) from neim.band_memberships m join neim.bands b on b.id=m.band_id where m.person_entity_id=person and m.ended_at is null and b.archived_at is null)>=100 then raise invalid_parameter_value;end if;
   insert into neim.bands(owner_person,name) values(person,band_name) returning * into band;
   insert into neim.band_memberships(band_id,person_entity_id) values(band.id,person);
   return jsonb_build_object('id',band.id,'name',band.name,'owner',true);
@@ -93,7 +93,7 @@ begin
  select * into membership from neim.band_memberships m where m.band_id=band.id and m.person_entity_id=person and m.ended_at is null;
  if not found then raise insufficient_privilege;end if;
  if op='read' then
-  select coalesce(jsonb_agg(jsonb_build_object('id',m.id,'name',e.display_name,'owner',m.person_entity_id=band.owner_person,'self',m.person_entity_id=person) order by m.accepted_at,m.id),'[]'::jsonb) into result
+  select coalesce(jsonb_agg(jsonb_build_object('id',m.id,'name',case when char_length(btrim(e.display_name)) between 1 and 120 and e.display_name !~ '[[:cntrl:]]' then btrim(e.display_name) else 'Musician' end,'owner',m.person_entity_id=band.owner_person,'self',m.person_entity_id=person) order by m.accepted_at,m.id),'[]'::jsonb) into result
   from neim.band_memberships m join reality.entities e on e.id=m.person_entity_id and e.entity_kind='person' and e.identity_state='canonical'
   join neim.musician_self_grants g on g.person_entity_id=m.person_entity_id and g.revoked_at is null
   where m.band_id=band.id and m.ended_at is null;
@@ -108,7 +108,7 @@ begin
  end if;
  if band.owner_person is distinct from person then raise insufficient_privilege;end if;
  if op='invite' then
-  if (select count(*) from neim.band_invitations i where i.band_id=band.id and i.revoked_at is null and i.redeemed_at is null and i.expires_at>t)>=12 then raise invalid_parameter_value;end if;
+  if (select count(*) from neim.band_invitations i where i.band_id=band.id and i.revoked_at is null and i.redeemed_at is null and i.expires_at>t)>=12 or (select count(*) from neim.band_invitations i where i.band_id=band.id and i.created_at>t-interval '1 day')>=24 then raise invalid_parameter_value;end if;
   secret:=replace(pg_catalog.gen_random_uuid()::text||pg_catalog.gen_random_uuid()::text,'-','');
   insert into neim.band_invitations(band_id,token_hash,expires_at) values(band.id,pg_catalog.sha256(pg_catalog.convert_to(secret,'UTF8')),t+interval '7 days') returning * into invitation;
   return jsonb_build_object('id',invitation.id,'token',secret,'expiresAt',invitation.expires_at);
