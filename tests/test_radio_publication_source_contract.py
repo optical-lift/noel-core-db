@@ -178,6 +178,19 @@ class RadioPublicationSourceContract(unittest.TestCase):
         self.assertEqual(len({v[k] for v in packet["actors"].values() for k in ("authUserId", "personId")}), 8)
         self.assertEqual(len(set(packet["ledgers"].values())), 2)
         self.assertEqual(len(packet["editions"]), 3)
+        # The exact candidate requires invitation provenance on every admission.
+        # Bootstrap only fictional invitation-only manager responsibilities.
+        self.assertNotIn("INSERT INTO titus.institution_account_admissions_v1",sql)
+        self.assertNotIn("INSERT INTO titus.institution_account_invitations_v1",sql)
+        self.assertEqual(sql.count("'titus_institution_account_management'"),2)
+        self.assertEqual(sql.count("ARRAY['invite']"),2)
+        self.assertIn(packet["actors"]["publisher-b"]["personId"]+"','titus_institution_account_management'",sql)
+        self.assertIn(packet["actors"]["publisher-a"]["personId"]+"','titus_institution_account_management'",sql)
+        foundation_source=(ROOT/"scripts/prepare-radio-signed-fixture-foundation.py").read_text()
+        self.assertIn("/rest/v1/rpc/titus_institution_account_invite_self_api_v1",foundation_source)
+        self.assertEqual(foundation_source.count("/rest/v1/rpc/titus_institution_account_accept_self_api_v1"),2)
+        self.assertIn("source_invitation_id='{invitation_id}'",foundation_source)
+        self.assertIn("issuer cannot accept addressed invitation",foundation_source)
         self.assertEqual(sql.count("INSERT INTO wnph.recovery_cases"), 3)
         self.assertEqual(sql.count("INSERT INTO wnph.rights_determinations"), 3)
         for table in ("radio_verified_artifact_admissions_v1", "radio_distribution_rights_v1",

@@ -675,7 +675,7 @@ if [ "$version" = 20261214034915 ] || [ "$(basename "$candidate_migration")" = 2
      [ -n "$candidate_fixture" ] ||
      [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ] ||
      [ "$(git hash-object "$repo_root/candidates/radio_publication_circulation_v1/radio_online_release_written_retry_corrected_candidate.sql")" != 2bd472da68b0e2f12a3c543d1c6a44d69ef5beed ] ||
-     [ "$(git hash-object "$repo_root/scripts/prepare-radio-signed-fixture-foundation.py")" != eef1f13a9fa422c69ac7163fcb5f10e85e66d7a8 ] ||
+     [ "$(git hash-object "$repo_root/scripts/prepare-radio-signed-fixture-foundation.py")" != 0203cd7f1771228a95bab0ea2943dcc21a6e84ee ] ||
      [ "$(git hash-object "$repo_root/scripts/prepare-radio-native-artifact-fixture.py")" != f9416744a57c227c6645c0a69133ba9677a2e7e9 ] ||
      [ "$(git hash-object "$repo_root/scripts/validate-radio-publication-signed-http.py")" != 31deb85b1a6faa7e3c87b1c9f2b3c4310cce16f5 ] ||
      [ "$(git hash-object "$repo_root/scripts/validate-atlas-c1-signed-http.py")" != 1b82e698705e473280f1fc55b0e762bce243effb ]; then
