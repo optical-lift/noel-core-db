@@ -58,6 +58,11 @@ BEGIN
  -- Signed root Ledger governance was checked by the exact native owner
  -- function. An outdated organization member role is not additional proof.
  v_owner_membership:=NULL;
+ IF atlas.is_institutional_pilot_routing_internal_v1(v_work.organization_id,v_scope.ledger_id) AND
+ (v_work.metadata->>'sourceContract' IS DISTINCT FROM 'today_native_ledger_work_v1'
+ OR v_work.metadata->>'taskClassification' IS DISTINCT FROM 'ordinary'
+ OR EXISTS(SELECT 1 FROM atlas.work_item_context_links l WHERE l.work_item_id=v_work.id))
+ THEN RAISE EXCEPTION 'Only ordinary pilot original Work is admitted' USING ERRCODE='42501'; END IF;
  IF v_scope.proposed_by_person_id IS DISTINCT FROM v_owner OR
    NOT atlas.person_has_native_ledger_connection_v1(
      v_work.organization_id,v_scope.ledger_id,v_scope.worker_person_id) THEN
@@ -253,7 +258,7 @@ BEGIN
    AND atlas.person_has_native_ledger_connection_v1(
      s.organization_id,s.ledger_id,v_self)
    AND (NOT atlas.is_institutional_pilot_routing_internal_v1(s.organization_id,s.ledger_id)
-    OR ((s.valid_until IS NULL OR s.valid_until>now()) AND atlas.pilot_operation_relation_internal_v1(s.organization_id,s.ledger_id,s.proposed_by_person_id,'work.standing.propose') IS NOT NULL));
+    OR (atlas.pilot_signed_session_current_internal_v1() AND (s.valid_until IS NULL OR s.valid_until>now()) AND atlas.pilot_operation_relation_internal_v1(s.organization_id,s.ledger_id,s.proposed_by_person_id,'work.standing.propose') IS NOT NULL));
  SELECT coalesce(jsonb_agg(jsonb_build_object(
    'scopeId',s.id,'organizationId',s.organization_id,
    'ledgerId',s.ledger_id,'workerPersonId',s.worker_person_id,
@@ -264,7 +269,9 @@ BEGIN
    ORDER BY s.proposed_at,s.id),'[]'::jsonb) INTO v_outgoing
  FROM atlas.company_work_standing_assignment_scopes s
  WHERE s.proposed_by_person_id=v_self AND s.worker_membership_id IS NULL
-   AND s.scope_state IN ('proposed','active');
+   AND s.scope_state IN ('proposed','active')
+   AND (NOT atlas.is_institutional_pilot_routing_internal_v1(s.organization_id,s.ledger_id)
+     OR (atlas.pilot_signed_session_current_internal_v1() AND atlas.pilot_operation_relation_internal_v1(s.organization_id,s.ledger_id,v_self,'work.standing.propose') IS NOT NULL));
  RETURN jsonb_build_object(
   'ok',true,'contractVersion','native_ledger_standing_scope_v1',
   'incoming',v_incoming,'outgoing',v_outgoing,
@@ -336,6 +343,11 @@ BEGIN
   EXCEPTION WHEN SQLSTATE '42501' THEN
     v_root := false;
   END;
+  IF v_root IS TRUE AND atlas.is_institutional_pilot_routing_internal_v1(p_organization_id,p_ledger_id)
+  AND (v_work.metadata->>'sourceContract' IS DISTINCT FROM 'today_native_ledger_work_v1'
+  OR v_work.metadata->>'taskClassification' IS DISTINCT FROM 'ordinary'
+  OR EXISTS(SELECT 1 FROM atlas.work_item_context_links l WHERE l.work_item_id=v_work.id))
+  THEN RAISE EXCEPTION 'Only ordinary pilot original Work is admitted' USING ERRCODE='42501'; END IF;
   IF v_root IS NOT TRUE THEN
     IF atlas.person_has_native_ledger_connection_v1(
       p_organization_id,p_ledger_id,v_person
@@ -901,4 +913,32 @@ BEGIN
 END
 $function$;
 
+DO $original_disclosure$
+BEGIN
+ IF (SELECT md5(p.prosrc) FROM pg_proc p WHERE p.oid=to_regprocedure('atlas.person_original_work_identity_disclosed_self_v1(uuid,uuid,uuid,uuid)')) IS DISTINCT FROM 'b53a4c39d5af2c2c55661588bb7af682'
+ THEN RAISE EXCEPTION 'Original Work disclosure source drift' USING ERRCODE='23514'; END IF;
+END;
+$original_disclosure$;
+CREATE OR REPLACE FUNCTION atlas.person_original_work_identity_disclosed_self_v1(p_organization_id uuid, p_ledger_id uuid, p_work_item_id uuid, p_person_id uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+ SELECT coalesce(auth.uid() IS NOT NULL
+  AND atlas.current_person_id_v1()=p_person_id
+  AND (NOT atlas.is_institutional_pilot_routing_internal_v1(p_organization_id,p_ledger_id) OR atlas.pilot_signed_session_current_internal_v1())
+  AND atlas.person_has_native_ledger_connection_v1(p_organization_id,p_ledger_id,p_person_id)
+  AND NOT EXISTS(
+    SELECT 1 FROM atlas.work_item_context_links l
+    WHERE l.organization_id=p_organization_id AND l.work_item_id=p_work_item_id
+      AND l.subject_domain='spatial' AND l.subject_kind='growing_object'
+      AND (
+       NOT atlas.has_current_subject_disclosure_v1(
+         p_ledger_id,p_person_id,l.subject_domain,l.subject_kind,l.subject_id,'identity')
+       OR NOT atlas.has_current_subject_disclosure_v1(
+         p_ledger_id,p_person_id,l.subject_domain,l.subject_kind,l.subject_id,'condition')
+      )
+  ),false);
+$function$;
 COMMIT;
