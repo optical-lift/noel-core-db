@@ -255,4 +255,34 @@ REVOKE ALL ON FUNCTION public.read_first_time_person_admission_self_api_v1(uuid)
 REVOKE ALL ON FUNCTION public.respond_first_time_person_admission_self_api_v1(uuid,text,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.read_first_time_person_admission_self_api_v1(uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.respond_first_time_person_admission_self_api_v1(uuid,text,text) TO authenticated;
+-- Ordinary verified entry before a Person exists. Exact Auth and verified
+-- email snapshot are the scope; a caller cannot name a different Person.
+CREATE FUNCTION public.next_first_time_person_admission_self_api_v1()
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
+AS $fn$
+DECLARE v_actor uuid:=atlas.first_time_person_signed_actor_internal_v1();
+ v_case atlas.first_time_person_admission_cases%ROWTYPE; v_email text;
+BEGIN
+ SELECT lower(btrim(u.email)) INTO v_email FROM auth.users u WHERE u.id=v_actor;
+ SELECT c.* INTO v_case FROM atlas.first_time_person_admission_cases c
+ WHERE c.applicant_auth_id=v_actor AND c.verified_email_snapshot=v_email
+ AND c.case_state='approved' AND c.expires_at>clock_timestamp() FOR SHARE;
+ IF NOT FOUND THEN
+  RETURN jsonb_build_object('ok',true,'contractVersion','first_time_person_discovery_v1','state','none','admission',null);
+ END IF;
+ -- A conflict is not the same as having no pending case. Do not disclose
+ -- any competing identity or other case evidence.
+ IF NOT atlas.first_time_person_reviewer_current_internal_v1(v_case.reviewer_auth_id,v_case.reviewer_person_id)
+ OR atlas.first_time_person_conflict_internal_v1(v_actor,v_email)
+ THEN RETURN jsonb_build_object('ok',true,'contractVersion','first_time_person_discovery_v1',
+  'state','review_required','admission',null); END IF;
+ IF v_case.expires_at<=clock_timestamp() THEN
+  RETURN jsonb_build_object('ok',true,'contractVersion','first_time_person_discovery_v1','state','none','admission',null);
+ END IF;
+ RETURN jsonb_build_object('ok',true,'contractVersion','first_time_person_discovery_v1','state','pending',
+  'admission',jsonb_build_object('caseId',v_case.id,'reviewedName',v_case.reviewed_name,'expiresAt',v_case.expires_at));
+END;
+$fn$;
+REVOKE ALL ON FUNCTION public.next_first_time_person_admission_self_api_v1() FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.next_first_time_person_admission_self_api_v1() TO authenticated;
 COMMIT;
