@@ -1,0 +1,38 @@
+name: Neim rehearsal expiry actual pg_cron worker
+on:
+  pull_request:
+    paths:
+      - 'candidates/shared_neim_rehearsal_expiry_v1/**'
+      - '.github/workflows/neim-rehearsal-expiry-v1.yml'
+permissions:
+  contents: read
+jobs:
+  cron:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify exact held foundations and Python syntax
+        run: |
+          set -euo pipefail
+          test "$(git hash-object candidates/shared_neim_musician_v1/candidate.sql)" = a7dd628ab886653ea3a5646cb3ae5f9f0e87ad97
+          test "$(git hash-object candidates/shared_neim_connected_rehearsal_v1/candidate.sql)" = 730391664165c8274214b10910ab97b58fd406ae
+          python3 -m py_compile candidates/shared_neim_rehearsal_expiry_v1/local-cron-proof.py
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.116.0
+      - name: Start isolated local database
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/neim-rehearsal-expiry"
+          cd "$RUNNER_TEMP/neim-rehearsal-expiry"
+          supabase init
+          python3 "$GITHUB_WORKSPACE/candidates/shared_neim_musician_v1/configure-local-oauth.py" supabase/config.toml
+          supabase start -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+      - name: Verify actual worker deletes only expired records
+        working-directory: ${{ runner.temp }}/neim-rehearsal-expiry
+        run: python3 "$GITHUB_WORKSPACE/candidates/shared_neim_rehearsal_expiry_v1/local-cron-proof.py"
+      - name: Stop isolated local stack
+        if: always()
+        working-directory: ${{ runner.temp }}/neim-rehearsal-expiry
+        run: supabase stop --no-backup
