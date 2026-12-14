@@ -25,9 +25,21 @@ BEGIN
    RAISE EXCEPTION 'Pilot private ACL failed: %',v_sig;
   END IF;
  END LOOP;
- IF EXISTS(SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
-   WHERE n.nspname='public' AND p.proname LIKE '%institutional_pilot%') THEN
-  RAISE EXCEPTION 'Pilot public wrapper unexpectedly exposed';
+ FOREACH v_sig IN ARRAY ARRAY[
+ 'public.read_institutional_pilot_sponsor_self_api_v1(uuid)',
+ 'public.respond_institutional_pilot_sponsor_self_api_v1(uuid,text)',
+ 'public.admit_institutional_pilot_native_onboarding_self_api_v1(uuid,uuid)']
+ LOOP
+  IF to_regprocedure(v_sig) IS NULL OR
+   has_function_privilege('anon',v_sig,'EXECUTE') OR
+   NOT has_function_privilege('authenticated',v_sig,'EXECUTE') OR
+   has_function_privilege('service_role',v_sig,'EXECUTE') THEN
+   RAISE EXCEPTION 'Exact signed pilot wrapper ACL failed: %',v_sig;
+  END IF;
+ END LOOP;
+ IF (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+   WHERE n.nspname='public' AND p.proname LIKE '%institutional_pilot%')<>3 THEN
+  RAISE EXCEPTION 'Unexpected public pilot entrypoint';
  END IF;
  SELECT count(*) INTO v_count FROM atlas.implementation_cases WHERE case_origin='institutional_pilot';
  IF v_count<>0 THEN RAISE EXCEPTION 'Candidate must not seed pilot cases'; END IF;
