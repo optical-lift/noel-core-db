@@ -51,6 +51,26 @@ class AdmissionSource(unittest.TestCase):
         self.assertEqual(re.findall(r"(?im)^ALTER POLICY (\w+)",listener),
             ["radio_completed_intake_read_v1","radio_completed_intake_read_guard_v1"])
         self.assertNotIn("private_download",listener)
+    def test_signed_witness_preserves_accepted_intake_and_candidate_pin(self):
+        import hashlib
+        baseline=(ROOT/"scripts/verify-radio-completed-intake-signed.py").read_text()
+        witness=(ROOT/"scripts/verify-radio-completed-publication-signed.py").read_text()
+        compile(witness,"verify-radio-completed-publication-signed.py","exec")
+        def blob(s):
+            body=s.encode()
+            return hashlib.sha1(b"blob "+str(len(body)).encode()+bytes([0])+body).hexdigest()
+        self.assertEqual(blob(baseline),"8b284d70777faa707f8d47f0932cf53bbc6b760e")
+        candidate=(ROOT/"candidates/radio_completed_publication_v1/candidate.sql").read_text()
+        self.assertIn(blob(candidate),witness)
+        start="        proof.boundaries()"
+        finish='== "t"'
+        end='=="t","intake must not admit or publish")'
+        self.assertIn(end,baseline)
+        self.assertEqual(baseline[baseline.index(start):baseline.index(end)+len(end)],
+                         witness[witness.index(start):witness.index(end)+len(end)])
+        for assertion in ("signed full original bytes","subscriptionEnding=True","rightRevocation=True",
+                          "livePublication=False","browserAcceptance=False","offlineAuthorization=False"):
+            self.assertIn(assertion,witness)
     def test_exact_admission_alter_pg17(self):
         db=os.environ.get("RADIO_ADMISSION_TEST_DB")
         self.assertEqual(db,"postgresql://postgres:postgres@127.0.0.1:5432/postgres","disposable test DSN required")
