@@ -855,9 +855,11 @@ jobs:
 
           # Exact numbered outbound-worker application rehearsal, not release authority.
           if version == '20261210221106':
-              expected = {'migration_version':'20261210221106', 'release_lane':'shared',
+              raise SystemExit('Retired outbound worker migration; use regenerated numbered package')
+          if version == '20261214012642':
+              expected = {'migration_version':'20261214012642', 'release_lane':'shared',
                           'production_target':'zirqkouammpwxlqfbsvf',
-                          'candidate_sha':'aee4ade1025b1528cbd6a1141b5bbf7754199614'}
+                          'candidate_sha':'bea51069fe11a4442499016640c5a37d0f3cb252'}
               if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
                   raise SystemExit('Exact owner-held numbered outbound worker rehearsal authorization required')
 
@@ -1014,7 +1016,7 @@ jobs:
           fetch-depth: 1
 
       - name: Checkout immutable outbound application proof
-        if: steps.request.outputs.migration_version == '20261210221106'
+        if: steps.request.outputs.migration_version == '20261214012642'
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: 299de22df6ae4a713c5f89d9cc93f865d83c583c
@@ -2884,14 +2886,14 @@ jobs:
           fi
 
           # Exact numbered outbound worker package and independent held driver witness.
-          if [[ "$MIGRATION_VERSION" == "20261210221106" ]]; then
+          if [[ "$MIGRATION_VERSION" == "20261214012642" ]]; then
             test "$RELEASE_LANE" = shared
-            test "$(git -C candidate rev-parse HEAD)" = aee4ade1025b1528cbd6a1141b5bbf7754199614
+            test "$(git -C candidate rev-parse HEAD)" = bea51069fe11a4442499016640c5a37d0f3cb252
             test "$(git -C outbound-proof rev-parse HEAD)" = 299de22df6ae4a713c5f89d9cc93f865d83c583c
-            test "$(basename "$candidate_migration")" = "20261210221106_shared_transcript_outbound_worker_v1.sql"
+            test "$(basename "$candidate_migration")" = "20261214012642_shared_transcript_outbound_worker_v1.sql"
             test "${#fixtures[@]}" -eq 0
             test "${#validations[@]}" -eq 1
-            test "$(basename "${validations[0]}")" = "20261210221106_shared_transcript_outbound_worker_v1.sql"
+            test "$(basename "${validations[0]}")" = "20261214012642_shared_transcript_outbound_worker_v1.sql"
             test "$(git hash-object "$candidate_migration")" = 3d80118077933fcd5d4e3a34a13c61dcaaa3c732
             test "$(git hash-object "${validations[0]}")" = 8042a323cc17588e1837f2f65eb7bd1ece0aace5
             cmp "$candidate_migration" "candidates/shared-transcript-outbound-worker-v1/canonical_outbound_worker_candidate.sql"

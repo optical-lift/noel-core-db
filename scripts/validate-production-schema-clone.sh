@@ -617,17 +617,22 @@ if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_moonwell_applica
   signed_private_callback_runtime_probe=true
 fi
 
+# Refuse the superseded uninstalled generated package rather than falling through to generic validation.
+if [ "$(basename "$candidate_migration")" = "20261210221106_shared_transcript_outbound_worker_v1.sql" ]; then
+  echo 'Retired outbound worker migration' >&2
+  exit 2
+fi
 # Exact generated migration plus previously isolated-tested application code.
 # All candidate code is pinned, only disposable localhost credentials are used.
-if [ "$(basename "$candidate_migration")" = "20261210221106_shared_transcript_outbound_worker_v1.sql" ]; then
+if [ "$(basename "$candidate_migration")" = "20261214012642_shared_transcript_outbound_worker_v1.sql" ]; then
   numbered_held="$repo_root/outbound-proof/candidates/shared-transcript-outbound-worker-v1"
   numbered_native="$repo_root/outbound-proof/candidates/shared-listening-delivery-artifact-v1"
   if [ "$lane" != shared ] || \
-     [ "$version" != 20261210221106 ] || \
+     [ "$version" != 20261214012642 ] || \
      [ -n "$candidate_fixture" ] || \
      [ -z "$candidate_validation" ] || \
      [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ] || \
-     [ "$(git -C "$repo_root/candidate" rev-parse HEAD)" != aee4ade1025b1528cbd6a1141b5bbf7754199614 ] || \
+     [ "$(git -C "$repo_root/candidate" rev-parse HEAD)" != bea51069fe11a4442499016640c5a37d0f3cb252 ] || \
      [ "$(git -C "$repo_root/outbound-proof" rev-parse HEAD)" != 299de22df6ae4a713c5f89d9cc93f865d83c583c ] || \
      [ "$(git hash-object "$candidate_migration")" != 3d80118077933fcd5d4e3a34a13c61dcaaa3c732 ] || \
      [ "$(git hash-object "$candidate_validation")" != 8042a323cc17588e1837f2f65eb7bd1ece0aace5 ] || \
