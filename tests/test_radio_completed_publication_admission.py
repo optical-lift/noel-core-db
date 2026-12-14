@@ -21,9 +21,9 @@ class AdmissionSource(unittest.TestCase):
         self.assertIn("PERFORM public.titus_radio_bind_completed_production_self_api_v1(",SOURCE)
         self.assertIn("FOR UPDATE",SOURCE)
         self.assertIn("'publicationApproved',false",SOURCE)
-        self.assertNotRegex(SOURCE,r"(?i)INSERT\\s+INTO\\s+(?:transcript_core|titus\\.radio_(?:publication|distribution|subscription))")
-        self.assertNotRegex(SOURCE,r"(?i)ALTER\\s+POLICY|CREATE\\s+POLICY")
-        self.assertEqual(len(re.findall(r"(?im)^CREATE FUNCTION public\\.",SOURCE)),1)
+        self.assertNotRegex(SOURCE,r"(?i)INSERT\s+INTO\s+(?:transcript_core|titus\.radio_(?:publication|distribution|subscription))")
+        self.assertNotRegex(SOURCE,r"(?i)ALTER\s+POLICY|CREATE\s+POLICY")
+        self.assertEqual(len(re.findall(r"(?im)^CREATE FUNCTION public\.",SOURCE)),1)
     def test_exact_admission_alter_pg17(self):
         db=os.environ.get("RADIO_ADMISSION_TEST_DB")
         self.assertEqual(db,"postgresql://postgres:postgres@127.0.0.1:5432/postgres","disposable test DSN required")
