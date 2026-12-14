@@ -1628,3 +1628,6 @@ python3 scripts/test-atlas-person-capacity-lifecycle-guard-correction-contract.p
 
 # Exercise exact generated Atlas planning request fields and GitHub output newlines.
 python3 scripts/test_native_person_planning_installation_requests.py
+
+# Execute the actual numbered outbound request parser with positive/negative requests.
+python3 tests/test_numbered_outbound_worker_request.py
