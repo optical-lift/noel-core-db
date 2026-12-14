@@ -1547,16 +1547,35 @@ if [ "$native_plan_installation_probe" = true ]; then
   native_plan_transition_variant=consolidated
 fi
 
-# Exact merged Person/day migration candidate; signed read/fit witness only.
+# Exact merged Person/day migration candidates; signed witness only.
+if [ "$version" = 20261214024316 ] && [ "$person_day_arbitration_probe" != true ]; then
+  echo 'REFUSE nominal planning clone without exact signed witness' >&2; exit 2
+fi
 if [ "$person_day_arbitration_probe" = true ]; then
-  person_day_proof="$repo_root/candidates/atlas/atlas_person_day_arbitration_v1/validate_signed_person_day_arbitration.py"
-  if [ "$version" != 20261213205001 ] || [ "$lane" != atlas ] ||
-     [ "$(git -C candidate rev-parse HEAD)" != f99f970a3b25191f06ad764c599e4e646c25e021 ] ||
-     [ "$(basename "$candidate_migration")" != 20261213205001_atlas_person_day_arbitration_v1.sql ] ||
-     [ "$(git hash-object "$candidate_migration")" != e8796142cd9856dd01b4a07346d789c044f23011 ] ||
+  case "$version" in
+    20261213205001)
+      person_day_proof="$repo_root/candidates/atlas/atlas_person_day_arbitration_v1/validate_signed_person_day_arbitration.py"
+      person_day_head=f99f970a3b25191f06ad764c599e4e646c25e021
+      person_day_migration=20261213205001_atlas_person_day_arbitration_v1.sql
+      person_day_sql_blob=e8796142cd9856dd01b4a07346d789c044f23011
+      person_day_proof_blob=78e2dcccd75d9634a4b736eac9b6de7b8ae0c7ed
+      ;;
+    20261214024316)
+      person_day_proof="$repo_root/candidates/atlas/atlas_person_day_arbitration_v1/validate_signed_nominal_planning_connection.py"
+      person_day_head=cc2796388bc92542702672a80e82caab54efd306
+      person_day_migration=20261214024316_atlas_person_day_nominal_planning_connection_v1.sql
+      person_day_sql_blob=8dc3f681dc0e137412afe06eef5f22cbeff51ff2
+      person_day_proof_blob=9a91ac2f6e3073cd9fe02b32ee5303c3b05c960c
+      ;;
+    *) echo 'REFUSE unrecognized Person/day signed clone version' >&2; exit 2 ;;
+  esac
+  if [ "$lane" != atlas ] ||
+     [ "$(git -C candidate rev-parse HEAD)" != "$person_day_head" ] ||
+     [ "$(basename "$candidate_migration")" != "$person_day_migration" ] ||
+     [ "$(git hash-object "$candidate_migration")" != "$person_day_sql_blob" ] ||
      [ -z "$candidate_fixture" ] ||
      [ "$(git hash-object "$candidate_fixture")" != d20e7ae2e3180f65bba3986659b35953a0192d16 ] ||
-     [ "$(git hash-object "$person_day_proof")" != 78e2dcccd75d9634a4b736eac9b6de7b8ae0c7ed ] ||
+     [ "$(git hash-object "$person_day_proof")" != "$person_day_proof_blob" ] ||
      [ -n "$candidate_validation" ] ||
      [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ]; then
     echo 'REFUSE unpinned or privileged Person/day signed clone proof' >&2
@@ -4279,7 +4298,11 @@ if [ "$person_day_arbitration_probe" = true ]; then
   echo 'PASS signed Person/day correspondence and fit; disposable clone only'
 fi
 if [ "$person_day_arbitration_probe" = true ]; then
-  printf '\nSIGNED Person/day current-schema: genuine GoTrue sessions read exact active responsibility, preserve unknown duration, return known contiguous windows, enforce independent-Person isolation, and leave plan/Actual state unchanged.\n' >> "$artifacts_dir/summary.md"
+  if [ "$version" = 20261214024316 ]; then
+    printf '\nSIGNED nominal planning: genuine GoTrue reads, exact recorded estimate, competing nominal load, governed date-only placement and own-plan exclusion, independent-Person denial; no reservation or production release.\n' >> "$artifacts_dir/summary.md"
+  else
+    printf '\nSIGNED Person/day current-schema: genuine GoTrue sessions read exact active responsibility, preserve unknown duration, return known contiguous windows, enforce independent-Person isolation, and leave plan/Actual state unchanged.\n' >> "$artifacts_dir/summary.md"
+  fi
 fi
 if [ "$signed_native_work_release_probe" = true ]; then
   printf '\nSIGNED native Work editing/date/status: local independent GoTrue actors, original identity, stale edit, Result privacy, current plan and revoked seat all passed.\n' >> "$artifacts_dir/summary.md"

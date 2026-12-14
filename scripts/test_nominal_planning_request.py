@@ -1,0 +1,48 @@
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT=Path(__file__).resolve().parents[1]
+TITLE="Production schema validation request: Atlas Person/day nominal planning signed current-schema"
+FIELDS={
+ "diagnostic_scope":"atlas_person_day_nominal_planning_signed_clone_only_v1",
+ "release_lane":"atlas","production_target":"zirqkouammpwxlqfbsvf",
+ "candidate_sha":"cc2796388bc92542702672a80e82caab54efd306",
+ "migration_blob":"8dc3f681dc0e137412afe06eef5f22cbeff51ff2",
+ "fixture_blob":"d20e7ae2e3180f65bba3986659b35953a0192d16",
+ "proof_blob":"9a91ac2f6e3073cd9fe02b32ee5303c3b05c960c"
+}
+
+class NominalRequest(unittest.TestCase):
+ def run_request(self,fields=FIELDS,actor="optical-lift",extra=""):
+    source=(ROOT/".github/workflows/production-schema-clone-validation.yml").read_text()
+    start=source.index("          python3 - <<'PY'\n")+len("          python3 - <<'PY'\n")
+    end=source.index("\n          PY",start)
+    parser="\n".join(line[10:] if line.startswith("          ") else line for line in source[start:end].splitlines())
+    with tempfile.TemporaryDirectory() as temporary:
+        output=Path(temporary)/"github-output"
+        env=dict(os.environ,ISSUE_TITLE=TITLE,ISSUE_BODY="\n".join(f"{k}: {v}" for k,v in fields.items())+extra,
+                 REQUEST_ACTOR=actor,REPO_OWNER="optical-lift",GITHUB_OUTPUT=str(output))
+        run=subprocess.run(["python3","-c",parser],env=env,capture_output=True,text=True)
+        return run,output.read_text() if output.exists() else ""
+
+ def test_exact_request(self):
+    r,o=self.run_request()
+    self.assertEqual(r.returncode,0,r.stderr)
+    self.assertEqual(o,"migration_version=20261214024316\nrelease_lane=atlas\ncandidate_sha="+FIELDS["candidate_sha"]+"\nperson_day_arbitration_probe=1\n")
+
+ def test_wrong_actor_or_pin_refused(self):
+    for r,o in [self.run_request(actor="other"),self.run_request(fields=dict(FIELDS,proof_blob="0"*40)),
+                self.run_request(extra="\ncandidate_sha: "+"0"*40)]:
+        self.assertNotEqual(r.returncode,0)
+        self.assertEqual(o,"")
+
+ def test_harness_reuses_signed_runner_and_pins(self):
+    shell=(ROOT/"scripts/validate-production-schema-clone.sh").read_text()
+    for pin in ("20261213205001", "f99f970a3b25191f06ad764c599e4e646c25e021",
+                "20261214024316",FIELDS["candidate_sha"],FIELDS["migration_blob"],FIELDS["fixture_blob"],FIELDS["proof_blob"]):
+        self.assertIn(pin,shell)
+    self.assertIn("REFUSE nominal planning clone without exact signed witness",shell)
+    self.assertIn('python3 "$person_day_proof" --db-url "$database_url"',shell)

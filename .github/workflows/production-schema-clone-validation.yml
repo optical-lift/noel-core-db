@@ -582,6 +582,22 @@ jobs:
                   handle.write('person_day_arbitration_probe=1\n')
               raise SystemExit(0)
 
+          # Exact generated Person/day cumulative planning extension; same protected runner.
+          if title == 'Production schema validation request: Atlas Person/day nominal planning signed current-schema':
+              expected = {'diagnostic_scope':'atlas_person_day_nominal_planning_signed_clone_only_v1',
+                          'release_lane':'atlas','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'cc2796388bc92542702672a80e82caab54efd306',
+                          'migration_blob':'8dc3f681dc0e137412afe06eef5f22cbeff51ff2',
+                          'fixture_blob':'d20e7ae2e3180f65bba3986659b35953a0192d16',
+                          'proof_blob':'9a91ac2f6e3073cd9fe02b32ee5303c3b05c960c'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held signed nominal planning current-schema request required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=20261214024316\nrelease_lane=atlas\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+                  handle.write('person_day_arbitration_probe=1\n')
+              raise SystemExit(0)
+
           # Exact generated native Person planning installation candidate.
           # Each owner request selects one behavioral witness and one fresh clone.
           for (title_scope, witness, proof_blob) in (
