@@ -2879,6 +2879,19 @@ COMMIT;
 SQL
 fi
 
+# Exact nominal planning clone parity: the live read-only catalog and the
+# restored catalog (run 49203581096, artifact 16713851831) differ only by
+# direct anon/service_role EXECUTE on these two existing public wrappers.
+# Preserve the raw diagnostic above. Fail closed on any other source or ACL.
+if [ "$version" = 20261214024316 ] && [ "$person_day_arbitration_probe" = true ]; then
+  phase="nominal planning disposable exact wrapper ACL parity"
+  [[ "$database_url" == "postgresql://postgres:postgres@127.0.0.1:${local_database_port}/postgres" ]]
+  PGOPTIONS="-c nominal_planning.disposable_clone=true" \
+    psql "$database_url" -X -v ON_ERROR_STOP=1 \
+      -f "$repo_root/scripts/atlas-nominal-planning-disposable-acl-parity.sql" \
+      >"$artifacts_dir/nominal-planning-disposable-acl-parity.log" 2>&1
+fi
+
 # PRE1 TEST ONLY: inspect ALL local Atlas base table rows, including original
 # Work IDs, physical history, and associated metadata, before function-only DROP.
 # Snapshot is kept in the disposable runtime directory and never uploaded.
