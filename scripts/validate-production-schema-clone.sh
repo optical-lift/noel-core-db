@@ -294,6 +294,7 @@ signed_private_mp3_profile_probe=false
 signed_private_callback_executor_probe=false
 signed_private_callback_runtime_probe=false
 signed_radio_publication_probe=false
+signed_radio_completed_intake_probe=false
 signed_managed_completion_probe=false
 signed_worker_acquisition_probe=false
 signed_numbered_outbound_application_probe=false
@@ -698,6 +699,46 @@ if [ "$version" = 20261214034915 ] || [ "$(basename "$candidate_migration")" = 2
     >"$artifacts_dir/radio-source-preflight.log" 2>&1
   signed_radio_publication_probe=true
   echo 'PASS exact Radio signed package and local media/source preflight'
+  phase="preflight"
+fi
+
+# Exact held completed-production intake only. Existing Radio is restored
+# from the current schema, never reapplied. The scratch version cannot release.
+if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_radio_completed_intake_clone_only_v1[.]sql$ ]]; then
+  phase="held completed intake exact source and media preflight"
+  completed_root="$repo_root/candidate"
+  radio_worker_root="$repo_root/radio-worker-proof"
+  if [ "$lane" != shared ] ||
+     [ "$(basename "$candidate_migration")" != "${version}_shared_radio_completed_intake_clone_only_v1.sql" ] ||
+     [ "$(git -C "$completed_root" rev-parse HEAD)" != 3da12754d96b6824e5c56093e568dba97547cc36 ] ||
+     [ "$(git -C "$radio_worker_root" rev-parse HEAD)" != 9a39d1539ce8643798396b32f81e391497bc38e9 ] ||
+     [ -n "$candidate_fixture" ] || [ -z "$candidate_validation" ] ||
+     [ "$(git hash-object "$candidate_migration")" != dc4e30e80b3ff1868f3aa9d47a30cc4c39f8bb70 ] ||
+     [ "$(git hash-object "$candidate_validation")" != cc56dabcb26e3a1f577a303bb2a3f3e5c9f7bd85 ] ||
+     [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ] ||
+     [ "$(git hash-object "$completed_root/candidates/radio_completed_intake_v1/candidate.sql")" != dc4e30e80b3ff1868f3aa9d47a30cc4c39f8bb70 ] ||
+     [ "$(git hash-object "$completed_root/candidates/radio_completed_intake_v1/postconditions.sql")" != cc56dabcb26e3a1f577a303bb2a3f3e5c9f7bd85 ] ||
+     [ "$(git hash-object "$completed_root/scripts/verify-radio-completed-intake-signed.py")" != 6326faf090a48c268c2b0c0651085da3e8904944 ] ||
+     [ "$(git hash-object "$completed_root/host/moonwell/completed_original_verifier.py")" != 4a865c191367f910ca93a37c8996a00742849a70 ] ||
+     [ "$(git hash-object "$completed_root/host/moonwell/completed_media_verifier.py")" != 686df45cb1b975314e0daacc0de6abaff9883095 ] ||
+     [ "$(git hash-object "$completed_root/host/moonwell/session_store.py")" != 4611afb9f0084473de984b699fb717c790a22dc7 ] ||
+     [ "$(git hash-object "$completed_root/scripts/prepare-radio-signed-fixture-foundation.py")" != 0203cd7f1771228a95bab0ea2943dcc21a6e84ee ] ||
+     [ "$(git hash-object "$completed_root/scripts/prepare-radio-native-artifact-fixture.py")" != f9416744a57c227c6645c0a69133ba9677a2e7e9 ] ||
+     [ "$(git hash-object "$completed_root/scripts/validate-radio-publication-signed-http.py")" != 31deb85b1a6faa7e3c87b1c9f2b3c4310cce16f5 ] ||
+     [ "$(git hash-object "$completed_root/scripts/validate-atlas-c1-signed-http.py")" != 1b82e698705e473280f1fc55b0e762bce243effb ] ||
+     [ "$(git hash-object "$completed_root/candidates/radio_publication_circulation_v1/radio_online_release_written_retry_corrected_candidate.sql")" != 2bd472da68b0e2f12a3c543d1c6a44d69ef5beed ]; then
+    echo 'REFUSE unpinned completed intake clone or hosted credentials' >&2
+    exit 2
+  fi
+  command -v ffmpeg >/dev/null
+  command -v ffprobe >/dev/null
+  ffmpeg -hide_banner -encoders >"$artifacts_dir/radio-completed-codec.log" 2>&1
+  grep -q libmp3lame "$artifacts_dir/radio-completed-codec.log"
+  python3 -m py_compile "$completed_root/scripts/verify-radio-completed-intake-signed.py" \
+    "$completed_root/host/moonwell/completed_original_verifier.py" \
+    "$completed_root/host/moonwell/completed_media_verifier.py" \
+    >"$artifacts_dir/radio-completed-source.log" 2>&1
+  signed_radio_completed_intake_probe=true
   phase="preflight"
 fi
 
@@ -2168,7 +2209,7 @@ else:
     raise SystemExit("No bindable disposable database port found")
 PY
 )"
-python3 - "$project_dir/supabase/config.toml" "$local_database_port" "$version" <<'PY'
+python3 - "$project_dir/supabase/config.toml" "$local_database_port" "$version" "$signed_radio_completed_intake_probe" <<'PY'
 from pathlib import Path
 import re
 import sys
@@ -2177,10 +2218,14 @@ import uuid
 config_path = Path(sys.argv[1])
 port = int(sys.argv[2])
 version = sys.argv[3]
+completed_intake = sys.argv[4] == "true"
+if completed_intake and port == 55321:
+    raise SystemExit("Disposable DB port conflicts with fixed completed intake API port")
 text = config_path.read_text(encoding="utf-8")
 section = ""
 found_port = False
 found_identity = False
+found_completed_api_port = False
 out = []
 for line in text.splitlines(keepends=True):
     stripped = line.strip()
@@ -2192,7 +2237,12 @@ for line in text.splitlines(keepends=True):
     elif section == "[db]" and re.match(r'^port\s*=', stripped):
         line = f'port = {port}\n'
         found_port = True
+    elif completed_intake and section == "[api]" and re.match(r'^port\s*=', stripped):
+        line = 'port = 55321\n'
+        found_completed_api_port = True
     out.append(line)
+if completed_intake and not found_completed_api_port:
+    raise SystemExit("Exact reviewed completed intake API port not configured")
 if not found_port or not found_identity:
     raise SystemExit("Could not establish isolated local project ID and database port")
 config_path.write_text("".join(out), encoding="utf-8")
@@ -2223,7 +2273,7 @@ while [ "$startup_attempt" -le "$startup_max_attempts" ]; do
   elif [ "$signed_sk101_course_management_probe" = true ] || [ "$signed_sk101_admission_probe" = true ] || [ "$signed_sk101_draft_fence_probe" = true ] || [ "$signed_sk101_standing_management_probe" = true ]; then
     # Same disposable PostgreSQL/Auth/REST footprint as the existing signed Course proof.
     supabase start -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor >"$startup_log" 2>&1
-  elif [ "$signed_radio_publication_probe" = true ]; then
+  elif [ "$signed_radio_publication_probe" = true ] || [ "$signed_radio_completed_intake_probe" = true ]; then
     # Real local Auth, PostgREST, Storage and native worker/callback LOGIN only.
     supabase start -x realtime,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor >"$startup_log" 2>&1
   elif [ "$signed_private_callback_executor_probe" = true ] || [ "$signed_private_callback_runtime_probe" = true ]; then
@@ -4371,6 +4421,31 @@ assert data["signedCirculationJourney"]=="PASS"
 assert data["livePublication"] is False and data["playbackEvidence"] is False
 PY_RADIO_RECEIPT
   echo 'PASS corrected Radio native signed admission and circulation witness; disposable only'
+fi
+
+if [ "$signed_radio_completed_intake_probe" = true ]; then
+  phase="completed intake signed fictional institution foundation"
+  [[ "$database_url" == "postgresql://postgres:postgres@127.0.0.1:${local_database_port}/postgres" ]]
+  [[ "$local_database_port" =~ ^[0-9]{5}$ ]]
+  (( local_database_port >= 38000 && local_database_port <= 60999 ))
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema'" >"$artifacts_dir/radio-completed-reload.log" 2>&1
+  (cd "$project_dir"; python3 "$completed_root/scripts/prepare-radio-signed-fixture-foundation.py" \
+    --db-url "$database_url" --output "$runtime_dir/radio-completed-foundation.json") \
+    >"$artifacts_dir/radio-completed-foundation.log" 2>&1
+  grep -Fxq 'PASS signed fictional Person/institution foundation; native artifact admissions NOT executed' "$artifacts_dir/radio-completed-foundation.log"
+  phase="completed intake signed originals, private preview and media structure"
+  (cd "$project_dir"; python3 "$completed_root/scripts/verify-radio-completed-intake-signed.py" \
+    --db-url "$database_url" --foundation "$runtime_dir/radio-completed-foundation.json" \
+    --worker-source-root "$radio_worker_root" --output "$artifacts_dir/radio-completed-signed-receipt.json") \
+    >"$artifacts_dir/radio-completed-signed.log" 2>&1
+  python3 - "$artifacts_dir/radio-completed-signed-receipt.json" <<'PY_COMPLETED_RECEIPT'
+import json,sys
+with open(sys.argv[1]) as stream:
+    data=json.load(stream)
+assert data==dict(signedIntake="PASS",verifiedOriginals=13,chapterCount=43,classCount=6,
+    producerPreviewAssets=10,externalAdmission=False,browserAcceptance=False,livePublication=False)
+PY_COMPLETED_RECEIPT
+  echo 'PASS completed production signed intake and producer preview; disposable only'
 fi
 
 phase="candidate domain schema lint"
