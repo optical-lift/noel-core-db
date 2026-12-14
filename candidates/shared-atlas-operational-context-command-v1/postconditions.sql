@@ -224,15 +224,14 @@ BEGIN
    RAISE EXCEPTION 'Task removal readback found the removed canonical row';
  END IF;
 
- INSERT INTO atlas.households(id,principal_id,stable_key,name)
- VALUES(test_household_id,actor.principal_id,'atlas-task-validation-household-'||gen_random_uuid()::text,
-        'Operational Task Validation Household');
  linked_task_created:=atlas.create_atlas_task_initial_details_operation_core_v1(
    actor.user_id,actor.principal_id,task_text||' linked',current_date+5,source_key||':linked',NULL);
  linked_task_id:=(linked_task_created->'task'->>'id')::uuid;
  IF linked_task_id IS NULL THEN RAISE EXCEPTION 'Linked Task fixture creation failed'; END IF;
- INSERT INTO atlas.work_items(id,household_id,title,source_object_type,source_object_id)
- VALUES(gen_random_uuid(),test_household_id,'Task lifecycle restriction witness',
+ -- Nullable-household Work avoids inventing a signed Household Person while
+ -- still exercising the canonical Task source-link deletion guard.
+ INSERT INTO atlas.work_items(id,title,source_object_type,source_object_id)
+ VALUES(gen_random_uuid(),'Task lifecycle restriction witness',
         'personal_dated_task',linked_task_id);
  denied:=false;
  BEGIN
