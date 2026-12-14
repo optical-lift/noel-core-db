@@ -53,10 +53,10 @@ jobs:
           if title == 'Production schema validation request: Shared Radio completed intake signed clone':
               expected = {'diagnostic_scope':'shared_radio_completed_intake_clone_only_v1',
                           'release_lane':'shared','production_target':'zirqkouammpwxlqfbsvf',
-                          'candidate_sha':'4b2a958c4a37ed01ab6f82963441f382ef7a7672',
+                          'candidate_sha':'942f98523a25401b6471afba322f8ca9e22968a1',
                           'candidate_blob':'dc4e30e80b3ff1868f3aa9d47a30cc4c39f8bb70',
                           'postconditions_blob':'cc56dabcb26e3a1f577a303bb2a3f3e5c9f7bd85',
-                          'signed_witness_blob':'17953d760333de13ec2097e979224fef7c98f153'}
+                          'signed_witness_blob':'8b284d70777faa707f8d47f0932cf53bbc6b760e'}
               if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
                   raise SystemExit('Exact owner-held Radio completed intake authorization required')
               with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
@@ -1113,11 +1113,11 @@ jobs:
           set -euo pipefail
           if [[ "$MIGRATION_VERSION" == "held-radio-completed-intake" ]]; then
             test "$RELEASE_LANE" = shared
-            test "$(git -C candidate rev-parse HEAD)" = 4b2a958c4a37ed01ab6f82963441f382ef7a7672
+            test "$(git -C candidate rev-parse HEAD)" = 942f98523a25401b6471afba322f8ca9e22968a1
             test "$(git -C radio-worker-proof rev-parse HEAD)" = 9a39d1539ce8643798396b32f81e391497bc38e9
             test "$(git hash-object candidate/candidates/radio_completed_intake_v1/candidate.sql)" = dc4e30e80b3ff1868f3aa9d47a30cc4c39f8bb70
             test "$(git hash-object candidate/candidates/radio_completed_intake_v1/postconditions.sql)" = cc56dabcb26e3a1f577a303bb2a3f3e5c9f7bd85
-            test "$(git hash-object candidate/scripts/verify-radio-completed-intake-signed.py)" = 17953d760333de13ec2097e979224fef7c98f153
+            test "$(git hash-object candidate/scripts/verify-radio-completed-intake-signed.py)" = 8b284d70777faa707f8d47f0932cf53bbc6b760e
             test "$(git hash-object candidate/host/moonwell/completed_original_verifier.py)" = 4a865c191367f910ca93a37c8996a00742849a70
             test "$(git hash-object candidate/host/moonwell/completed_media_verifier.py)" = 686df45cb1b975314e0daacc0de6abaff9883095
             test "$(git hash-object candidate/host/moonwell/session_store.py)" = 4611afb9f0084473de984b699fb717c790a22dc7
