@@ -35,6 +35,9 @@ titus_institutional_classroom_matrix_root=""
 titus_scheduled_offering=false
 titus_offering_capacity_probe=false
 universal_recurrence_proof=false
+native_plan_installation_probe=false
+cumulative_installation_probe=false
+person_day_arbitration_probe=false
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -220,9 +223,6 @@ existing_person_capacity_lifecycle_probe=false
 existing_person_capacity_guard_correction_probe=false
 existing_person_capacity_guard_composed_probe=false
 native_plan_transition_variant=''
-native_plan_installation_probe=false
-cumulative_installation_probe=false
-person_day_arbitration_probe=false
 signed_native_work_release_probe=false
 signed_personal_task_amendment_probe=false
 signed_personal_task_progress_probe=false
