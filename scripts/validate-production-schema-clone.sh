@@ -1565,7 +1565,7 @@ if [ "$person_day_arbitration_probe" = true ]; then
       person_day_head=cc2796388bc92542702672a80e82caab54efd306
       person_day_migration=20261214024316_atlas_person_day_nominal_planning_connection_v1.sql
       person_day_sql_blob=8dc3f681dc0e137412afe06eef5f22cbeff51ff2
-      person_day_proof_blob=9a91ac2f6e3073cd9fe02b32ee5303c3b05c960c
+      person_day_proof_blob=3db7786baf788c9d2db8260bffa230011c1944eb
       ;;
     *) echo 'REFUSE unrecognized Person/day signed clone version' >&2; exit 2 ;;
   esac

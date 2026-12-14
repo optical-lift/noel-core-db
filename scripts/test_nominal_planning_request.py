@@ -12,7 +12,7 @@ FIELDS={
  "candidate_sha":"cc2796388bc92542702672a80e82caab54efd306",
  "migration_blob":"8dc3f681dc0e137412afe06eef5f22cbeff51ff2",
  "fixture_blob":"d20e7ae2e3180f65bba3986659b35953a0192d16",
- "proof_blob":"9a91ac2f6e3073cd9fe02b32ee5303c3b05c960c"
+ "proof_blob":"3db7786baf788c9d2db8260bffa230011c1944eb"
 }
 
 class NominalRequest(unittest.TestCase):
@@ -118,3 +118,30 @@ class NominalRequest(unittest.TestCase):
         self.assertIn(required,sql)
     for forbidden in ("GRANT EXECUTE","ALTER ROLE","CREATE OR REPLACE","CASCADE"):
         self.assertNotIn(forbidden,sql)
+
+ def test_signed_nominal_fixture_uses_admitted_decomposed_originals(self):
+    import hashlib
+    from pglast import parse_sql
+    witness=ROOT/"candidates/atlas/atlas_person_day_arbitration_v1/validate_signed_nominal_planning_connection.py"
+    data=witness.read_bytes()
+    self.assertEqual(hashlib.sha1(b"blob "+str(len(data)).encode()+b"\x00"+data).hexdigest(),FIELDS["proof_blob"])
+    source=data.decode()
+    compile(source,str(witness),"exec")
+    fixture=(ROOT/"validation/fixtures/20261029204551_atlas_work_self_assignment_native_v1.sql").read_bytes()
+    self.assertEqual(hashlib.sha1(b"blob "+str(len(fixture)).encode()+b"\x00"+fixture).hexdigest(),"fc8da3d425f2377b51fccfcc2c31d193359219f0")
+    suffix=fixture.decode().split("-- Candidate-specific original decomposition is composed onto the existing",1)[1]
+    self.assertEqual(len(parse_sql("-- Candidate-specific original decomposition is composed onto the existing"+suffix)),4)
+    for identity in ("000000000971","000000000972"):
+        self.assertIn(identity,suffix)
+        self.assertIn(identity,source)
+    setup=source.split("def setup_exact_responsibility_fixture(db):",1)[1].split("def rpc_status",1)[0]
+    self.assertIn("work_decomposition_groups",setup)
+    self.assertIn("INSERT INTO atlas.organization_memberships",setup)
+    self.assertIn("Responsibility must be established by actual signed RPC",setup)
+    self.assertIn("Placement must be established by actual signed RPC",setup)
+    for forbidden in ("INSERT INTO atlas.work_allocations","INSERT INTO atlas.work_execution_plans","set_config("):
+        self.assertNotIn(forbidden,setup)
+        self.assertNotIn(forbidden,suffix)
+    self.assertIn("Existing owner-authorized responsibility setup must pass: ",source)
+    self.assertIn("Signed competing original placement: ",source)
+    self.assertIn("Existing authorized date-only writer: ",source)
