@@ -5,7 +5,7 @@ Requires an independently approved current-schema clone; apply integration.sql a
 postconditions.sql, then the existing fictional claim fixture. No fake JWTs.
 Never run against production, remote API, or a nonempty user-data clone.
 """
-import argparse,importlib.util,json,re,subprocess,uuid
+import argparse,importlib.util,json,re,subprocess,uuid,os,sys
 from pathlib import Path
 HERE=Path(__file__).resolve().parent
 ROOT=HERE.parents[1]
@@ -14,7 +14,15 @@ w=importlib.util.module_from_spec(spec);spec.loader.exec_module(w)
 c1=w.c1
 def check(ok,why):
  if not ok:raise AssertionError(why)
-def sql(db,q):return c1.sql(db,q)
+def sql(db,q):
+ result=subprocess.run(["psql",db,"-X","-A","-t","-v","ON_ERROR_STOP=1","-v","VERBOSITY=verbose","-c",q],capture_output=True,text=True)
+ if result.returncode:
+  # Keep server diagnostics local; never echo the connection string or SQL text.
+  detail=result.stderr.strip()
+  detail=re.sub(r"postgres(?:ql)?://[^\s'\"]+","[local-db-url-redacted]",detail)
+  print("psql failed; exit="+str(result.returncode)+"\n"+detail,file=sys.stderr,flush=True)
+  raise RuntimeError("Local SQL failed; see private diagnostic log")
+ return result.stdout.strip()
 def count(db,t):return sql(db,"select count(*) from "+t)
 def yes(api,key,token,name,args):
  status,out=w.rpc(api,key,token,name,args)
@@ -46,7 +54,25 @@ def main():
  # A distinct fifth active applicant, not any existing Person in the fixture.
  applicant="e5200000-0000-4000-8000-000000000009"
  address="atlas-c1-pilot-new@example.invalid"
+ reviewer="e5200000-0000-4000-8000-000000000006"
+ reviewer_person="e5200000-0000-4000-8000-000000000107"
  sql(db,f"""
+ insert into auth.users(id,aud,role,instance_id,email,encrypted_password,email_confirmed_at,created_at,updated_at,
+ confirmation_token,recovery_token,email_change,email_change_token_new,email_change_token_current,phone_change,phone_change_token,reauthentication_token,
+ raw_app_meta_data,raw_user_meta_data)
+ values('{reviewer}','authenticated','authenticated','00000000-0000-0000-0000-000000000000',
+ 'atlas-c1-pilot-reviewer@example.invalid',extensions.crypt('{c1.PASSWORD}',extensions.gen_salt('bf')),now(),now(),now(),
+ '','','','','','','','','{{"provider":"email","providers":["email"]}}','{{}}');
+ insert into auth.identities(id,provider_id,user_id,identity_data,provider,created_at,updated_at)
+ values(gen_random_uuid(),'atlas-c1-pilot-reviewer@example.invalid','{reviewer}',
+ jsonb_build_object('sub','{reviewer}','email','atlas-c1-pilot-reviewer@example.invalid'),'email',now(),now());
+ insert into reality.entities(id,stable_key,entity_kind,display_name,identity_state)
+ values('{reviewer_person}','atlas-c1-pilot-reviewer','person','Fictional Pilot Reviewer','canonical');
+ insert into atlas.people(id,display_name,status) values('{reviewer_person}','Fictional Pilot Reviewer','active');
+ insert into reality.auth_person_bindings(auth_user_id,person_entity_id,binding_state,binding_basis)
+ values('{reviewer}','{reviewer_person}','active','{{"cloneFixture":true}}');
+ insert into atlas.implementation_practitioners(human_user_id,authorization_basis)
+ values('{reviewer}','{{"fixture":"canonical fictional practitioner"}}');
  insert into auth.users(id,aud,role,instance_id,email,encrypted_password,email_confirmed_at,created_at,updated_at,
  confirmation_token,recovery_token,email_change,email_change_token_new,email_change_token_current,phone_change,phone_change_token,reauthentication_token,
  raw_app_meta_data,raw_user_meta_data)
@@ -55,8 +81,6 @@ def main():
  '','','','','','','','','{{"provider":"email","providers":["email"]}}','{{}}');
  insert into auth.identities(id,provider_id,user_id,identity_data,provider,created_at,updated_at)
  values(gen_random_uuid(),'{address}','{applicant}',jsonb_build_object('sub','{applicant}','email','{address}'),'email',now(),now());
- insert into atlas.implementation_practitioners(human_user_id,authorization_basis)
- values('{c1.OWNER}','{{"fixture":"independent fictional practitioner"}}');
  notify pgrst,'reload schema';
  """)
  recipient,claims=c1.sign_in(api,key,"pilot-new")
@@ -71,7 +95,7 @@ def main():
  approval=str(uuid.uuid4())
  case=json.loads(sql(db,f"""select atlas.prepare_first_time_person_admission_internal_v1(
  '{approval}','clone-only:fictional-approval','clone-only:separate fictional identity',
- '{applicant}','Fictional Pilot Contractor','{c1.OWNER}','e5200000-0000-4000-8000-000000000101',
+ '{applicant}','Fictional Pilot Contractor','{reviewer}','{reviewer_person}',
  'verified_video_call',now()+interval '1 day')"""))["caseId"]
  check(yes(api,key,recipient,discover,{}).get("admission",{}).get("caseId")==case,"Ordinary sign-in did not discover own case")
  check(yes(api,key,signed["outsider"],discover,{}).get("state")=="none","Foreign case disclosed")
