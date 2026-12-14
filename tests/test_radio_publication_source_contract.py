@@ -18,6 +18,25 @@ class RadioPublicationSourceContract(unittest.TestCase):
         cls.operator = OPERATOR.read_text(encoding="utf-8")
         cls.postconditions = POSTCONDITIONS.read_text(encoding="utf-8")
 
+    def test_online_release_exact_transaction_and_postconditions(self):
+        import hashlib
+        from pglast import ast
+        source = (CANDIDATE.parent / "radio_online_release_candidate.sql").read_bytes()
+        self.assertTrue(source.startswith(b"BEGIN;\n"))
+        self.assertTrue(source.endswith(b"COMMIT;\n"))
+        body = source[len(b"BEGIN;\n"):-len(b"COMMIT;\n")]
+        self.assertEqual(hashlib.sha1(b"blob "+str(len(body)).encode()+b"\0"+body).hexdigest(),"e9c3e7c4a9ca05d89adc047417581ce1b766953d")
+        parsed = parse_sql(source.decode())
+        transactions = [i for i,statement in enumerate(parsed) if isinstance(statement.stmt,ast.TransactionStmt)]
+        self.assertEqual(transactions,[0,len(parsed)-1])
+        post = (CANDIDATE.parent / "radio_online_release_postconditions.sql").read_text()
+        self.assertGreater(len(parse_sql(post)),0)
+        functions = re.findall(r"CREATE (?:OR REPLACE )?FUNCTION (public\.titus_[a-z0-9_]+)\((.*?)\)\s*RETURNS",body.decode(),re.S|re.I)
+        expected = {name+"("+",".join(part.split()[1] for part in args.split(",") if part.strip())+")" for name,args in functions}
+        actual = set(re.findall(r"'(public\.titus_[a-z0-9_]+\([^']*\))'",post.split("DO $radio_online_release$",1)[1]))
+        self.assertEqual(expected,actual)
+        self.assertEqual(len(actual),24)
+
     def test_postgresql_outer_sql_parses(self):
         self.assertGreater(len(parse_sql(self.sql)), 0)
 
