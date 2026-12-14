@@ -2304,6 +2304,7 @@ psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$roles_dump" \
 # self-grant pattern, not broad persistent membership grants.
 phase="prepare disposable worker-owner restore membership"
 worker_restore_grant=false
+restore_schema_input="$schema_clone"
 if grep -Eq '(OWNER TO|SET ROLE)[[:space:]]+"?transcript_core_outbound_job_writer_v1"?[[:space:]]*;' "$schema_clone"; then
   [[ "$database_url" == "postgresql://postgres:postgres@127.0.0.1:${local_database_port}/postgres" ]]
   [[ "$local_database_port" =~ ^[0-9]+$ ]]
@@ -2331,10 +2332,13 @@ END
 $worker_owner_restore$;
 SQL
   worker_restore_grant=true
+  phase="prepare disposable worker-owner schema creation grants"
+  restore_schema_input="$runtime_dir/production-user-schema-worker-restore.sql"
+  python3 "$repo_root/scripts/prepare-worker-owner-schema-restore.py" "$schema_clone" "$restore_schema_input"
 fi
 
 phase="production user-schema restore"
-psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$schema_clone" \
+psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$restore_schema_input" \
   >"$artifacts_dir/restore-schema.log" 2>&1
 
 if [ "$worker_restore_grant" = true ]; then
@@ -2342,6 +2346,11 @@ if [ "$worker_restore_grant" = true ]; then
   psql "$database_url" -X -v ON_ERROR_STOP=1 >>"$artifacts_dir/restore-role-memberships.log" 2>&1 <<'SQL'
 DO $worker_owner_cleanup$
 BEGIN
+ -- Restore only the two schema CREATE permissions used for ownership transfer.
+ REVOKE CREATE ON SCHEMA transcript_core,transcript_core_worker_v1 FROM transcript_core_outbound_job_writer_v1;
+ IF has_schema_privilege('transcript_core_outbound_job_writer_v1','transcript_core','CREATE')
+ OR has_schema_privilege('transcript_core_outbound_job_writer_v1','transcript_core_worker_v1','CREATE')
+ THEN RAISE EXCEPTION 'Worker owner schema CREATE boundary not restored'; END IF;
  EXECUTE 'REVOKE transcript_core_outbound_job_writer_v1 FROM postgres GRANTED BY postgres';
  IF NOT EXISTS (SELECT 1 FROM pg_auth_members
     WHERE roleid='transcript_core_outbound_job_writer_v1'::regrole AND member='postgres'::regrole

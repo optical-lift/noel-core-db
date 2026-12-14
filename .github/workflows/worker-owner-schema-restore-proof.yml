@@ -1,0 +1,47 @@
+name: Disposable worker owner restore proof
+on:
+  pull_request:
+    paths:
+      - 'scripts/validate-production-schema-clone.sh'
+      - 'scripts/prepare-worker-owner-schema-restore.py'
+      - 'tests/test_worker_owner_schema_restore.py'
+      - '.github/workflows/worker-owner-schema-restore-proof.yml'
+permissions:
+  contents: read
+jobs:
+  pg17-restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: restore_test_admin
+          POSTGRES_PASSWORD: fictional-local-admin
+          POSTGRES_DB: postgres
+        ports:
+          - 38417:5432
+        options: >-
+          --health-cmd "pg_isready -U restore_test_admin -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Prepare fictional non-superuser restore login and exact membership
+        run: |
+          set -euo pipefail
+          psql 'postgresql://restore_test_admin:fictional-local-admin@127.0.0.1:38417/postgres' -X -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE postgres LOGIN NOSUPERUSER NOINHERIT CREATEROLE PASSWORD 'postgres';
+          ALTER DATABASE postgres OWNER TO postgres;
+          CREATE ROLE transcript_core_outbound_job_writer_v1 NOLOGIN NOSUPERUSER NOINHERIT NOBYPASSRLS;
+          GRANT transcript_core_outbound_job_writer_v1 TO postgres WITH ADMIN TRUE, INHERIT FALSE, SET FALSE;
+          SQL
+      - name: Execute actual disposable restore block and ACL parity checks
+        env:
+          WORKER_RESTORE_PG17: '1'
+        run: |
+          bash -n scripts/validate-production-schema-clone.sh
+          python3 tests/test_worker_owner_schema_restore.py -v
