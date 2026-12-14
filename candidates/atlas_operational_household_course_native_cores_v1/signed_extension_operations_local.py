@@ -220,11 +220,18 @@ def main():
     household_id = uid()
     principal_member = uid()
     linked_member = uid()
+    foreign_household, foreign_member, foreign_course = uid(), uid(), uid()
     sql(f"""INSERT INTO atlas.households(id,principal_id,stable_key,name)
       VALUES('{household_id}','{person(201)}','fictional-http-household','Fictional HTTP Home');
       INSERT INTO atlas.household_members(id,household_id,user_id,display_name,household_role,active)
       VALUES('{principal_member}','{household_id}','{person(1)}','Owner','principal',true),
-      ('{linked_member}','{household_id}','{person(2)}','Linked Fictional Person','member',true)""")
+      ('{linked_member}','{household_id}','{person(2)}','Linked Fictional Person','member',true);
+      INSERT INTO atlas.households(id,principal_id,stable_key,name)
+      VALUES('{foreign_household}','{person(202)}','fictional-foreign-household','Foreign Fictional Home');
+      INSERT INTO atlas.household_members(id,household_id,user_id,display_name,household_role,active)
+      VALUES('{foreign_member}','{foreign_household}',NULL,'Foreign Member','member',true);
+      INSERT INTO atlas.teaching_courses(id,course_key,name,status,created_by_person_entity_id,created_by_auth_user_id,create_request_id)
+      VALUES('{foreign_course}','fictional-foreign-course','Foreign Fictional Course','active','{person(102)}','{person(2)}',gen_random_uuid())""")
     household_reader = "shared_atlas_household_members_read_service_v1"
     course_reader = "shared_atlas_private_course_catalog_service_v1"
     h_args = {"p_token_hash": anchor_hash}
@@ -241,6 +248,8 @@ def main():
     courses = srv(course_reader, h_args)
     check(household.get("ok") is True and isinstance(household.get("members"), list), "Household reader")
     check(isinstance(courses.get("courses"), list), "Course reader")
+    check(all(m["id"] != foreign_member for m in household["members"]), "no foreign Household member exposure")
+    check(all(c["courseId"] != foreign_course for c in courses["courses"]), "no foreign Course exposure")
     status = rpc("shared_atlas_operational_extensions_status_self_v1", {})
     groups = {g["group"]:g["state"] for g in status["groups"]}
     check(groups == {"household_members":"authorized", "private_courses":"authorized"}, "signed extension status")
@@ -250,6 +259,8 @@ def main():
       "ATLAS_LOCAL_API_URL":api,
       "ATLAS_LOCAL_PRINCIPAL_MEMBER":principal_member,
       "ATLAS_LOCAL_LINKED_MEMBER":linked_member,
+      "ATLAS_LOCAL_FOREIGN_MEMBER":foreign_member,
+      "ATLAS_LOCAL_FOREIGN_COURSE":foreign_course,
       "ATLAS_LOCAL_OWNER_PERSON":person(101),
       "ATLAS_LOCAL_OWNER_USER":person(1)}
     if args.sk101_coexistence:
