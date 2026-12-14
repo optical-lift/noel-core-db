@@ -4,8 +4,8 @@ import os, pathlib, shutil, subprocess, tempfile
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 source=(ROOT/"scripts/validate-production-schema-clone.sh").read_text()
 selector=source[source.index("signed_neim_musician_probe=false"):source.index("signed_http_probe=false")]
-names=["shared_neim_person_presence_v1","shared_neim_band_v1","shared_neim_band_rehearsal_v1"]
-receipts=["PASS: genuine signed OAuth self presence (local issuer restored; canonical Person schema)","PASS: genuine signed OAuth standing Band (local issuer restored; canonical Person schema)","PASS: genuine signed OAuth Band rehearsal v1 (local issuer restored; canonical Person schema)"]
+names=["shared_neim_person_presence_v1","shared_neim_band_v1","shared_neim_band_rehearsal_v1","shared_neim_band_continuity_v1"]
+receipts=["PASS: genuine signed OAuth self presence (local issuer restored; canonical Person schema)","PASS: genuine signed OAuth standing Band (local issuer restored; canonical Person schema)","PASS: genuine signed OAuth Band rehearsal v1 (local issuer restored; canonical Person schema)","PASS: genuine signed OAuth Band continuity v1 (local issuer restored; canonical Person schema)"]
 def run(root,sql,post,fixture="",lane="shared"):
     cmd=selector+'\nprintf "%s\\n" "$signed_neim_musician_probe" "$signed_neim_standing_probe" "${neim_standing_receipt:-}"'
     env={**os.environ,"repo_root":str(root),"candidate_migration":str(sql),"candidate_validation":str(post),"candidate_fixture":fixture,"lane":lane}
