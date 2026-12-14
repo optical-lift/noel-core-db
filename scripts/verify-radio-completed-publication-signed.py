@@ -438,7 +438,7 @@ def main():
     a.output.write_text(json.dumps(dict(signedCompletedCirculation="PASS",verifiedOriginals=13,
         chapterCount=43,classCount=6,producerPreviewAssets=10,listenerPresentationAssets=10,
         subscriptionEnding=True,rightRevocation=True,livePublication=False,browserAcceptance=False,
-        offlineAuthorization=False,playbackEvidence=False))+"\\n")
+        offlineAuthorization=False,playbackEvidence=False))+"\n")
     print("PASS fictional signed completed-original circulation, exact bytes and revocation; NOT browser or offline acceptance")
 if __name__=="__main__":
     main()
