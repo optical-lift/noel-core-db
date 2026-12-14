@@ -2595,6 +2595,117 @@ if { [ "$signed_native_original_work_comments_probe" = true ] &&
       >"$artifacts_dir/w07-direct-rest-acl-parity.log" 2>&1
 fi
 
+# Same released Storage-policy restoration used by the signed callback proofs.
+# Radio alters the installed restrictive listening policy, so its clone needs
+# the exact released baseline BEFORE candidate DDL, not after installation.
+restore_released_native_storage_policies() {
+  # Supabase-managed storage.objects policies are intentionally absent from the
+  # production USER-schema-only dump. These eight existing released policies
+  # must be restored from their ORIGINAL immutable Noel SQL SOURCE, into this
+  # disposable local PostgreSQL clone ONLY, before invoking the unchanged
+  # canonical signed Storage/GoTrue fixture. Do not forge permissions or
+  # weaken the signed precondition. Refuse any altered source/shape.
+  phase="restore exact released native Storage policy parity in disposable clone only"
+  listening_generated_source="$repo_root/candidates/shared-listening-delivery-artifact-v1/generated_listening_storage_candidate.sql"
+  listening_original_source="$repo_root/candidates/shared-listening-delivery-artifact-v1/manuscript_original_registration_candidate.sql"
+  if [ "$(git hash-object "$listening_generated_source")" != 106268970a69c33c5a8d30d737e5d98af807ccfa ] ||
+     [ "$(git hash-object "$listening_original_source")" != de89478c094719912a9ac145af28e01186584c32 ]; then
+    echo 'REFUSE noncanonical native Storage policy source on callback clone.' >&2
+    exit 2
+  fi
+  python3 - "$listening_generated_source" "$listening_original_source" \
+    "$artifacts_dir/private-callback-existing-storage-policy-parity.sql" <<'PY_CALLBACK_EXISTING_STORAGE_POLICIES'
+import pathlib
+import re
+import sys
+
+generated, original, output = map(pathlib.Path, sys.argv[1:])
+names = (
+  "transcript_core_listening_render_insert_v1",
+  "transcript_core_listening_render_read_guard_v1",
+  "transcript_core_listening_render_update_guard_v1",
+  "transcript_core_listening_render_delete_guard_v1",
+  "transcript_core_manuscript_original_insert_guard_v1",
+  "transcript_core_manuscript_original_read_guard_v1",
+  "transcript_core_manuscript_original_update_guard_v1",
+  "transcript_core_manuscript_original_delete_guard_v1",
+)
+statements = []
+found = []
+for source in (generated, original):
+    content = source.read_text()
+    matches = list(re.finditer(
+        r"^CREATE POLICY ([a-z][a-z0-9_]*) ON storage[.]objects\s+([\s\S]*?);",
+        content, re.MULTILINE))
+    if len(matches) != 4 or content.count("CREATE POLICY ") != 4:
+        raise SystemExit("REFUSE changed original native Storage policy statement count")
+    for match in matches:
+        found.append(match.group(1))
+        statements.append(match.group(0))
+if tuple(found) != names or len(set(found)) != 8:
+    raise SystemExit("REFUSE altered original native Storage policy identity/order")
+
+escaped_names = ",".join("'" + name + "'" for name in names)
+# The source copy has NO DROP, no broad grant and no synthetic substitute.
+# Production's original eight policies are checked below by exact pg_policies
+# structural fingerprint, not merely by counting their names.
+sql = (
+    "BEGIN;\n"
+    "DO $policy_preflight$\nBEGIN\n"
+    " IF (SELECT count(*) FROM pg_policies WHERE schemaname='storage' "
+    "AND tablename='objects' AND (policyname LIKE "
+    "'transcript_core_listening_render_%_v1' OR policyname LIKE "
+    "'transcript_core_manuscript_original_%_v1')) <> 0 THEN\n"
+    "  RAISE EXCEPTION 'Existing clone Storage policies require reconciliation';\n"
+    " END IF;\n"
+    " IF (SELECT relrowsecurity FROM pg_class WHERE oid='storage.objects'::regclass) "
+    "IS DISTINCT FROM true THEN\n"
+    "  RAISE EXCEPTION 'Storage objects RLS must already be enabled';\n"
+    " END IF;\n"
+    "END $policy_preflight$;\n"
+    + "\n".join(statements) + "\n"
+    "DO $policy_postcondition$\nDECLARE actual text;\nBEGIN\n"
+    " IF (SELECT count(*) FROM pg_policies WHERE schemaname='storage' "
+    "AND tablename='objects' AND policyname IN (" + escaped_names +
+    ")) <> 8 THEN\n"
+    "  RAISE EXCEPTION 'Exact released native Storage policies missing';\n"
+    " END IF;\n"
+    " SELECT md5(string_agg(jsonb_build_object("
+    "'name',policyname,'cmd',cmd,'roles',roles,'permissive',permissive,"
+    "'qual',qual,'with_check',with_check)::text, E'\\n' ORDER BY policyname)) "
+    "INTO actual FROM pg_policies WHERE schemaname='storage' "
+    "AND tablename='objects' AND policyname IN (" + escaped_names + ");\n"
+    " IF actual IS DISTINCT FROM 'd3ba560a91e6c042fc1c8601d6df08c1' THEN\n"
+    "  RAISE EXCEPTION 'Clone Storage policy structure differs from read-only "
+    "production eight-policy fingerprint';\n"
+    " END IF;\n"
+    "END $policy_postcondition$;\n"
+    "COMMIT;\n"
+)
+output.write_text(sql)
+PY_CALLBACK_EXISTING_STORAGE_POLICIES
+  psql "$database_url" -X -v ON_ERROR_STOP=1 \
+    -f "$artifacts_dir/private-callback-existing-storage-policy-parity.sql" \
+    >"$artifacts_dir/private-callback-storage-policy-parity.log" 2>&1
+}
+
+if [ "$version" = 20261214020139 ] || [ "$(basename "$candidate_migration")" = 20261214020139_shared_radio_publication_circulation_v1.sql ]; then
+  if [ "$version" != 20261214020139 ] || [ "$lane" != shared ] ||
+     [ "$(basename "$candidate_migration")" != 20261214020139_shared_radio_publication_circulation_v1.sql ] ||
+     [ "$(git -C candidate rev-parse HEAD)" != 920cc97aa3fb28bf1af159352838722ba79af332 ] ||
+     [ "$(git hash-object "$candidate_migration")" != a998a24b2063e4fccc1c6c1c6f534402c3c74ba7 ] ||
+     [ -z "$candidate_validation" ] ||
+     [ "$(git hash-object "$candidate_validation")" != 9eb034153fd4c935959c9b329ee5ecbb53ff32a1 ] ||
+     [ -n "$candidate_fixture" ] ||
+     [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ] ||
+     [[ "$database_url" != "postgresql://postgres:postgres@127.0.0.1:${local_database_port}/postgres" ]] ||
+     [[ ! "$local_database_port" =~ ^[0-9]{5}$ ]] ||
+     [ "$local_database_port" -lt 38000 ] || [ "$local_database_port" -ge 61000 ]; then
+    echo 'REFUSE Radio Storage parity without exact local numbered package' >&2; exit 2
+  fi
+  restore_released_native_storage_policies
+fi
+
 phase="baseline domain schema lint"
 run_lint baseline
 
@@ -3962,94 +4073,7 @@ fi
 
 
 if [ "$signed_private_callback_executor_probe" = true ] || [ "$signed_private_callback_runtime_probe" = true ]; then
-  # Supabase-managed storage.objects policies are intentionally absent from the
-  # production USER-schema-only dump. These eight existing released policies
-  # must be restored from their ORIGINAL immutable Noel SQL SOURCE, into this
-  # disposable local PostgreSQL clone ONLY, before invoking the unchanged
-  # canonical signed Storage/GoTrue fixture. Do not forge permissions or
-  # weaken the signed precondition. Refuse any altered source/shape.
-  phase="restore exact released native Storage policy parity in disposable clone only"
-  listening_generated_source="$repo_root/candidates/shared-listening-delivery-artifact-v1/generated_listening_storage_candidate.sql"
-  listening_original_source="$repo_root/candidates/shared-listening-delivery-artifact-v1/manuscript_original_registration_candidate.sql"
-  if [ "$(git hash-object "$listening_generated_source")" != 106268970a69c33c5a8d30d737e5d98af807ccfa ] ||
-     [ "$(git hash-object "$listening_original_source")" != de89478c094719912a9ac145af28e01186584c32 ]; then
-    echo 'REFUSE noncanonical native Storage policy source on callback clone.' >&2
-    exit 2
-  fi
-  python3 - "$listening_generated_source" "$listening_original_source" \
-    "$artifacts_dir/private-callback-existing-storage-policy-parity.sql" <<'PY_CALLBACK_EXISTING_STORAGE_POLICIES'
-import pathlib
-import re
-import sys
-
-generated, original, output = map(pathlib.Path, sys.argv[1:])
-names = (
-  "transcript_core_listening_render_insert_v1",
-  "transcript_core_listening_render_read_guard_v1",
-  "transcript_core_listening_render_update_guard_v1",
-  "transcript_core_listening_render_delete_guard_v1",
-  "transcript_core_manuscript_original_insert_guard_v1",
-  "transcript_core_manuscript_original_read_guard_v1",
-  "transcript_core_manuscript_original_update_guard_v1",
-  "transcript_core_manuscript_original_delete_guard_v1",
-)
-statements = []
-found = []
-for source in (generated, original):
-    content = source.read_text()
-    matches = list(re.finditer(
-        r"^CREATE POLICY ([a-z][a-z0-9_]*) ON storage[.]objects\s+([\s\S]*?);",
-        content, re.MULTILINE))
-    if len(matches) != 4 or content.count("CREATE POLICY ") != 4:
-        raise SystemExit("REFUSE changed original native Storage policy statement count")
-    for match in matches:
-        found.append(match.group(1))
-        statements.append(match.group(0))
-if tuple(found) != names or len(set(found)) != 8:
-    raise SystemExit("REFUSE altered original native Storage policy identity/order")
-
-escaped_names = ",".join("'" + name + "'" for name in names)
-# The source copy has NO DROP, no broad grant and no synthetic substitute.
-# Production's original eight policies are checked below by exact pg_policies
-# structural fingerprint, not merely by counting their names.
-sql = (
-    "BEGIN;\n"
-    "DO $policy_preflight$\nBEGIN\n"
-    " IF (SELECT count(*) FROM pg_policies WHERE schemaname='storage' "
-    "AND tablename='objects' AND (policyname LIKE "
-    "'transcript_core_listening_render_%_v1' OR policyname LIKE "
-    "'transcript_core_manuscript_original_%_v1')) <> 0 THEN\n"
-    "  RAISE EXCEPTION 'Existing clone Storage policies require reconciliation';\n"
-    " END IF;\n"
-    " IF (SELECT relrowsecurity FROM pg_class WHERE oid='storage.objects'::regclass) "
-    "IS DISTINCT FROM true THEN\n"
-    "  RAISE EXCEPTION 'Storage objects RLS must already be enabled';\n"
-    " END IF;\n"
-    "END $policy_preflight$;\n"
-    + "\n".join(statements) + "\n"
-    "DO $policy_postcondition$\nDECLARE actual text;\nBEGIN\n"
-    " IF (SELECT count(*) FROM pg_policies WHERE schemaname='storage' "
-    "AND tablename='objects' AND policyname IN (" + escaped_names +
-    ")) <> 8 THEN\n"
-    "  RAISE EXCEPTION 'Exact released native Storage policies missing';\n"
-    " END IF;\n"
-    " SELECT md5(string_agg(jsonb_build_object("
-    "'name',policyname,'cmd',cmd,'roles',roles,'permissive',permissive,"
-    "'qual',qual,'with_check',with_check)::text, E'\\n' ORDER BY policyname)) "
-    "INTO actual FROM pg_policies WHERE schemaname='storage' "
-    "AND tablename='objects' AND policyname IN (" + escaped_names + ");\n"
-    " IF actual IS DISTINCT FROM 'd3ba560a91e6c042fc1c8601d6df08c1' THEN\n"
-    "  RAISE EXCEPTION 'Clone Storage policy structure differs from read-only "
-    "production eight-policy fingerprint';\n"
-    " END IF;\n"
-    "END $policy_postcondition$;\n"
-    "COMMIT;\n"
-)
-output.write_text(sql)
-PY_CALLBACK_EXISTING_STORAGE_POLICIES
-  psql "$database_url" -X -v ON_ERROR_STOP=1 \
-    -f "$artifacts_dir/private-callback-existing-storage-policy-parity.sql" \
-    >"$artifacts_dir/private-callback-storage-policy-parity.log" 2>&1
+  restore_released_native_storage_policies
   if [ "$signed_private_callback_runtime_probe" = true ]; then
     # No postgres-to-executor SET fixture: authenticate as the actual runtime
     # role using the helper's in-memory, loopback-only disposable credential.
