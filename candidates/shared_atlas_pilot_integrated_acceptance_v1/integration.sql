@@ -290,7 +290,7 @@ REVOKE ALL ON FUNCTION public.next_first_time_person_admission_self_api_v1() FRO
 GRANT EXECUTE ON FUNCTION public.next_first_time_person_admission_self_api_v1() TO authenticated;
 COMMIT;
 
--- EXACT SOURCE PR 3743 ecf12e75437be672cf3f96c6e25b3286ff748258
+-- EXACT SOURCE PR 3743 9cf2b92ab80e4c0603bca453dcd747e67dd57eda
 -- HELD SOURCE ONLY: no live admission or migration authority.
 -- Reuse atlas.implementation_cases; this is not Ledger activation or identity birth.
 BEGIN;
@@ -827,8 +827,7 @@ AS $function$
 declare v_provider_key text:=lower(btrim(coalesce(p_provider_key,''))); v_display_label text:=btrim(coalesce(p_display_label,'')); v_id uuid;
 begin
   if auth.uid() is null then raise exception 'Atlas authentication required.' using errcode='42501'; end if;
-  if v_provider_key='' or v_provider_key !~ '^[a-z0-9][a-z0-9_:-]{0,79}
- then raise exception 'Valid provider key required.' using errcode='22023'; end if;
+  if v_provider_key='' or v_provider_key !~ '^[a-z0-9][a-z0-9_:-]{0,79}$' then raise exception 'Valid provider key required.' using errcode='22023'; end if;
   if v_display_label='' or char_length(v_display_label)>160 then raise exception 'Source label required.' using errcode='22023'; end if;
   if p_metadata is null or jsonb_typeof(p_metadata)<>'object' then raise exception 'Metadata must be a JSON object.' using errcode='22023'; end if;
   if not exists (select 1 from atlas.implementation_case_participants sponsor join atlas.implementation_cases c on c.id=sponsor.implementation_case_id where sponsor.implementation_case_id=p_implementation_case_id and sponsor.relationship_kind='setup_sponsor' and sponsor.active and sponsor.human_user_id=auth.uid() and c.state not in ('closed','cancelled') and c.case_origin<>'institutional_pilot') then raise exception 'Active setup-sponsor relationship required.' using errcode='42501'; end if;
