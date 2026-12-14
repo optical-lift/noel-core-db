@@ -2195,7 +2195,9 @@ import socket
 # A successful connect_ex is not a reliable host-port reservation: another
 # Docker bridge can bind 0.0.0.0 while no local listener answers 127.0.0.1.
 # Randomized candidates reduce cross-job races; try a real wildcard bind.
-ports=[p for p in range(38000, 61000) if p != 55321]
+ports=list(range(38000, 61000))
+# Reserve the reviewed completed-intake API port; keep the canonical range.
+ports.remove(55321)
 secrets.SystemRandom().shuffle(ports)
 for port in ports[:256]:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
