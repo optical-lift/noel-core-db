@@ -28,3 +28,20 @@ BEGIN
  END IF;
 END;
 $proof$;
+
+DO $discovery$
+BEGIN
+ IF to_regprocedure('public.next_native_ledger_person_connection_self_api_v1()') IS NULL
+ OR has_function_privilege('anon','public.next_native_ledger_person_connection_self_api_v1()','EXECUTE')
+ OR has_function_privilege('service_role','public.next_native_ledger_person_connection_self_api_v1()','EXECUTE')
+ OR NOT has_function_privilege('authenticated','public.next_native_ledger_person_connection_self_api_v1()','EXECUTE') THEN
+ RAISE EXCEPTION 'Recipient discovery ACL failed'; END IF;
+ IF auth.uid() IS NULL THEN
+ BEGIN
+ PERFORM public.next_native_ledger_person_connection_self_api_v1();
+ RAISE EXCEPTION 'Unsigned discovery unexpectedly accepted';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+ END IF;
+END;
+$discovery$;
