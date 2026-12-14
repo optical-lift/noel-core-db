@@ -21,7 +21,7 @@ jobs:
       - name: Fetch immutable held source objects, no production access
         run: |
           set -euo pipefail
-          git fetch --no-tags origin ea3a1f0bb8ed5df78c2705fd0bdce349bd80d634 1afd40c4f5ed6c8ba18decfdd4534857875bd66a e1992073e79dc36f686bcb4a90a23c2ecf9760a9
+          git fetch --no-tags origin ea3a1f0bb8ed5df78c2705fd0bdce349bd80d634 9cf2b92ab80e4c0603bca453dcd747e67dd57eda e1992073e79dc36f686bcb4a90a23c2ecf9760a9
       - name: Verify exact bytes and outer PostgreSQL grammar
         run: |
           python -m pip install --disable-pip-version-check pglast==8.7
