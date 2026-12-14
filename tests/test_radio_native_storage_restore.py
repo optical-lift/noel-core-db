@@ -181,6 +181,37 @@ class StorageRestore(unittest.TestCase):
         self.assertIn("offlineAuthorization=False,playbackEvidence=False",HARNESS[proof:lint])
         self.assertIn("signed_radio_completed_intake_probe=true\n  signed_radio_completed_publication_probe=true",HARNESS)
 
+    @unittest.skipUnless(os.environ.get("RADIO_RESTORE_PG17")=="1","isolated PG17 CI only")
+    def test_completed_intake_restore_and_exact_publication_alter(self):
+        helper=HARNESS.split("restore_radio_completed_intake_storage_parity() {\n",1)[1].split("\n}\n",1)[0]
+        script="restore_radio_completed_intake_storage_parity() {\n"+helper+"\n}\nrestore_radio_completed_intake_storage_parity"
+        def psql(q):
+            return subprocess.check_output(["psql",SQL,"-XAt","-v","ON_ERROR_STOP=1","-c",q],text=True).strip()
+        psql("""CREATE ROLE anon NOLOGIN;
+          CREATE TABLE storage.buckets(id text PRIMARY KEY,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
+          CREATE FUNCTION public.titus_radio_completed_intake_storage_allowed_self_v1(text,text) RETURNS boolean LANGUAGE sql AS 'SELECT false';
+          CREATE FUNCTION public.titus_radio_completed_publication_storage_read_self_v1(text,text) RETURNS boolean LANGUAGE sql AS 'SELECT false';""")
+        with tempfile.TemporaryDirectory() as tmp:
+            env={**os.environ,"repo_root":str(ROOT),"database_url":SQL,"local_database_port":"38417","artifacts_dir":tmp}
+            for bad in ({"local_database_port":"38418"},{"DATABASE_URL":"forbidden"}):
+                denied=subprocess.run(["bash","-euo","pipefail","-c",script],cwd=tmp,env={**env,**bad},capture_output=True,text=True)
+                self.assertEqual(denied.returncode,2,denied.stderr)
+            result=subprocess.run(["bash","-euo","pipefail","-c",script],cwd=tmp,env=env,capture_output=True,text=True)
+            if result.returncode:
+                self.fail(result.stderr+"\n"+(Path(tmp)/"radio-completed-storage-parity.log").read_text())
+        self.assertEqual(psql("SELECT count(*)=7 FROM pg_policies WHERE schemaname='storage' AND tablename='objects' AND policyname LIKE 'radio_completed_intake_%'"),"t")
+        self.assertEqual(psql("SELECT count(*)=1 FROM storage.buckets WHERE id='transcript-core-completed-productions' AND public=false AND file_size_limit=536870912"),"t")
+        publication=ROOT/"radio-completed-publication-proof/candidates/radio_completed_publication_v1/candidate.sql"
+        self.assertEqual(subprocess.check_output(["git","hash-object",str(publication)],text=True).strip(),"a45d80771e06f31152fc2f6f910c92442962bd14")
+        source=publication.read_text()
+        for name in ("radio_completed_intake_read_v1","radio_completed_intake_read_guard_v1"):
+            begin=source.index("ALTER POLICY "+name+" ON storage.objects")
+            psql(source[begin:source.index(";",begin)+1])
+        self.assertEqual(psql("SELECT count(*)=2 FROM pg_policies WHERE schemaname='storage' AND tablename='objects' AND policyname IN ('radio_completed_intake_read_v1','radio_completed_intake_read_guard_v1') AND qual LIKE '%titus_radio_completed_publication_storage_read_self_v1%'"),"t")
+        self.assertEqual(psql("SELECT count(*)=1 FROM pg_policies WHERE schemaname='storage' AND policyname='radio_completed_intake_read_guard_v1' AND permissive='RESTRICTIVE'"),"t")
+        self.assertEqual(psql("SELECT count(*)=4 FROM pg_policies WHERE schemaname='storage' AND policyname IN ('radio_completed_intake_insert_guard_v1','radio_completed_intake_update_guard_v1','radio_completed_intake_delete_guard_v1','radio_completed_intake_anon_guard_v1') AND permissive='RESTRICTIVE'"),"t")
+        self.assertLess(HARNESS.index("  restore_radio_completed_intake_storage_parity\nfi"),HARNESS.index('phase="candidate migration application"'))
+
     def test_early_preflight_failure_retains_summary_and_cleans_runtime(self):
         finish=HARNESS.split("finish() {\n",1)[1].split("trap finish EXIT",1)[0]
         self.assertLess(HARNESS.index("trap finish EXIT"),HARNESS.index("REFUSE unpinned corrected Radio signed carrier"))
