@@ -22,12 +22,26 @@ def main():
  check(sql(db,"select count(*) from atlas.institutional_pilot_activation_reviews where activated_ledger_id is not null")=="1","Expected exact newly activated pilot Ledger")
  case=json.loads(sql(db,"select row_to_json(x) from (select r.activated_ledger_id,r.routing_organization_id,c.id,c.pilot_subject_entity_id,c.pilot_boundary_key,c.pilot_sponsor_person_id,c.pilot_sponsor_auth_id from atlas.institutional_pilot_activation_reviews r join atlas.implementation_cases c on c.id=r.implementation_case_id where r.activated_ledger_id is not null) x"))
  lid,org,cid,subject,person=[case[k] for k in ("activated_ledger_id","routing_organization_id","id","pilot_subject_entity_id","pilot_sponsor_person_id")]
+ # Preserve the shared C1 fixture's deliberately unbound worker. Establish a
+ # second contractor only in this operational clone, using its existing
+ # canonical Person, active credential link, and Principal container.
+ sql(db,"""insert into reality.auth_person_bindings(auth_user_id,person_entity_id,binding_state,binding_basis)
+ select 'e5200000-0000-4000-8000-000000000002','e5200000-0000-4000-8000-000000000102','active','{"cloneFixture":true,"contractorJourney":true}'
+ where not exists(select 1 from reality.auth_person_bindings where auth_user_id='e5200000-0000-4000-8000-000000000002' and binding_state='active' and retired_at is null);
+ insert into atlas.person_auth_credentials(person_id,credential_kind,auth_user_id,status,provenance)
+ select 'e5200000-0000-4000-8000-000000000102','supabase_auth_user','e5200000-0000-4000-8000-000000000002','active','{"cloneFixture":true,"contractorJourney":true}'
+ where not exists(select 1 from atlas.person_auth_credentials where auth_user_id='e5200000-0000-4000-8000-000000000002' and status='active');
+ insert into atlas.principals(id,user_id,person_id,stable_key,name,status)
+ select 'e5200000-0000-4000-8000-000000000112','e5200000-0000-4000-8000-000000000002','e5200000-0000-4000-8000-000000000102','c1-validation-contractor-principal','Fictional Contractor','active'
+ where not exists(select 1 from atlas.principals where user_id='e5200000-0000-4000-8000-000000000002' and status='active');""")
  manager,mc=c1.sign_in(api,key,"owner");worker,wc=c1.sign_in(api,key,"pilot-new");second,sc=c1.sign_in(api,key,"worker");outsider,oc=c1.sign_in(api,key,"outsider")
  check(mc["sub"]==case["pilot_sponsor_auth_id"] and all(x.get("session_id") for x in (mc,wc,sc,oc)),"Exact live actors required")
  def person_for(claim):
   return sql(db,f"select person_entity_id from reality.auth_person_bindings where auth_user_id='{claim['sub']}' and binding_state='active' and retired_at is null")
  wp,sp=person_for(wc),person_for(sc)
  check(bool(wp) and bool(sp) and wp!=sp and wp!=person and sp!=person,"Distinct contractor identities")
+ check(sql(db,"select count(*) from atlas.person_auth_credentials where auth_user_id in ('e5200000-0000-4000-8000-000000000002','e5200000-0000-4000-8000-000000000009') and status='active'")=="2","Both contractors require active canonical credentials")
+ check(sql(db,"select count(*) from atlas.principals where user_id in ('e5200000-0000-4000-8000-000000000002','e5200000-0000-4000-8000-000000000009') and status='active'")=="2","Both contractors require active Principal containers")
  root={"p_organization_id":org,"p_ledger_id":lid}
  expiry=sql(db,"select (now()+interval '1 day')::text")
  proposal=dict(root,p_recipient_person_id=wp,p_invite_id=str(uuid.uuid4()),p_terms="Participacion de contratista en operaciones ficticias; no es empleo.",p_expires_at=expiry)

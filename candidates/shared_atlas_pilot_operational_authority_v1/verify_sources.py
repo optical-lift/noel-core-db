@@ -6,11 +6,11 @@ from pglast import parse_sql,parse_plpgsql
 HERE=Path(__file__).resolve().parent
 pins={
   "authority.sql": "3c168aaa9c400c4109b6b58082a6c9543b03e201",
-  "existing_work_operations.sql": "253b3e2be400a6e1c035396a7fce3eb431fe1a0e",
+  "existing_work_operations.sql": "e8c13b9fe8e79c0be679a01aa62230b421dcffca",
   "existing_connection_operations.sql": "5e956546ff657ff486dfe33fbe38c3a3aada4afb",
   "pilot_operations.sql": "7a023c2b409d6bdfe06e5c01729cad036ea00de4",
   "postconditions.sql": "807333fe61da23ee99fdd788dc0187825b28c0f1",
-  "signed_probe.py": "7d2ca15b8c05b56187bce88db1ad62234995841c"
+  "signed_probe.py": "ef9b9c7548f5f5635757068f5b1e0ec6a834f924"
 }
 for name,pin in pins.items():
  data=(HERE/name).read_bytes()
