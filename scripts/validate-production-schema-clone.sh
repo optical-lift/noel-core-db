@@ -2195,7 +2195,7 @@ import socket
 # A successful connect_ex is not a reliable host-port reservation: another
 # Docker bridge can bind 0.0.0.0 while no local listener answers 127.0.0.1.
 # Randomized candidates reduce cross-job races; try a real wildcard bind.
-ports=list(range(38000, 61000))
+ports=[p for p in range(38000, 61000) if p != 55321]
 secrets.SystemRandom().shuffle(ports)
 for port in ports[:256]:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
@@ -2273,7 +2273,11 @@ while [ "$startup_attempt" -le "$startup_max_attempts" ]; do
   elif [ "$signed_sk101_course_management_probe" = true ] || [ "$signed_sk101_admission_probe" = true ] || [ "$signed_sk101_draft_fence_probe" = true ] || [ "$signed_sk101_standing_management_probe" = true ]; then
     # Same disposable PostgreSQL/Auth/REST footprint as the existing signed Course proof.
     supabase start -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor >"$startup_log" 2>&1
-  elif [ "$signed_radio_publication_probe" = true ] || [ "$signed_radio_completed_intake_probe" = true ]; then
+  elif [ "$signed_radio_completed_intake_probe" = true ]; then
+    # The held completed intake uses the same service footprint, on its
+    # reviewed local API origin; never execute the prior publication journey.
+    supabase start -x realtime,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor >"$startup_log" 2>&1
+  elif [ "$signed_radio_publication_probe" = true ]; then
     # Real local Auth, PostgREST, Storage and native worker/callback LOGIN only.
     supabase start -x realtime,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor >"$startup_log" 2>&1
   elif [ "$signed_private_callback_executor_probe" = true ] || [ "$signed_private_callback_runtime_probe" = true ]; then
