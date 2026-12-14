@@ -43,7 +43,7 @@ def setup_exact_responsibility_fixture(db):
     # the existing assignment operation lawfully refuses those identities.
     path = ROOT / "validation/fixtures/20261029204551_atlas_work_self_assignment_native_v1.sql"
     data = path.read_bytes()
-    check(hashlib.sha1(b"blob " + str(len(data)).encode() + b"\\0" + data).hexdigest()
+    check(hashlib.sha1(b"blob " + str(len(data)).encode() + b"\x00" + data).hexdigest()
           == "fc8da3d425f2377b51fccfcc2c31d193359219f0",
           "Exact released self-assignment fixture required")
     marker = "-- Candidate-specific original decomposition is composed onto the existing"
@@ -53,7 +53,7 @@ def setup_exact_responsibility_fixture(db):
     check(sql(db, f"""select count(*) from atlas.work_items
           where id in ('{WORK}','{OTHER_WORK}')""") == "0",
           "Fresh fictional decomposed originals required")
-    sql(db, "BEGIN;\\n" + suffix + """
+    sql(db, "BEGIN;\n" + suffix + """
       -- Same source-owned fictional owner membership required by the existing
       -- signed owner date-only operation. Never create a responsibility or plan here.
       INSERT INTO atlas.organization_memberships
