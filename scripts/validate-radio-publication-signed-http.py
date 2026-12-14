@@ -215,7 +215,17 @@ def main():
         require(len(parts) == 4 and parts[2] == ("written" if name == "written" else "listening")
                 and re.fullmatch(r"[A-Za-z0-9_.-]+", parts[3]) and parts[3] not in (".", ".."),
                 "native fixture Storage path required")
-        fixture_uuid(parts[0]); fixture_uuid(parts[1])
+        workspace, production = exact_uuid(parts[0]), exact_uuid(parts[1])
+        admission = edition["artifactAdmissionId"]
+        require(sql(f"select count(*) from titus.radio_verified_artifact_admissions_v1 a "
+                    f"join transcript_core.assets x on x.id=a.asset_id "
+                    f"join transcript_core.productions p on p.workspace_id=x.workspace_id "
+                    f"join titus.radio_transcript_source_bindings_v1 b on b.production_id=p.id "
+                    f"and b.workspace_id=x.workspace_id and b.work_id=a.work_id "
+                    f"and b.expression_id=a.expression_id and b.manifestation_id=a.manifestation_id "
+                    f"where a.admission_id='{admission}' and x.workspace_id='{workspace}' "
+                    f"and p.id='{production}' and x.storage_path like '{workspace}/{production}/%'") == "1",
+                "actual bound native fixture production and artifact required")
         if name == "written":
             require(parts[3] == edition["sha256"] + ".pdf", "native content-addressed PDF required")
     require(len({e["manifestationId"] for e in editions.values()}) == 3, "distinct editions required")
