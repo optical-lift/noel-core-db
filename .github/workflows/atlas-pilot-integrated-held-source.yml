@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'candidates/shared_atlas_pilot_integrated_acceptance_v1/**'
+      - 'candidates/shared_atlas_pilot_native_ledger_activation_v1/**'
       - '.github/workflows/atlas-pilot-integrated-held-source.yml'
 permissions:
   contents: read
@@ -27,5 +28,25 @@ jobs:
           python -m pip install --disable-pip-version-check pglast==8.7
           python candidates/shared_atlas_pilot_integrated_acceptance_v1/verify_sources.py --parse
           python -m py_compile candidates/shared_atlas_pilot_integrated_acceptance_v1/signed_probe.py
+          python -m py_compile candidates/shared_atlas_pilot_native_ledger_activation_v1/signed_probe.py
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          from pglast import parse_sql,parse_plpgsql
+          root=Path('candidates/shared_atlas_pilot_native_ledger_activation_v1')
+          for name in ('candidate.sql','postconditions.sql'):
+              assert parse_sql((root/name).read_text())
+          src=(root/'candidate.sql').read_text()
+          matches=list(re.finditer(r'CREATE(?:\s+OR\s+REPLACE)?\s+FUNCTION\s+[a-z_]+\.[a-z_0-9]+\s*\([\s\S]*?\$fn\$[\s\S]*?\$fn\$;',src,re.I))
+          assert len(matches)==9, len(matches)
+          for m in matches:
+              fn=m.group()
+              if not re.search(r'\bLANGUAGE\s+plpgsql\b',fn,re.I):continue
+              try:parse_plpgsql(fn)
+              except Exception as exc:
+                  if 'LookupExplicitNamespace only supports pg_catalog and public' not in str(exc):raise
+                  parse_plpgsql(re.sub(r'\b(?:atlas|auth|ledger|reality|compatibility)\.','public.',fn,flags=re.I))
+          print('PASS activation SQL and function grammar; actual clone execution still required')
+          PY
           bash -n candidates/shared_atlas_pilot_integrated_acceptance_v1/run-local-only.sh
           echo 'Source check only; no schema clone, no signed behavior and no production release.'

@@ -226,4 +226,17 @@ psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$fixture" >"$artifacts_dir/fixtur
 phase="genuine local GoTrue signed probe"
 ATLAS_PILOT_PRIVATE_SQL_LOG="$artifacts_dir/signed.log" python3 "$here/signed_probe.py" --db-url "$database_url" --output "$artifacts_dir/pilot-signed.txt" >"$artifacts_dir/signed.log" 2>&1
 test -s "$artifacts_dir/pilot-signed.txt"
-phase="completed local signed diagnostic (not native activation)"
+# Preserve the completed prior regression before installing the separate extension.
+phase="native activation extension source integrity"
+activation="$repo_root/candidates/shared_atlas_pilot_native_ledger_activation_v1"
+[[ "$(git hash-object "$activation/candidate.sql")" == 362623546d813b81d8fba98bd24efb8b20cb2114 ]]
+[[ "$(git hash-object "$activation/postconditions.sql")" == 70c324d480e8c71184a08ab338167f2518998990 ]]
+[[ "$(git hash-object "$activation/signed_probe.py")" == bc73184fe3e603d914140850cd78e84920edb983 ]]
+phase="held native activation SQL execution"
+psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$activation/candidate.sql" >"$artifacts_dir/activation-integration.log" 2>&1
+phase="native activation structural postconditions"
+psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$activation/postconditions.sql" >"$artifacts_dir/activation-postconditions.log" 2>&1
+phase="genuine fictional signed native activation"
+python3 "$activation/signed_probe.py" --db-url "$database_url" --output "$artifacts_dir/activation-signed.txt" >"$artifacts_dir/activation-signed.log" 2>&1
+test -s "$artifacts_dir/activation-signed.txt"
+phase="completed local signed native activation (fictional evidence only)"
