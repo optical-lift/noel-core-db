@@ -283,4 +283,46 @@ END
 $body$;
 REVOKE ALL ON FUNCTION public.shared_atlas_private_course_create_service_v1(text,uuid,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.shared_atlas_private_course_create_service_v1(text,uuid,text) TO service_role;
+-- Signed settings source: no credentials, no caller-selected identity, no
+-- optimistic browser receipt treated as authority.
+CREATE FUNCTION public.shared_atlas_operational_extensions_status_self_v1()
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='pg_catalog'
+AS $body$
+DECLARE u uuid:=atlas.require_private_carrier_signed_user_v1();
+ p atlas.principals%ROWTYPE;c atlas.delegated_agent_carriers%ROWTYPE;
+ aid uuid;anchors uuid[];ids uuid[];e atlas.delegated_agent_authorizations%ROWTYPE;
+ group_key text;groups jsonb:='[]'::jsonb;state text;eid uuid;
+BEGIN
+ SELECT * INTO STRICT p FROM atlas.principals WHERE user_id=u AND status='active';
+ SELECT * INTO STRICT c FROM atlas.delegated_agent_carriers WHERE stable_key='chatgpt_atlas_private'
+ AND provider_key='openai' AND carrier_kind='ai_agent' AND status='active'
+ AND metadata->>'ownerPrincipalId'=p.id::text
+ AND metadata->>'pluginId'='plugin_asdk_app_sites_4c5c75d7fb808191a0f80e42ba2ce6e1';
+ SELECT array_agg(a.id) INTO anchors FROM atlas.delegated_agent_authorizations a
+ WHERE a.principal_id=p.id AND a.carrier_id=c.id AND atlas.operational_connection_anchor_current_v1(a.id);
+ IF cardinality(anchors)=1 THEN aid:=anchors[1]; END IF;
+ FOREACH group_key IN ARRAY ARRAY['household_members','private_courses'] LOOP
+  eid:=NULL;
+  SELECT array_agg(x.id) INTO ids FROM atlas.delegated_agent_authorizations x
+  WHERE x.principal_id=p.id AND x.carrier_id=c.id AND x.authorization_state='active'
+   AND (x.ends_at IS NULL OR x.ends_at>now()) AND x.allowed_command_keys&&atlas.operational_extension_commands_v1(group_key);
+  IF coalesce(cardinality(ids),0)=0 THEN state:='not_authorized';
+  ELSIF cardinality(ids)<>1 THEN state:='unavailable';
+  ELSE
+   SELECT * INTO e FROM atlas.delegated_agent_authorizations x WHERE x.id=ids[1];
+   IF atlas.operational_extension_peer_v1(e.id) AND e.created_by_user_id=u THEN
+    eid:=e.id;
+    state:=CASE WHEN aid IS NOT NULL AND atlas.operational_extension_current_v1(e.id,aid,group_key) THEN 'authorized' ELSE 'unavailable' END;
+   ELSE state:='unavailable'; END IF;
+  END IF;
+  groups:=groups||jsonb_build_array(jsonb_build_object('group',group_key,'state',state,'authorizationId',eid));
+ END LOOP;
+ RETURN jsonb_build_object('contractVersion','atlas_operational_extensions_status_v1','anchorId',aid,'groups',groups);
+EXCEPTION WHEN no_data_found OR too_many_rows THEN
+ RAISE EXCEPTION 'Unique active owner connection required' USING ERRCODE='42501';
+END
+$body$;
+REVOKE ALL ON FUNCTION public.shared_atlas_operational_extensions_status_self_v1() FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.shared_atlas_operational_extensions_status_self_v1() TO authenticated;
+
 COMMIT;
