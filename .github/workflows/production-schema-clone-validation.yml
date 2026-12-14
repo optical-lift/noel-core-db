@@ -589,7 +589,7 @@ jobs:
                           'candidate_sha':'cc2796388bc92542702672a80e82caab54efd306',
                           'migration_blob':'8dc3f681dc0e137412afe06eef5f22cbeff51ff2',
                           'fixture_blob':'d20e7ae2e3180f65bba3986659b35953a0192d16',
-                          'proof_blob':'3db7786baf788c9d2db8260bffa230011c1944eb'}
+                          'proof_blob':'3b7bd03953080605fd4dd5e165e8cee25c81533c'}
               if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
                   raise SystemExit('Exact owner-held signed nominal planning current-schema request required')
               with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:

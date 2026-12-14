@@ -12,7 +12,7 @@ FIELDS={
  "candidate_sha":"cc2796388bc92542702672a80e82caab54efd306",
  "migration_blob":"8dc3f681dc0e137412afe06eef5f22cbeff51ff2",
  "fixture_blob":"d20e7ae2e3180f65bba3986659b35953a0192d16",
- "proof_blob":"3db7786baf788c9d2db8260bffa230011c1944eb"
+ "proof_blob":"3b7bd03953080605fd4dd5e165e8cee25c81533c"
 }
 
 class NominalRequest(unittest.TestCase):
@@ -145,3 +145,34 @@ class NominalRequest(unittest.TestCase):
     self.assertIn("Existing owner-authorized responsibility setup must pass: ",source)
     self.assertIn("Signed competing original placement: ",source)
     self.assertIn("Existing authorized date-only writer: ",source)
+
+ def test_execute_actual_witness_fixture_setup(self):
+    # Execute the actual helper with the real fixture bytes. No DB, credentials,
+    # or external service. Parse the actual emitted transaction, not a copy.
+    import runpy
+    from unittest.mock import patch
+    from pglast import parse_sql
+    path=ROOT/"candidates/atlas/atlas_person_day_arbitration_v1/validate_signed_nominal_planning_connection.py"
+    namespace=runpy.run_path(str(path),run_name="nominal_fixture_test")
+    setup=namespace["setup_exact_responsibility_fixture"]
+    seen=[]
+    def capture(db,statement):
+        self.assertEqual(db,"isolated-mock")
+        seen.append(statement)
+        if statement.startswith("BEGIN;"):
+            statements=parse_sql(statement)
+            self.assertEqual(len(statements),9)
+            return "COMMIT"
+        self.assertTrue(statement.lstrip().lower().startswith("select count(*)"))
+        return "2" if "join atlas.work_decomposition_members" in statement else "0"
+    with patch.dict(setup.__globals__,{"sql":capture}):
+        setup("isolated-mock")
+    self.assertEqual(len(seen),5)
+    self.assertTrue(seen[1].startswith("BEGIN;\n-- Candidate-specific original decomposition"))
+    self.assertTrue(seen[1].endswith("COMMIT;"))
+    # The same executable guard must reject tampered bytes before any SQL.
+    seen.clear()
+    with patch.dict(setup.__globals__,{"sql":capture}), patch("pathlib.Path.read_bytes",return_value=b"tampered"):
+        with self.assertRaisesRegex(AssertionError,"Exact released self-assignment fixture required"):
+            setup("isolated-mock")
+    self.assertEqual(seen,[])
