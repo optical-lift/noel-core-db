@@ -68,6 +68,8 @@ AS $fn$
 DECLARE v_bound uuid;
 BEGIN
  IF p_auth IS NULL OR p_person IS NULL THEN RETURN false; END IF;
+ IF (SELECT count(*) FROM reality.auth_person_bindings b WHERE b.auth_user_id=p_auth
+     AND b.binding_state='active' AND b.retired_at IS NULL)<>1 THEN RETURN false; END IF;
  BEGIN
   SELECT b.person_entity_id INTO STRICT v_bound
   FROM reality.auth_person_bindings b
@@ -165,10 +167,13 @@ DECLARE v_case atlas.implementation_cases%ROWTYPE; v_subject text;
 BEGIN
  SELECT * INTO v_case FROM atlas.implementation_cases c WHERE c.id=p_case_id
  AND c.case_origin='institutional_pilot' AND c.pilot_sponsor_auth_id=auth.uid()
- AND c.state='awaiting_setup_human' AND c.pilot_consent_expires_at>now();
+ AND c.state='awaiting_setup_human' AND c.pilot_consent_expires_at>clock_timestamp() FOR SHARE;
  IF NOT FOUND OR NOT atlas.institutional_pilot_actor_current_internal_v1(auth.uid(),v_case.pilot_sponsor_person_id)
  OR NOT atlas.institutional_pilot_practitioner_current_internal_v1(v_case.pilot_practitioner_auth_id,v_case.pilot_practitioner_person_id)
  THEN RAISE EXCEPTION 'Pilot unavailable' USING ERRCODE='42501'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM atlas.implementation_case_participants p WHERE p.implementation_case_id=v_case.id
+ AND p.relationship_kind='practitioner' AND p.human_user_id=v_case.pilot_practitioner_auth_id
+ AND p.active AND p.ended_at IS NULL) THEN RAISE EXCEPTION 'Pilot unavailable' USING ERRCODE='42501'; END IF;
  SELECT e.display_name INTO v_subject FROM reality.entities e WHERE e.id=v_case.pilot_subject_entity_id
  AND e.identity_state='canonical' AND e.entity_kind IN ('business','institution');
  IF NOT FOUND THEN RAISE EXCEPTION 'Pilot unavailable' USING ERRCODE='42501'; END IF;
@@ -193,6 +198,12 @@ BEGIN
  OR NOT atlas.institutional_pilot_practitioner_current_internal_v1(v_case.pilot_practitioner_auth_id,v_case.pilot_practitioner_person_id)
  THEN RAISE EXCEPTION 'Pilot unavailable' USING ERRCODE='42501'; END IF;
  IF v_case.pilot_sponsor_decision=v_decision THEN
+  -- Historical receipt only; never imply a cancelled case or withdrawn sponsor is current.
+  IF v_decision='accepted' AND (v_case.state='cancelled' OR NOT EXISTS(
+   SELECT 1 FROM atlas.implementation_case_participants p WHERE p.implementation_case_id=v_case.id
+   AND p.relationship_kind='setup_sponsor' AND p.human_user_id=auth.uid() AND p.active AND p.ended_at IS NULL)) THEN
+   RAISE EXCEPTION 'Pilot unavailable' USING ERRCODE='42501';
+  END IF;
   RETURN jsonb_build_object('ok',true,'implementationCaseId',v_case.id,'decision',v_decision,'state',v_case.state,
    'idempotent',true,'ledgerCreated',false,'governingAuthorityGranted',false);
  END IF;
