@@ -84,10 +84,10 @@ class StorageRestore(unittest.TestCase):
         parser="\n".join(line[10:] for line in workflow[start:end].splitlines())
         fields={"diagnostic_scope":"shared_radio_completed_intake_clone_only_v1",
             "release_lane":"shared","production_target":"zirqkouammpwxlqfbsvf",
-            "candidate_sha":"4b2a958c4a37ed01ab6f82963441f382ef7a7672",
+            "candidate_sha":"942f98523a25401b6471afba322f8ca9e22968a1",
             "candidate_blob":"dc4e30e80b3ff1868f3aa9d47a30cc4c39f8bb70",
             "postconditions_blob":"cc56dabcb26e3a1f577a303bb2a3f3e5c9f7bd85",
-            "signed_witness_blob":"17953d760333de13ec2097e979224fef7c98f153"}
+            "signed_witness_blob":"8b284d70777faa707f8d47f0932cf53bbc6b760e"}
         with tempfile.TemporaryDirectory() as tmp:
             output=Path(tmp)/"request"
             env={**os.environ,"ISSUE_TITLE":"Production schema validation request: Shared Radio completed intake signed clone",
