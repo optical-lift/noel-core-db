@@ -4,6 +4,7 @@ on:
     paths:
       - 'candidates/radio_ordinary_upload_publication_v1/**'
       - 'tests/test_radio_ordinary_upload_publication.py'
+      - 'tests/test_radio_ordinary_upload_publication_pg.sql'
       - 'supabase/functions/titus-radio-verify-original/**'
       - 'tests/titus-radio-hosted-original.test.mjs'
       - '.github/workflows/radio-ordinary-publication-source.yml'
@@ -25,3 +26,30 @@ jobs:
         with:
           node-version: '22'
       - run: node --test tests/titus-radio-hosted-original.test.mjs
+  postgres-behavior:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fictional-test-only
+          POSTGRES_DB: radio_test
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Exercise actual replacement view and receipt continuity
+        env:
+          PGPASSWORD: fictional-test-only
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          sql=Path('candidates/radio_completed_publication_v1/admission.sql').read_text()
+          start=sql.index('CREATE VIEW titus.radio_completed_publication_packages_v1 AS')
+          end=sql.index('REVOKE ALL ON titus.radio_completed_publication_packages_v1',start)
+          Path('/tmp/radio-old-view.sql').write_text(sql[start:end])
+          PY
+          psql -h 127.0.0.1 -U postgres -d radio_test -v ON_ERROR_STOP=1 -f tests/test_radio_ordinary_upload_publication_pg.sql
