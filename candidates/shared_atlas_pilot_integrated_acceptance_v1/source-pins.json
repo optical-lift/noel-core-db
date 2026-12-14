@@ -15,11 +15,11 @@
   },
   {
     "pr": 3743,
-    "commit": "ecf12e75437be672cf3f96c6e25b3286ff748258",
+    "commit": "9cf2b92ab80e4c0603bca453dcd747e67dd57eda",
     "files": {
       "candidate.sql": {
         "path": "candidates/atlas_noncommercial_institutional_pilot_admission_v1/candidate.sql",
-        "blob": "02735518263e5c250c48c889ad12df26226bd4d3"
+        "blob": "6fb24a501bc837236dba68a44c73bbbd7c78a3aa"
       },
       "postconditions.sql": {
         "path": "candidates/atlas_noncommercial_institutional_pilot_admission_v1/postconditions.sql",
