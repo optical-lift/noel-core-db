@@ -202,5 +202,29 @@ class RadioPublicationSourceContract(unittest.TestCase):
         self.assertIn("invoke(role,WRITTEN,params)", source)
 
 
+    def test_held_pdf_retry_repair_preserves_other_migration_bytes(self):
+        import hashlib
+        import json
+        old = (CANDIDATE.parent / "radio_online_release_candidate.sql").read_text()
+        new = (CANDIDATE.parent / "radio_online_release_written_retry_corrected_candidate.sql").read_text()
+        old_return = "'packageId',prior.package_id,'assetId',prior.asset_id,'alreadyExists',true);"
+        new_return = "'packageId',prior.package_id,'assetId',prior.asset_id,'exportReceiptSha256',prior.export_receipt_sha256,'alreadyExists',true);"
+        old_hash = " receipt_sha:=encode(sha256(convert_to(native_receipt::text,'UTF8')),'hex');" + chr(10) + " verify_receipt:=jsonb_build_object('contractVersion','titus_radio_written_artifact_verified_v1',"
+        new_hash = " -- The operational alreadyExists flag changes on retry; the custody receipt must not." + chr(10) + " receipt_sha:=encode(sha256(convert_to((native_receipt - 'alreadyExists')::text,'UTF8')),'hex');" + chr(10) + " verify_receipt:=jsonb_build_object('contractVersion','titus_radio_written_artifact_verified_v1',"
+        self.assertEqual(old.count(old_return), 1)
+        self.assertEqual(old.count(old_hash), 1)
+        self.assertEqual(new, old.replace(old_return,new_return).replace(old_hash,new_hash))
+        self.assertEqual(len(parse_sql(new)),len(parse_sql(old)))
+        original = dict(contractVersion="transcript_core_written_delivery_v1",packageId="fictional",assetId="fictional",exportReceiptSha256="a"*64,alreadyExists=False)
+        repeat = {**original, "alreadyExists":True}
+        def digest(r):
+            return hashlib.sha256(json.dumps(r,sort_keys=True).encode()).hexdigest()
+        self.assertNotEqual(digest(original),digest(repeat))
+        self.assertEqual(digest({k:v for k,v in original.items() if k!="alreadyExists"}),
+                         digest({k:v for k,v in repeat.items() if k!="alreadyExists"}))
+        self.assertIn("admission.verification_receipt_sha256 IS DISTINCT FROM",new)
+        self.assertIn("prior.export_receipt_sha256 IS DISTINCT FROM receipt_sha",new)
+
+
 if __name__ == "__main__":
     unittest.main()
