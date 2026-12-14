@@ -2279,41 +2279,63 @@ phase="production custom-role restore"
 psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$roles_dump" \
   >"$artifacts_dir/restore-roles.log" 2>&1
 
-# Production pg_dump snapshots use SET ROLE to preserve object ownership.
-# The disposable restore login may not be a member of every production owner
-# role on current PostgreSQL versions. Grant only the SET option in this local,
-# disposable database, and only for roles named by the read-only schema dump.
-phase="prepare disposable schema-restore role memberships"
-python3 - "$schema_clone" "$artifacts_dir/restore-role-memberships.sql" <<'PY'
-from pathlib import Path
-import re
-import sys
-
-source = Path(sys.argv[1]).read_text(encoding="utf-8")
-roles = set()
-for line in source.splitlines():
-    match = re.fullmatch(
-        r'\s*SET\s+ROLE\s+(?:"((?:""|[^"])*)"|([A-Za-z_][A-Za-z0-9_$]*))\s*;\s*',
-        line,
-        flags=re.IGNORECASE,
-    )
-    if match:
-        roles.add((match.group(1).replace('""', '"') if match.group(1) is not None else match.group(2)))
-if not roles:
-    raise SystemExit("refusing schema restore: no SET ROLE statements found in snapshot")
-def quote_identifier(value):
-    return '"' + value.replace('"', '""') + '"'
-Path(sys.argv[2]).write_text(
-    "".join(f"GRANT {quote_identifier(role)} TO \"postgres\" WITH SET TRUE;\n" for role in sorted(roles)),
-    encoding="utf-8",
-)
-PY
-psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$artifacts_dir/restore-role-memberships.sql" \
-  >"$artifacts_dir/restore-role-memberships.log" 2>&1
+# Preserve the installed worker-owned functions during disposable restore.
+# PostgreSQL ALTER ... OWNER requires SET authority even if pg_dump emits
+# no standalone SET ROLE. Reuse the installed worker migration's temporary
+# self-grant pattern, not broad persistent membership grants.
+phase="prepare disposable worker-owner restore membership"
+worker_restore_grant=false
+if grep -Eq '(OWNER TO|SET ROLE)[[:space:]]+"?transcript_core_outbound_job_writer_v1"?[[:space:]]*;' "$schema_clone"; then
+  [[ "$database_url" == "postgresql://postgres:postgres@127.0.0.1:${local_database_port}/postgres" ]]
+  [[ "$local_database_port" =~ ^[0-9]+$ ]]
+  (( local_database_port >= 38000 && local_database_port <= 60999 ))
+  psql "$database_url" -X -v ON_ERROR_STOP=1 >"$artifacts_dir/restore-role-memberships.log" 2>&1 <<'SQL'
+DO $worker_owner_restore$
+BEGIN
+ IF session_user <> 'postgres' OR current_user <> 'postgres' THEN
+  RAISE EXCEPTION 'Unexpected disposable restore identity'; END IF;
+ IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='transcript_core_outbound_job_writer_v1'
+    AND NOT rolcanlogin AND NOT rolsuper AND NOT rolbypassrls)
+ OR NOT EXISTS (SELECT 1 FROM pg_auth_members
+    WHERE roleid='transcript_core_outbound_job_writer_v1'::regrole AND member='postgres'::regrole
+      AND admin_option AND NOT inherit_option AND NOT set_option)
+ OR EXISTS (SELECT 1 FROM pg_auth_members
+    WHERE roleid='transcript_core_outbound_job_writer_v1'::regrole AND member='postgres'::regrole
+      AND (grantor='postgres'::regrole OR inherit_option OR set_option))
+ THEN RAISE EXCEPTION 'Refuse unexpected restored worker owner membership'; END IF;
+ EXECUTE 'GRANT transcript_core_outbound_job_writer_v1 TO postgres WITH SET TRUE, INHERIT TRUE GRANTED BY postgres';
+ IF NOT EXISTS (SELECT 1 FROM pg_auth_members
+    WHERE roleid='transcript_core_outbound_job_writer_v1'::regrole AND member='postgres'::regrole
+      AND grantor='postgres'::regrole AND set_option AND inherit_option)
+ THEN RAISE EXCEPTION 'Disposable worker ownership restore grant missing'; END IF;
+END
+$worker_owner_restore$;
+SQL
+  worker_restore_grant=true
+fi
 
 phase="production user-schema restore"
 psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$schema_clone" \
   >"$artifacts_dir/restore-schema.log" 2>&1
+
+if [ "$worker_restore_grant" = true ]; then
+  phase="restore original worker-owner membership boundary"
+  psql "$database_url" -X -v ON_ERROR_STOP=1 >>"$artifacts_dir/restore-role-memberships.log" 2>&1 <<'SQL'
+DO $worker_owner_cleanup$
+BEGIN
+ EXECUTE 'REVOKE transcript_core_outbound_job_writer_v1 FROM postgres GRANTED BY postgres';
+ IF NOT EXISTS (SELECT 1 FROM pg_auth_members
+    WHERE roleid='transcript_core_outbound_job_writer_v1'::regrole AND member='postgres'::regrole
+      AND admin_option AND NOT inherit_option AND NOT set_option)
+ OR EXISTS (SELECT 1 FROM pg_auth_members
+    WHERE roleid='transcript_core_outbound_job_writer_v1'::regrole AND member='postgres'::regrole
+      AND (grantor='postgres'::regrole OR inherit_option OR set_option))
+ THEN RAISE EXCEPTION 'Worker owner membership parity not restored'; END IF;
+ RAISE NOTICE 'PASS disposable worker-owned schema restored; original membership boundary restored before validation';
+END
+$worker_owner_cleanup$;
+SQL
+fi
 
 # Exact v2 package: establish parity for the already-installed v1 RPCs only.
 # No candidate ACLs are adjusted; the unchanged v2 postconditions and signed
