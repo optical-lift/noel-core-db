@@ -2279,6 +2279,38 @@ phase="production custom-role restore"
 psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$roles_dump" \
   >"$artifacts_dir/restore-roles.log" 2>&1
 
+# Production pg_dump snapshots use SET ROLE to preserve object ownership.
+# The disposable restore login may not be a member of every production owner
+# role on current PostgreSQL versions. Grant only the SET option in this local,
+# disposable database, and only for roles named by the read-only schema dump.
+phase="prepare disposable schema-restore role memberships"
+python3 - "$schema_clone" "$artifacts_dir/restore-role-memberships.sql" <<'PY'
+from pathlib import Path
+import re
+import sys
+
+source = Path(sys.argv[1]).read_text(encoding="utf-8")
+roles = set()
+for line in source.splitlines():
+    match = re.fullmatch(
+        r'\s*SET\s+ROLE\s+(?:"((?:""|[^"])*)"|([A-Za-z_][A-Za-z0-9_$]*))\s*;\s*',
+        line,
+        flags=re.IGNORECASE,
+    )
+    if match:
+        roles.add((match.group(1).replace('""', '"') if match.group(1) is not None else match.group(2)))
+if not roles:
+    raise SystemExit("refusing schema restore: no SET ROLE statements found in snapshot")
+def quote_identifier(value):
+    return '"' + value.replace('"', '""') + '"'
+Path(sys.argv[2]).write_text(
+    "".join(f"GRANT {quote_identifier(role)} TO \"postgres\" WITH SET TRUE;\\n" for role in sorted(roles)),
+    encoding="utf-8",
+)
+PY
+psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$artifacts_dir/restore-role-memberships.sql" \
+  >"$artifacts_dir/restore-role-memberships.log" 2>&1
+
 phase="production user-schema restore"
 psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$schema_clone" \
   >"$artifacts_dir/restore-schema.log" 2>&1
