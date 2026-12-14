@@ -73,7 +73,7 @@ BEGIN
 END;
 $discovery$;
 
--- EXACT POSTCONDITIONS PR 3743 ecf12e75437be672cf3f96c6e25b3286ff748258
+-- EXACT POSTCONDITIONS PR 3743 9cf2b92ab80e4c0603bca453dcd747e67dd57eda
 -- Structural acceptance only, not signed actor proof.
 DO $proof$
 DECLARE v_sig text; v_count bigint;
