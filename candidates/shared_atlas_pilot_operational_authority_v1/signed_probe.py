@@ -47,6 +47,11 @@ def main():
  check(bool(wp) and bool(sp) and wp!=sp and wp!=person and sp!=person,"Distinct contractor identities")
  check(sql(db,"select count(*) from atlas.person_auth_credentials where auth_user_id in ('e5200000-0000-4000-8000-000000000002','e5200000-0000-4000-8000-000000000009') and status='active'")=="2","Both contractors require active canonical credentials")
  check(sql(db,"select count(*) from atlas.principals where user_id in ('e5200000-0000-4000-8000-000000000002','e5200000-0000-4000-8000-000000000009') and status='active'")=="2","Both contractors require active Principal containers")
+ # Production-schema snapshots omit governed policy rows. Seed the already
+ # released ordinary worker-attestation contract as disposable fixture data.
+ sql(db,"""insert into atlas.work_result_contract_policies(contract_key,source_domain,acceptance_mode,active)
+ select 'ordinary_company_work_worker_attestation_v1','organization','worker_attestation',true
+ where not exists(select 1 from atlas.work_result_contract_policies where contract_key='ordinary_company_work_worker_attestation_v1' and active and source_domain='organization' and acceptance_mode='worker_attestation');""")
  root={"p_organization_id":org,"p_ledger_id":lid}
  expiry=sql(db,"select (now()+interval '1 day')::text")
  proposal=dict(root,p_recipient_person_id=wp,p_invite_id=str(uuid.uuid4()),p_terms="Participacion de contratista en operaciones ficticias; no es empleo.",p_expires_at=expiry)
