@@ -72,7 +72,7 @@ class NominalRequest(unittest.TestCase):
  def test_nominal_catalog_diagnostic_is_read_only_and_local(self):
     shell=(ROOT/"scripts/validate-production-schema-clone.sh").read_text()
     begin=shell.index("# Exact nominal planning candidate: read-only catalog diagnostics")
-    end=shell.index("# PRE1 TEST ONLY: inspect ALL local Atlas",begin)
+    end=shell.index("# Exact nominal planning clone parity:",begin)
     probe=shell[begin:end]
     self.assertLess(shell.index('phase="candidate validation fixture application"'),begin)
     self.assertLess(end,shell.index('phase="candidate migration application"'))
@@ -89,3 +89,32 @@ class NominalRequest(unittest.TestCase):
         self.assertIn(name,probe)
     for forbidden in ("REVOKE ","GRANT ","CREATE OR REPLACE ","ALTER ROLE "):
         self.assertNotIn(forbidden,probe)
+
+ def test_exact_disposable_wrapper_acl_parity(self):
+    from pglast import parse_sql
+    shell=(ROOT/"scripts/validate-production-schema-clone.sh").read_text()
+    begin=shell.index("# Exact nominal planning clone parity:")
+    end=shell.index("# PRE1 TEST ONLY: inspect ALL local Atlas",begin)
+    probe=shell[begin:end]
+    self.assertLess(shell.index("nominal-planning-restored-read-boundary.json"),begin)
+    self.assertLess(end,shell.index('phase="candidate migration application"'))
+    self.assertIn('[ "$version" = 20261214024316 ] && [ "$person_day_arbitration_probe" = true ]',probe)
+    self.assertIn('127.0.0.1:',probe)
+    self.assertIn('PGOPTIONS="-c nominal_planning.disposable_clone=true"',probe)
+    sql=(ROOT/"scripts/atlas-nominal-planning-disposable-acl-parity.sql").read_text()
+    self.assertEqual(len(parse_sql(sql)),7)
+    installed=(ROOT/"supabase/migrations/20261213205001_atlas_person_day_arbitration_v1.sql").read_text()
+    expected=[]
+    for name,args in (("personal_day_arbitration_and_fit_self_api_v1","date,uuid,integer"),
+                      ("personal_day_commitment_correspondence_self_api_v1","date")):
+        body=installed.split("CREATE OR REPLACE FUNCTION public."+name+"(",1)[1].split("$function$",2)[1].strip()
+        self.assertIn("'"+body+"'",sql)
+        expected.append("REVOKE EXECUTE ON FUNCTION public."+name+"("+args+") FROM anon,service_role;")
+    self.assertEqual([line for line in sql.splitlines() if line.startswith("REVOKE ")],expected)
+    for required in ("current_setting('nominal_planning.disposable_clone',true)",
+                     "a.grantee NOT IN (owner_oid,auth_oid,anon_oid,service_oid)",
+                     "a.is_grantable","f.proacl::text IS DISTINCT FROM '{postgres=X/postgres}'",
+                     "REFUSE nominal planning clone parity postcondition"):
+        self.assertIn(required,sql)
+    for forbidden in ("GRANT EXECUTE","ALTER ROLE","CREATE OR REPLACE","CASCADE"):
+        self.assertNotIn(forbidden,sql)
