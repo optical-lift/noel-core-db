@@ -44,12 +44,26 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--db-url", required=True)
     parser.add_argument("--output", required=True)
+    parser.add_argument("--sk101-coexistence", action="store_true", help="Separate signed coexistence run; preserve authoring access while checking both extensions")
     args = parser.parse_args()
     check(re.fullmatch(r"postgresql://postgres:postgres@127[.]0[.]0[.]1:[0-9]+/postgres", args.db_url), "isolated loopback PG required")
     check(not any(os.getenv(k) for k in ("NOEL_CORE_DATABASE_URL", "DATABASE_URL", "SUPABASE_DB_URL", "SUPABASE_ACCESS_TOKEN", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SECRET_KEY")), "hosted credentials forbidden")
     sql = lambda statement: auth.sql(args.db_url, statement)
     check(sql("SELECT current_setting('server_version_num')::int/10000") == "17", "PG17 required")
     check(sql("SELECT NOT EXISTS(SELECT 1 FROM auth.users) AND NOT EXISTS(SELECT 1 FROM atlas.teaching_courses) AND NOT EXISTS(SELECT 1 FROM atlas.delegated_agent_authorizations)") == "t", "schema-only fixture required")
+    if args.sk101_coexistence:
+        # Only the same verified local Supabase stack may receive the explicitly
+        # guarded local Course-identity restoration. Never change the sealed bundle.
+        local_env = subprocess.run(["supabase", "status", "-o", "env"],
+                                   capture_output=True, text=True, check=True).stdout
+        values = dict(line.split("=", 1) for line in local_env.splitlines() if "=" in line)
+        local_db = values.get("DB_URL", "").strip().strip('"')
+        check(local_db == args.db_url, "local Supabase DB_URL must equal the disposable probe destination")
+        auth.local_status()
+        subprocess.run(["psql", args.db_url, "-X", "-v", "ON_ERROR_STOP=1",
+                        "-c", "SET atlas.local_sk101_coexistence='disposable-schema-only-v1'",
+                        "-f", str(Path(__file__).with_name("sk101_course_identity_local_only.sql"))],
+                       check=True)
     # A production schema dump has no command registry rows. Recreate only the
     # exact already-released command definition for this local fictional test;
     # never infer grant authority from the SQL function's mere existence.
@@ -161,7 +175,6 @@ def main():
       INSERT INTO atlas.agent_command_definitions(command_key,command_version,label,scope_kind,execution_class,confirmation_requirement,handler_key,status,input_contract,target_contract)
       VALUES('teaching.course.management.read',1,'Fixture read','personal','read','none','teaching.course.management.read.v1','active','{{}}','{{"kind":"teaching_course"}}'),
             ('teaching.course.management.write',1,'Fixture write','personal','commit','none','teaching.course.management.write.v1','active','{{}}','{{"kind":"teaching_course"}}');""")
-    import subprocess
     from concurrent.futures import ThreadPoolExecutor
     env = subprocess.run(["supabase", "status", "-o", "env"], capture_output=True, text=True, check=True).stdout
     local = dict(line.split("=", 1) for line in env.splitlines() if "=" in line)
@@ -239,10 +252,54 @@ def main():
       "ATLAS_LOCAL_LINKED_MEMBER":linked_member,
       "ATLAS_LOCAL_OWNER_PERSON":person(101),
       "ATLAS_LOCAL_OWNER_USER":person(1)}
-    probe = os.environ.get("ATLAS_LOCAL_HTTP_OPERATIONS_PROBE")
-    check(bool(probe and Path(probe).is_file()), "local Atlas HTTP probe path required")
-    subprocess.run(["node", probe],
-      env=node_env, check=True)
+    if args.sk101_coexistence:
+        # Keep native Titus authoring active in this separate run. The operations
+        # probe independently tests authoring revocation and must not run first.
+        legacy = rpc("shared_private_atlas_carrier_enroll_standing_self_api_v1",
+                     {"p_course_id": course})["authorizationId"]
+        legacy_raw = base64.urlsafe_b64encode(hashlib.sha256(b"fictional-sk101-coexistence-token").digest()).decode().rstrip("=")
+        legacy_hash = hashlib.sha256(legacy_raw.encode()).hexdigest()
+        srv("shared_private_atlas_carrier_issue_service_v1",
+            {"p_authorization_id": legacy, "p_token_hash": legacy_hash})
+        read, write = "teaching.course.management.read", "teaching.course.management.write"
+        enroll = "shared_sk101_standing_management_enroll_self_api_v1"
+        admit = "shared_private_atlas_carrier_admit_management_service_v1"
+        for command in (read, write):
+            rpc(enroll, {"p_course": course, "p_command": command}, "outsider", 403)
+            rpc(enroll, {"p_course": course, "p_command": command})
+        check(sql("SELECT count(*) FROM atlas.delegated_agent_credentials") == "2",
+              "exactly one operational and one existing independent SK101 credential")
+        def sk101_available(title):
+            check(srv("shared_private_atlas_carrier_admit_service_v1",
+                      {"p_token_hash":legacy_hash}) is True, "legacy standing credential preserved")
+            for command in (read, write):
+                check(srv(admit, {"p_token_hash":legacy_hash,"p_command":command,"p_course":course}) is True,
+                      "SK101 standing management remains authorized")
+            result = srv("shared_delegated_course_management_read_service_v1",
+                         {"p_token_hash":legacy_hash,"p_course":course,"p_operation":"course_title_read","p_unit":None})
+            check(result["title"] == title, "SK101 actual title read")
+        sk101_available("Fictional SK101")
+        check(context(legacy_hash) is None, "SK101 credential cannot discover operational context")
+        srv(household_reader, {"p_token_hash":legacy_hash}, expected=403)
+        srv(course_reader, {"p_token_hash":legacy_hash}, expected=403)
+        check(srv(admit, {"p_token_hash":anchor_hash,"p_command":read,"p_course":course}) is False,
+              "operational credential cannot exercise SK101 management")
+        packet = {"p_token_hash":legacy_hash,"p_course":course,"p_operation":"course_title_save",
+                  "p_unit":None,"p_request":uid(),"p_expected_revision":0,
+                  "p_payload":{"expectedTitle":"Fictional SK101","title":"Fictional SK101 coexistence draft"}}
+        result = srv("shared_delegated_course_management_write_service_v1", packet)
+        check(srv("shared_delegated_course_management_write_service_v1", packet) == result,
+              "SK101 exact write retry")
+        sk101_available("Fictional SK101 coexistence draft")
+        check(sql(f"SELECT name FROM atlas.teaching_courses WHERE id='{course}'") == "Fictional SK101 coexistence draft",
+              "canonical SK101 readback")
+        srv(household_reader, h_args)
+        srv(course_reader, h_args)
+        assert_context(anchor_hash)
+    else:
+        probe = os.environ.get("ATLAS_LOCAL_HTTP_OPERATIONS_PROBE")
+        check(bool(probe and Path(probe).is_file()), "local Atlas HTTP probe path required")
+        subprocess.run(["node", probe], env=node_env, check=True)
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         raced = list(pool.map(lambda f: f(), [
@@ -252,9 +309,15 @@ def main():
     srv(household_reader, h_args, expected=403)
     srv(course_reader, h_args)
     assert_context(anchor_hash)
+    if args.sk101_coexistence:
+        sk101_available("Fictional SK101 coexistence draft")
     check(rpc(anchor_revoke, {"p_authorization":anchor_id})["state"] == "revoked", "signed anchor revoke")
     srv(course_reader, h_args, expected=403)
-    Path(args.output).write_text("PASS signed Household and Course extension lifecycle\n")
+    srv(household_reader, h_args, expected=403)
+    if args.sk101_coexistence:
+        sk101_available("Fictional SK101 coexistence draft")
+    Path(args.output).write_text("PASS signed Household and Course extension lifecycle" +
+        (" with genuine SK101 read/write coexistence" if args.sk101_coexistence else "") + "\n")
 
 
 if __name__ == "__main__":
