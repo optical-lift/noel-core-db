@@ -2663,6 +2663,33 @@ fi
 # Same released Storage-policy restoration used by the signed callback proofs.
 # Radio alters the installed restrictive listening policy, so its clone needs
 # the exact released baseline BEFORE candidate DDL, not after installation.
+restore_radio_released_base_storage_policies() {
+  # The original two permissive workspace policies are separate from the
+  # eight later listening/manuscript guard policies. Restore them using the
+  # immutable native witness, BEFORE the numbered Radio candidate is applied.
+  phase="restore exact released base Storage policy parity for Radio"
+  local base_helper="$radio_worker_root/candidates/shared-listening-delivery-artifact-v1/verify_generated_listening_storage_signed.py"
+  if [ "$(git -C "$radio_worker_root" rev-parse HEAD)" != 9a39d1539ce8643798396b32f81e391497bc38e9 ] ||
+     [ "$(git hash-object "$base_helper")" != e7d3f38887ea1419940bf371f1dbb8aea7b16455 ] ||
+     [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ] ||
+     [[ "$database_url" != "postgresql://postgres:postgres@127.0.0.1:${local_database_port}/postgres" ]] ||
+     [[ ! "$local_database_port" =~ ^[0-9]{5}$ ]] ||
+     (( local_database_port < 38000 || local_database_port > 60999 )); then
+    echo 'REFUSE Radio base Storage parity without pinned helper and local clone' >&2
+    return 2
+  fi
+  python3 - "$base_helper" "$database_url" >"$artifacts_dir/radio-base-storage-policy-parity.log" 2>&1 <<'PY_RADIO_BASE_STORAGE'
+import importlib.util
+import sys
+
+helper, db = sys.argv[1:]
+spec = importlib.util.spec_from_file_location("native_base_storage", helper)
+native = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(native)
+native.restore_native_storage_policy_parity(db)
+PY_RADIO_BASE_STORAGE
+}
+
 restore_released_native_storage_policies() {
   # Supabase-managed storage.objects policies are intentionally absent from the
   # production USER-schema-only dump. These eight existing released policies
@@ -2779,6 +2806,7 @@ if [ "${signed_radio_publication_probe:-false}" = true ]; then
   [[ "$database_url" == "postgresql://postgres:postgres@127.0.0.1:${local_database_port}/postgres" ]]
   [[ "$local_database_port" =~ ^[0-9]{5}$ ]]
   (( local_database_port >= 38000 && local_database_port <= 60999 ))
+  restore_radio_released_base_storage_policies
   restore_released_native_storage_policies
 fi
 
