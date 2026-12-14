@@ -107,6 +107,43 @@ class CompletedIntakeSource(unittest.TestCase):
                 compare_timeline(wrong,continuous,classes)
             with self.assertRaises(RuntimeError):
                 inspect_audio(directory,{**manifest[0],"sha256":"0"*64})
+    def test_gateway_timeout_recovery_fails_closed(self):
+        import importlib.util
+        spec=importlib.util.spec_from_file_location("signed_completed_recovery",ROOT/"scripts/verify-radio-completed-intake-signed.py")
+        witness=importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(witness)
+        def scenario(statuses,stored,expect=None,readback_error=False):
+            events=[]
+            responses=iter(statuses)
+            slots=iter(stored)
+            def send():
+                events.append("send")
+                return next(responses),b""
+            def slot():
+                events.append("slot")
+                return {"stored":next(slots)}
+            def verify():
+                events.append("verify")
+                if readback_error:
+                    raise AssertionError("byte mismatch")
+            def pause(seconds):
+                events.append(("pause",seconds))
+            if expect:
+                with self.assertRaisesRegex(AssertionError,expect):
+                    witness.recover_signed_upload(send,slot,verify,pause)
+            else:
+                witness.recover_signed_upload(send,slot,verify,pause)
+            return events
+        self.assertEqual(scenario([201],[]),["send"])
+        self.assertEqual(scenario([504,201],[False]),["send",("pause",1),"slot","send"])
+        self.assertEqual(scenario([504],[True]),["send",("pause",1),"slot","verify"])
+        self.assertEqual(scenario([504],[True],"byte mismatch",True),["send",("pause",1),"slot","verify"])
+        self.assertEqual(scenario([403],[],"HTTP 403"),["send"])
+        self.assertEqual(scenario([409],[],"HTTP 409"),["send"])
+        self.assertEqual(scenario([504],[None],"explicit empty"),["send",("pause",1),"slot"])
+        self.assertEqual(scenario([504,504,504],[False,False,False],"persisted"),
+            ["send",("pause",1),"slot","send",("pause",2),"slot","send",("pause",4),"slot"])
+
     def test_signed_witness_real_fixture_shape(self):
         import importlib.util
         spec=importlib.util.spec_from_file_location("signed_completed",ROOT/"scripts/verify-radio-completed-intake-signed.py")
