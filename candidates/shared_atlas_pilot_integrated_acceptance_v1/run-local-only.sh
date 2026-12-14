@@ -224,6 +224,6 @@ psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$here/postconditions.sql" >"$arti
 phase="fictional fixture"
 psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$fixture" >"$artifacts_dir/fixture.log" 2>&1
 phase="genuine local GoTrue signed probe"
-python3 "$here/signed_probe.py" --db-url "$database_url" --output "$artifacts_dir/pilot-signed.txt" >"$artifacts_dir/signed.log" 2>&1
+ATLAS_PILOT_PRIVATE_SQL_LOG="$artifacts_dir/signed.log" python3 "$here/signed_probe.py" --db-url "$database_url" --output "$artifacts_dir/pilot-signed.txt" >"$artifacts_dir/signed.log" 2>&1
 test -s "$artifacts_dir/pilot-signed.txt"
 phase="completed local signed diagnostic (not native activation)"
