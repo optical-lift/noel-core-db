@@ -101,6 +101,23 @@ class StorageRestore(unittest.TestCase):
             result=subprocess.run([sys.executable,"-c",parser],env=env,capture_output=True,text=True)
             self.assertEqual(result.returncode,0,result.stderr)
             self.assertEqual(output.read_text(),"migration_version=held-radio-completed-intake\nrelease_lane=shared\ncandidate_sha="+fields["candidate_sha"]+"\n")
+            # The generated numbered identity must use the identical signed gate,
+            # not generic clone-only validation. Exercise actual request parser.
+            output.unlink()
+            numbered={"migration_version":"20261214185219","release_lane":"shared",
+                "production_target":"zirqkouammpwxlqfbsvf",
+                "candidate_sha":"4c16004c3938810699711270144dab0cdea7989f"}
+            nenv={**env,"ISSUE_TITLE":"Production schema validation request: Shared 20261214185219",
+                "ISSUE_BODY":"\n".join(k+": "+v for k,v in numbered.items())}
+            for bad in ({"REQUEST_ACTOR":"unrelated"},
+                        {"ISSUE_BODY":nenv["ISSUE_BODY"].replace(numbered["candidate_sha"],"0"*40)},
+                        {"ISSUE_BODY":nenv["ISSUE_BODY"]+"\nextra: invalid"}):
+                result=subprocess.run([sys.executable,"-c",parser],env={**nenv,**bad},capture_output=True,text=True)
+                self.assertNotEqual(result.returncode,0)
+                self.assertFalse(output.exists())
+            result=subprocess.run([sys.executable,"-c",parser],env=nenv,capture_output=True,text=True)
+            self.assertEqual(result.returncode,0,result.stderr)
+            self.assertEqual(output.read_text(),"migration_version=20261214185219\nrelease_lane=shared\ncandidate_sha="+numbered["candidate_sha"]+"\n")
             # Run the actual config transformation for old and new paths.
             marker='python3 - "$project_dir/supabase/config.toml" "$local_database_port" "$version" "$signed_radio_completed_intake_probe" <<\'PY\'\n'
             config_script=HARNESS.split(marker,1)[1].split("\nPY\n",1)[0]
@@ -119,6 +136,10 @@ class StorageRestore(unittest.TestCase):
         lint=HARNESS.index('phase="candidate domain schema lint"')
         self.assertEqual(sorted([gate,startup,post,proof,lint]),[gate,startup,post,proof,lint])
         self.assertIn("externalAdmission=False,browserAcceptance=False,livePublication=False",HARNESS[proof:lint])
+        self.assertIn('if [ "$version" = 20261214185219 ] ||',HARNESS[:gate])
+        self.assertIn('completed_expected_head=4c16004c3938810699711270144dab0cdea7989f',HARNESS[:gate])
+        self.assertIn('cmp "$src" "$candidate_migration"',workflow)
+        self.assertIn('cmp "$post" "$numbered_post"',workflow)
 
     def test_early_preflight_failure_retains_summary_and_cleans_runtime(self):
         finish=HARNESS.split("finish() {\n",1)[1].split("trap finish EXIT",1)[0]
