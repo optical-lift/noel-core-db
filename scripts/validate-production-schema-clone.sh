@@ -300,6 +300,24 @@ elif [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_neim_band_cont
   fi
   signed_neim_musician_probe=true
   signed_neim_standing_probe=true
+elif [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_neim_band_recovery_v1[.]sql$ ]]; then
+  neim_source="$repo_root/candidates/shared_neim_musician_v1"
+  neim_standing_source="$repo_root/candidates/shared_neim_band_recovery_v1"
+  neim_standing_receipt='PASS: genuine signed OAuth Band recovery v1 (local issuer restored; canonical Person schema)'
+  if [ "$lane" != shared ] || [ -n "$candidate_fixture" ] || [ -z "$candidate_validation" ] ||
+     [ "$(git hash-object "$candidate_migration")" != 078b8ad9e2d55e7b2475a9a6795f7e05a2b851a0 ] ||
+     [ "$(git hash-object "$candidate_validation")" != 770c5a36e06924d00d4f5dfe7d7b6a0765082efd ] ||
+     [ "$(git hash-object "$neim_standing_source/candidate.sql")" != 078b8ad9e2d55e7b2475a9a6795f7e05a2b851a0 ] ||
+     [ "$(git hash-object "$neim_standing_source/postconditions.sql")" != 770c5a36e06924d00d4f5dfe7d7b6a0765082efd ] ||
+     [ "$(git hash-object "$neim_standing_source/local-oauth-proof.py")" != c56a01c6557f2d7bdffb947a1595b136dc9805d5 ] ||
+     [ "$(git hash-object "$neim_source/candidate.sql")" != a7dd628ab886653ea3a5646cb3ae5f9f0e87ad97 ] ||
+     [ "$(git hash-object "$neim_source/local-oauth-proof.py")" != d536287928d955b403470fe6f08fe6e139f0df00 ] ||
+     [ "$(git hash-object "$neim_source/configure-local-oauth.py")" != d91bee925b9fa7b9c60cd7226df485a9fb50b3ad ]; then
+    echo 'Neim standing release requires exact canonical candidate, postconditions and signed probe; no fixture input.' >&2
+    exit 2
+  fi
+  signed_neim_musician_probe=true
+  signed_neim_standing_probe=true
 fi
 signed_http_probe=false
 signed_date_http_probe=false
