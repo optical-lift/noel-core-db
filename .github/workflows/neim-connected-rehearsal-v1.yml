@@ -4,6 +4,7 @@ on:
     paths:
       - 'candidates/shared_neim_connected_rehearsal_v1/**'
       - '.github/workflows/neim-connected-rehearsal-v1.yml'
+      - 'scripts/validate-production-schema-clone.sh'
 permissions:
   contents: read
 jobs:
@@ -37,4 +38,5 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -f candidates/shared_neim_musician_v1/synthetic-schema.sql
           psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261213182653_shared_neim_musician_v1.sql
           psql -X -v ON_ERROR_STOP=1 -f candidates/shared_neim_connected_rehearsal_v1/candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f candidates/shared_neim_connected_rehearsal_v1/postconditions.sql
           psql -X -v ON_ERROR_STOP=1 -f candidates/shared_neim_connected_rehearsal_v1/synthetic-acceptance.sql
