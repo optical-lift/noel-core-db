@@ -2,11 +2,9 @@
 -- First narrow authoring increment: an explicit estimate on the signed Person's
 -- own open native Ledger responsibility. Never mutate an external source contract.
 BEGIN;
-CREATE FUNCTION atlas.record_own_ledger_work_estimate_self_api_v1(
-  p_work_item_id uuid,p_ledger_id uuid,p_allocation_id uuid,
-  p_expected_contract_id uuid,p_minutes integer,p_action_id uuid
-) RETURNS jsonb
-LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path TO ''
+CREATE FUNCTION atlas.own_ledger_work_estimate_context_internal_v1(
+  p_work_item_id uuid,p_ledger_id uuid,p_allocation_id uuid
+) RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO ''
 AS $function$
 DECLARE
   v_person uuid;
@@ -14,23 +12,15 @@ DECLARE
   v_member uuid;
   v_work atlas.work_items%rowtype;
   v_allocation atlas.work_allocations%rowtype;
-  v_contract atlas.work_time_contracts%rowtype;
-  v_new atlas.work_time_contracts%rowtype;
-  v_source constant text := 'responsible_person_explicit_duration_v1';
-  v_replay boolean := false;
 BEGIN
   IF auth.uid() IS NULL OR (atlas.reality_access_self_api_v1()->>'state') IS DISTINCT FROM 'ready'
   THEN RAISE EXCEPTION 'Signed canonical Person required.' USING ERRCODE='42501'; END IF;
   v_person:=atlas.current_person_id_v1();
   IF v_person IS NULL THEN RAISE EXCEPTION 'Canonical Person required.' USING ERRCODE='42501'; END IF;
   IF p_work_item_id IS NULL OR p_ledger_id IS NULL OR p_allocation_id IS NULL
-    OR p_action_id IS NULL OR p_minutes IS NULL OR p_minutes NOT BETWEEN 1 AND 1440
-  THEN RAISE EXCEPTION 'Exact original, allocation, Ledger, action and positive estimate required.' USING ERRCODE='22023'; END IF;
-
-  PERFORM pg_advisory_xact_lock(hashtextextended('atlas.company_work.responsibility:'||p_work_item_id::text,0));
-  PERFORM pg_advisory_xact_lock(hashtextextended('atlas.company_work.plan:'||p_work_item_id::text,0));
+  THEN RAISE EXCEPTION 'Exact original, allocation and Ledger required.' USING ERRCODE='22023'; END IF;
   SELECT * INTO v_work FROM atlas.work_items
-    WHERE id=p_work_item_id AND work_state='open' AND organization_id IS NOT NULL AND household_id IS NULL FOR UPDATE;
+    WHERE id=p_work_item_id AND work_state='open' AND organization_id IS NOT NULL AND household_id IS NULL;
   IF v_work.id IS NULL THEN RAISE EXCEPTION 'Exact open Ledger Work required.' USING ERRCODE='42501'; END IF;
   v_owner:=atlas.company_work_native_ledger_owner_self_v1(v_work.organization_id,p_ledger_id);
   IF v_work.source_object_type='ledger_work_intake' THEN
@@ -57,11 +47,87 @@ BEGIN
       AND a.assignee_membership_id IS NULL AND a.assignee_canonical_person_id=v_person
       AND a.establishment_basis_kind IN ('delegated_under_standing_scope','person_connection_receiver_uptake',
         'original_subject_direct_assignment_v1','ledger_connection_direct_assignment')
-      AND a.establishment_basis->>'nativeLedgerId'=p_ledger_id::text FOR UPDATE;
+      AND a.establishment_basis->>'nativeLedgerId'=p_ledger_id::text;
   IF v_allocation.id IS NULL OR NOT atlas.person_has_native_ledger_connection_v1(v_work.organization_id,p_ledger_id,v_person)
     OR EXISTS(SELECT 1 FROM atlas.work_allocations a WHERE a.work_item_id=v_work.id AND a.allocation_role='responsible'
       AND a.state='active' AND a.id<>v_allocation.id)
   THEN RAISE EXCEPTION 'Exact current self-responsibility required.' USING ERRCODE='42501'; END IF;
+
+  RETURN jsonb_build_object('personId',v_person,'organizationId',v_work.organization_id,
+    'workItemId',v_work.id,'allocationId',v_allocation.id,'ledgerId',p_ledger_id);
+END
+$function$;
+ALTER FUNCTION atlas.own_ledger_work_estimate_context_internal_v1(uuid,uuid,uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION atlas.own_ledger_work_estimate_context_internal_v1(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE FUNCTION atlas.read_own_ledger_work_estimate_self_api_v1(
+  p_work_item_id uuid,p_ledger_id uuid,p_allocation_id uuid
+) RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO ''
+AS $function$
+DECLARE
+  v_context jsonb;
+  v_contract atlas.work_time_contracts%rowtype;
+  v_editable boolean;
+BEGIN
+  v_context:=atlas.own_ledger_work_estimate_context_internal_v1(p_work_item_id,p_ledger_id,p_allocation_id);
+  SELECT * INTO v_contract FROM atlas.work_time_contracts WHERE work_item_id=p_work_item_id AND contract_state='active';
+  v_editable:=v_contract.id IS NULL OR (
+    v_contract.organization_id::text=v_context->>'organizationId' AND v_contract.household_id IS NULL AND
+    v_contract.source_kind='responsible_person_explicit_duration_v1' AND
+    v_contract.metadata->>'personId'=v_context->>'personId' AND
+    v_contract.metadata->>'allocationId'=p_allocation_id::text AND
+    v_contract.metadata->>'ledgerId'=p_ledger_id::text AND
+    v_contract.earliest_lawful_at IS NULL AND v_contract.latest_lawful_at IS NULL AND
+    v_contract.preferred_start_at IS NULL AND v_contract.preferred_end_at IS NULL AND
+    v_contract.hard_finish_at IS NULL AND v_contract.due_on_date IS NULL AND
+    v_contract.minimum_duration_minutes IS NULL AND v_contract.maximum_duration_minutes IS NULL AND
+    v_contract.movement_policy='movable' AND v_contract.consequence_of_delay='{}'::jsonb);
+  RETURN v_context||jsonb_build_object('ok',true,'contractVersion','read_own_ledger_work_estimate_self_api_v1',
+    'contractId',v_contract.id,'expectedMinutes',v_contract.expected_duration_minutes,
+    'authoringState',CASE WHEN coalesce(v_editable,false) THEN 'editable' ELSE 'source_owned' END,
+    'readOnly',true,'noPlanMutation',true);
+END
+$function$;
+ALTER FUNCTION atlas.read_own_ledger_work_estimate_self_api_v1(uuid,uuid,uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION atlas.read_own_ledger_work_estimate_self_api_v1(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+CREATE FUNCTION public.read_own_ledger_work_estimate_self_api_v1(
+  p_work_item_id uuid,p_ledger_id uuid,p_allocation_id uuid
+) RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO ''
+AS $function$
+  SELECT atlas.read_own_ledger_work_estimate_self_api_v1($1,$2,$3);
+$function$;
+ALTER FUNCTION public.read_own_ledger_work_estimate_self_api_v1(uuid,uuid,uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.read_own_ledger_work_estimate_self_api_v1(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.read_own_ledger_work_estimate_self_api_v1(uuid,uuid,uuid) TO authenticated;
+
+CREATE FUNCTION atlas.record_own_ledger_work_estimate_self_api_v1(
+  p_work_item_id uuid,p_ledger_id uuid,p_allocation_id uuid,
+  p_expected_contract_id uuid,p_minutes integer,p_action_id uuid
+) RETURNS jsonb
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path TO ''
+AS $function$
+DECLARE
+  v_person uuid;
+  v_context jsonb;
+  v_work atlas.work_items%rowtype;
+  v_allocation atlas.work_allocations%rowtype;
+  v_contract atlas.work_time_contracts%rowtype;
+  v_new atlas.work_time_contracts%rowtype;
+  v_source constant text := 'responsible_person_explicit_duration_v1';
+  v_replay boolean := false;
+BEGIN
+  IF p_work_item_id IS NULL OR p_ledger_id IS NULL OR p_allocation_id IS NULL
+    OR p_action_id IS NULL OR p_minutes IS NULL OR p_minutes NOT BETWEEN 1 AND 1440
+  THEN RAISE EXCEPTION 'Exact original, allocation, Ledger, action and positive estimate required.' USING ERRCODE='22023'; END IF;
+  IF auth.uid() IS NULL THEN RAISE EXCEPTION 'Signed canonical Person required.' USING ERRCODE='42501'; END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('atlas.company_work.responsibility:'||p_work_item_id::text,0));
+  PERFORM pg_advisory_xact_lock(hashtextextended('atlas.company_work.plan:'||p_work_item_id::text,0));
+  v_context:=atlas.own_ledger_work_estimate_context_internal_v1(p_work_item_id,p_ledger_id,p_allocation_id);
+  v_person:=(v_context->>'personId')::uuid;
+  SELECT * INTO STRICT v_work FROM atlas.work_items WHERE id=p_work_item_id FOR UPDATE;
+  SELECT * INTO STRICT v_allocation FROM atlas.work_allocations WHERE id=p_allocation_id FOR UPDATE;
+  -- Reconfirm after obtaining row locks, including current responsibility.
+  PERFORM atlas.own_ledger_work_estimate_context_internal_v1(p_work_item_id,p_ledger_id,p_allocation_id);
 
   SELECT * INTO v_contract FROM atlas.work_time_contracts WHERE work_item_id=v_work.id AND contract_state='active' FOR UPDATE;
   IF v_contract.id IS NOT NULL AND (v_contract.organization_id IS DISTINCT FROM v_work.organization_id OR v_contract.household_id IS NOT NULL)
