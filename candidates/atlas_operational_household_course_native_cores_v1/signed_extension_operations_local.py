@@ -365,12 +365,9 @@ def main():
         srv(course_reader, {"p_token_hash":legacy_hash}, expected=403)
         check(srv(admit, {"p_token_hash":anchor_hash,"p_command":read,"p_course":course}) is False,
               "operational credential cannot exercise SK101 management")
-        packet = {"p_token_hash":legacy_hash,"p_course":course,"p_operation":"course_title_save",
-                  "p_unit":None,"p_request":uid(),"p_expected_revision":0,
-                  "p_payload":{"expectedTitle":"Fictional SK101","title":"Fictional SK101 coexistence draft"}}
-        result = srv("shared_delegated_course_management_write_service_v1", packet)
-        check(srv("shared_delegated_course_management_write_service_v1", packet) == result,
-              "SK101 exact write retry")
+        probe = os.environ.get("ATLAS_LOCAL_HTTP_OPERATIONS_PROBE")
+        check(bool(probe and Path(probe).is_file()), "local Atlas HTTP coexistence probe required")
+        subprocess.run(["node",probe],env={**node_env,"ATLAS_LOCAL_SK101_RAW_TOKEN":legacy_raw},check=True)
         sk101_available("Fictional SK101 coexistence draft")
         check(sql(f"SELECT name FROM atlas.teaching_courses WHERE id='{course}'") == "Fictional SK101 coexistence draft",
               "canonical SK101 readback")
