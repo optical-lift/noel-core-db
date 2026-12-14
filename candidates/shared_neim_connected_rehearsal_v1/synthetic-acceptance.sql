@@ -189,32 +189,11 @@ select coalesce(((:'old_scope'::jsonb->>'status')::int=401),false) as ok \gset
  \echo FAIL lifecycle assertion 18
  select 1/0;
 \endif
-select coalesce((select coalesce((:'wrong_session'::jsonb->>'status')::int=401,false) as ok \gset
+select coalesce((:'wrong_session'::jsonb->>'status')::int=401,false) as ok \gset
 \if :ok
  \echo PASS distinct verified session denied
 \else
  \echo FAIL distinct verified session denied
- select 1/0;
-\endif
-\echo PASS connected rehearsal durable authority lifecycle),false) as ok \gset
-\if :ok
- \echo PASS lifecycle assertion 19
-\else
- \echo FAIL lifecycle assertion 19
- select 1/0;
-\endif
-select coalesce((\echo FAIL connected rehearsal durable authority lifecycle),false) as ok \gset
-\if :ok
- \echo PASS lifecycle assertion 20
-\else
- \echo FAIL lifecycle assertion 20
- select 1/0;
-\endif
-select coalesce((select 1/0;),false) as ok \gset
-\if :ok
- \echo PASS lifecycle assertion 21
-\else
- \echo FAIL lifecycle assertion 21
  select 1/0;
 \endif
 \echo PASS connected rehearsal durable authority lifecycle
