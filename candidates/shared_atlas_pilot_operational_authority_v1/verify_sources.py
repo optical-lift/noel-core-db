@@ -10,7 +10,7 @@ pins={
   "existing_connection_operations.sql": "5e956546ff657ff486dfe33fbe38c3a3aada4afb",
   "pilot_operations.sql": "7a023c2b409d6bdfe06e5c01729cad036ea00de4",
   "postconditions.sql": "807333fe61da23ee99fdd788dc0187825b28c0f1",
-  "signed_probe.py": "ef9b9c7548f5f5635757068f5b1e0ec6a834f924"
+  "signed_probe.py": "502b3334c58eb2fc91a03d7cb24bc8193022d5f1"
 }
 for name,pin in pins.items():
  data=(HERE/name).read_bytes()

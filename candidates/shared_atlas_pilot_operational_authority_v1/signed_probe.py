@@ -5,8 +5,13 @@ from pathlib import Path
 HERE=Path(__file__).resolve().parent
 spec=importlib.util.spec_from_file_location("prior_pilot",HERE.parent/"shared_atlas_pilot_integrated_acceptance_v1"/"signed_probe.py")
 p=importlib.util.module_from_spec(spec);spec.loader.exec_module(p)
-check,sql,count,yes,deny=p.check,p.sql,p.count,p.yes,p.deny
+check,sql,count,deny=p.check,p.sql,p.count,p.deny
 c1=p.c1
+def yes(api,key,token,name,args):
+ status,out=p.w.rpc(api,key,token,name,args)
+ check(status==200 and isinstance(out,dict) and out.get("ok") is True,
+       f"{name}: HTTP {status}, code {out.get('code') if isinstance(out,dict) else '?'}, message {out.get('message','') if isinstance(out,dict) else ''}")
+ return out
 def main():
  parser=argparse.ArgumentParser();parser.add_argument("--db-url",required=True);parser.add_argument("--output",required=True);a=parser.parse_args()
  db=a.db_url
