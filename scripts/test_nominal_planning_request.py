@@ -12,7 +12,7 @@ FIELDS={
  "candidate_sha":"cc2796388bc92542702672a80e82caab54efd306",
  "migration_blob":"8dc3f681dc0e137412afe06eef5f22cbeff51ff2",
  "fixture_blob":"d20e7ae2e3180f65bba3986659b35953a0192d16",
- "proof_blob":"9a91ac2f6e3073cd9fe02b32ee5303c3b05c960c"
+ "proof_blob":"3db7786baf788c9d2db8260bffa230011c1944eb"
 }
 
 class NominalRequest(unittest.TestCase):
