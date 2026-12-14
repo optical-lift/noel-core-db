@@ -49,8 +49,9 @@ def main():
  check(sql(db,"select count(*) from atlas.principals where user_id in ('e5200000-0000-4000-8000-000000000002','e5200000-0000-4000-8000-000000000009') and status='active'")=="2","Both contractors require active Principal containers")
  # Production-schema snapshots omit governed policy rows. Seed the already
  # released ordinary worker-attestation contract as disposable fixture data.
- sql(db,"""insert into atlas.work_result_contract_policies(contract_key,source_domain,acceptance_mode,active)
- select 'ordinary_company_work_worker_attestation_v1','organization','worker_attestation',true
+ sql(db,"""insert into atlas.work_result_contract_policies(contract_key,source_domain,acceptance_mode,active,description)
+ select 'ordinary_company_work_worker_attestation_v1','organization','worker_attestation',true,
+        'Fictional responsible Person attests physical completion'
  where not exists(select 1 from atlas.work_result_contract_policies where contract_key='ordinary_company_work_worker_attestation_v1' and active and source_domain='organization' and acceptance_mode='worker_attestation');""")
  root={"p_organization_id":org,"p_ledger_id":lid}
  expiry=sql(db,"select (now()+interval '1 day')::text")
