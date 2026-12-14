@@ -88,7 +88,7 @@ def main():
             "job-owned disposable database URI required")
     require(not any(os.getenv(k) for k in HOSTED), "hosted credentials forbidden")
     body = MIGRATION.read_bytes()
-    require(hashlib.sha1(b"blob " + str(len(body)).encode() + b"\\0" + body).hexdigest() == BLOB,
+    require(hashlib.sha1(b"blob " + str(len(body)).encode() + bytes([0]) + body).hexdigest() == BLOB,
             "exact validated numbered Radio migration required")
     spec = importlib.util.spec_from_file_location("local_auth", ROOT / "scripts/validate-atlas-c1-signed-http.py")
     auth = importlib.util.module_from_spec(spec)
@@ -174,6 +174,11 @@ def main():
             p_membership_id=membership, p_request_id=uid())["offerId"]
         deny("outsider", "accept_subscription", p_offer_id=offer, p_request_id=uid())
         require(not catalog("listener"), "offer alone created a publication")
+        inbox = command("listener", "subscription_inbox")
+        require(any(row.get("offerId") == offer for row in inbox["offers"]), "named recipient offer missing")
+        require(not command("listener", "subscribed_stations")["subscriptions"] or
+                all(row.get("programId") != program_id for row in command("listener", "subscribed_stations")["subscriptions"]),
+                "unaccepted offer created entitlement")
         return command("listener", "accept_subscription", p_offer_id=offer,
                        p_request_id=uid())["subscriptionId"]
 
@@ -206,8 +211,13 @@ def main():
         edition["operation"] = "private_read" if name == "written" else "private_stream"
         require(re.fullmatch(r"[0-9a-f]{64}", edition["sha256"]), "fixture byte digest required")
         require(isinstance(edition["byteSize"], int) and edition["byteSize"] >= 2, "fixture byte size required")
-        require(edition["storagePath"].startswith("fictional-radio/") and ".." not in edition["storagePath"].split("/"),
-                "fixture-only storage path required")
+        parts = edition["storagePath"].split("/")
+        require(len(parts) == 4 and parts[2] == ("written" if name == "written" else "listening")
+                and re.fullmatch(r"[A-Za-z0-9_.-]+", parts[3]) and parts[3] not in (".", ".."),
+                "native fixture Storage path required")
+        fixture_uuid(parts[0]); fixture_uuid(parts[1])
+        if name == "written":
+            require(parts[3] == edition["sha256"] + ".pdf", "native content-addressed PDF required")
     require(len({e["manifestationId"] for e in editions.values()}) == 3, "distinct editions required")
     require(len({e["storagePath"] for e in editions.values()}) == 3, "distinct fixture objects required")
     station_a = station("publisher-a", ledgers["publisher-a"], "Fictional audio station")
@@ -295,6 +305,7 @@ def main():
     require(not catalog("listener"), "revoked right retained catalog visibility")
     deny("listener", "authorize_written_read", p_publication_id=publications["written"])
     storage("written", "listener", False)
+    args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps({"migrationVersion": "20261214020139",
         "migrationBlob": BLOB, "signedCirculationJourney": "PASS",
         "scope": "fictional independent GoTrue actors, signed RPCs and private Storage bytes",
