@@ -7,6 +7,8 @@ ROOT=HERE.parents[1]
 pins=json.loads((HERE/"source-pins.json").read_text())
 assert [p["pr"] for p in pins]==[3745,3743,3739]
 def blob(data):return hashlib.sha1(b"blob "+str(len(data)).encode()+b"\0"+data).hexdigest()
+planning=ROOT/"supabase/migrations/20261213153253_atlas_native_person_planning_v1.sql"
+assert blob(planning.read_bytes())=="f209b55931dd3ab90573bb62d15054c36f4d0180", "Canonical native Person planning source drift"
 def get(p,name):
  f=p["files"][name]
  data=subprocess.check_output(["git","show",p["commit"]+":"+f["path"]],cwd=ROOT)
@@ -50,4 +52,4 @@ if "--parse" in sys.argv:
  assert parsed==11, "Unexpected legacy PL/pgSQL function count"
  assert b"v_provider_key !~ '^[a-z0-9][a-z0-9_:-]{0,79}$'" in src,"Exact anchored provider regex missing"
  print("PASS outer SQL and replaced legacy PL/pgSQL grammar; current-schema execution still required")
-print("PASS exact 3 immutable held sources and postconditions, ordered; NOT runtime acceptance")
+print("PASS exact held source pins and postconditions, canonical planning prerequisite pinned; NOT runtime acceptance")
