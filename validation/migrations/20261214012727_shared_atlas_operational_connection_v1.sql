@@ -106,6 +106,7 @@ DECLARE
  other_task_created jsonb;
  other_task_id uuid;
  observed jsonb;
+ searched jsonb;
  changed jsonb;
  task_id uuid;
  source_key text:='validation:'||gen_random_uuid()::text;
@@ -152,8 +153,20 @@ BEGIN
  IF task_id IS NULL OR created->'task'->>'sentence' IS DISTINCT FROM task_text THEN
    RAISE EXCEPTION 'Canonical Task creation core returned the wrong record';
  END IF;
+ searched:=public.shared_atlas_personal_task_search_service_v1(
+   repeat('a',64),task_text,'open',false,10,0);
+ IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(searched->'items') item
+   WHERE item->>'taskId'=task_id::text AND item->>'sentence'=task_text) THEN
+   RAISE EXCEPTION 'Delegated Task search omitted the created canonical row'; END IF;
+ IF searched->'items' IS DISTINCT FROM
+   (atlas.personal_task_search_operation_core_v1(
+    actor.user_id,actor.principal_id,task_text,'open',false,10,0))->'items' THEN
+   RAISE EXCEPTION 'Native core and delegated Task search diverged'; END IF;
  observed:=public.shared_atlas_personal_task_read_service_v1(
    repeat('a',64),task_id);
+ IF observed IS DISTINCT FROM atlas.read_personal_task_text_date_operation_core_v1(
+   actor.user_id,actor.principal_id,task_id) THEN
+   RAISE EXCEPTION 'Native core and delegated Task read diverged'; END IF;
  IF observed->>'sentence' IS DISTINCT FROM task_text
    OR coalesce((observed->>'canEdit')::boolean,false) IS NOT TRUE THEN
    RAISE EXCEPTION 'Canonical Task readback failed after creation';
@@ -187,6 +200,7 @@ BEGIN
    repeat('a',64),task_id);
  IF observed->>'status'<>'open' THEN RAISE EXCEPTION 'Task reopen readback failed'; END IF;
 
+ denied:=false;
  BEGIN
    PERFORM atlas.read_personal_task_text_date_operation_core_v1(
      other_actor.user_id,other_actor.principal_id,task_id);
@@ -212,6 +226,11 @@ BEGIN
    other_actor.user_id,other_actor.principal_id,task_text||' other Person',current_date+5,source_key||':other',NULL);
  other_task_id:=(other_task_created->'task'->>'id')::uuid;
  IF other_task_id IS NULL THEN RAISE EXCEPTION 'Other Person Task fixture creation failed'; END IF;
+ searched:=public.shared_atlas_personal_task_search_service_v1(
+   repeat('a',64),task_text,NULL,false,10,0);
+ IF EXISTS (SELECT 1 FROM jsonb_array_elements(searched->'items') item
+   WHERE item->>'taskId'=other_task_id::text) THEN
+   RAISE EXCEPTION 'Delegated Task search crossed Person ownership'; END IF;
  denied:=false;
  BEGIN
    observed:=public.shared_atlas_personal_task_read_service_v1(repeat('a',64),other_task_id);
@@ -285,4 +304,37 @@ BEGIN
  END IF;
 END
 $task_core_behavior$;
+-- Test-only Auth context on the disposable database. No application adapter sets claims.
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','e5210000-0000-4000-8000-000000000001',true);
+SELECT set_config('request.jwt.claim.role','authenticated',true);
+DO $native_task_lifecycle$
+DECLARE created jsonb; observed jsonb; changed jsonb; task_id uuid;
+  sentence text:='Native Task local probe '||gen_random_uuid()::text;
+BEGIN
+ IF auth.uid() IS DISTINCT FROM 'e5210000-0000-4000-8000-000000000001'::uuid THEN
+   RAISE EXCEPTION 'Native test Auth identity missing'; END IF;
+ created:=public.create_personal_task_initial_details_self_api_v1(
+   sentence,current_date+8,'native-validation:'||gen_random_uuid()::text,NULL);
+ task_id:=(created->'task'->>'id')::uuid;
+ IF task_id IS NULL THEN RAISE EXCEPTION 'Native Task creation failed'; END IF;
+ observed:=public.read_personal_task_text_date_self_api_v1(task_id);
+ IF observed->>'sentence' IS DISTINCT FROM sentence THEN
+   RAISE EXCEPTION 'Native Task readback failed'; END IF;
+ changed:=public.amend_personal_task_text_date_self_api_v1(
+   task_id,0,sentence||' edited',current_date+9);
+ IF changed->>'sentence' IS DISTINCT FROM sentence||' edited' THEN
+   RAISE EXCEPTION 'Native Task edit failed'; END IF;
+ PERFORM public.set_atlas_task_done_self_api_v1(task_id,true);
+ observed:=public.read_personal_task_text_date_self_api_v1(task_id);
+ IF observed->>'status' IS DISTINCT FROM 'done' THEN
+   RAISE EXCEPTION 'Native Task completion failed'; END IF;
+ PERFORM public.set_atlas_task_done_self_api_v1(task_id,false);
+ observed:=public.read_personal_task_text_date_self_api_v1(task_id);
+ IF observed->>'status' IS DISTINCT FROM 'open' THEN
+   RAISE EXCEPTION 'Native Task reopen failed'; END IF;
+ PERFORM public.delete_unlinked_personal_task_self_api_v1(task_id);
+END
+$native_task_lifecycle$;
+RESET ROLE;
 ROLLBACK;
