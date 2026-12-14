@@ -126,6 +126,24 @@ def main():
  replay=yes(api,key,manager,create,args)
  check(replay.get("workItemId")==wid and replay.get("createdNow") is False,"Creation retry duplicated Work")
  check(int(count(db,"atlas.work_items"))==works+1 and int(count(db,"atlas.work_allocations"))==allocs+1,"Duplicate Work or allocation")
+ # The canonical allocation guard itself records the actual governing
+ # responsibility, rather than trusting a client-supplied authority claim.
+ check(sql(db,f"""select count(*) from atlas.work_allocations
+ where work_item_id='{wid}' and assignee_canonical_person_id='{wp}'
+ and establishment_basis->>'scopeId'='{sid}'
+ and establishment_basis->>'governingResponsibilityId'='{relation}'
+ and establishment_basis->>'governingPersonId'='{person}'
+ and establishment_basis->>'governingOperation'='work.assign'""")=="1","Allocation lacks exact database-established governing provenance")
+ p.expect_db_denial(db,f"""update atlas.work_allocations
+ set establishment_basis=establishment_basis||jsonb_build_object('governingResponsibilityId','{uuid.uuid4()}')
+ where work_item_id='{wid}' and assignee_canonical_person_id='{wp}'""","23514")
+ # Even an otherwise exact copied allocation cannot be established by
+ # an unsigned database caller; the existing guard requires live authority.
+ p.expect_db_denial(db,f"""insert into atlas.work_allocations(organization_id,work_item_id,assignee_membership_id,
+ assignee_canonical_person_id,assigned_by_membership_id,allocation_role,state,allocated_at,establishment_basis_kind,establishment_basis,metadata)
+ select organization_id,work_item_id,NULL,assignee_canonical_person_id,NULL,'responsible','active',now(),establishment_basis_kind,
+ establishment_basis-'governingResponsibilityId'-'governingPersonId'-'governingOperation',metadata
+ from atlas.work_allocations where work_item_id='{wid}' and assignee_canonical_person_id='{wp}'""","42501")
  day_args={"p_date":date,"p_timezone":"America/Mexico_City"}
  day=yes(api,key,worker,"connected_person_company_work_day_self_api_v2",day_args)
  check(any(x.get("workItemId")==wid and x.get("title")==args["p_sentence"] for x in day.get("items",[])),"Worker did not receive same Spanish original")
