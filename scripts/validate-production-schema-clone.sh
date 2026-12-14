@@ -2304,7 +2304,7 @@ if not roles:
 def quote_identifier(value):
     return '"' + value.replace('"', '""') + '"'
 Path(sys.argv[2]).write_text(
-    "".join(f"GRANT {quote_identifier(role)} TO \"postgres\" WITH SET TRUE;\\n" for role in sorted(roles)),
+    "".join(f"GRANT {quote_identifier(role)} TO \"postgres\" WITH SET TRUE;\n" for role in sorted(roles)),
     encoding="utf-8",
 )
 PY
