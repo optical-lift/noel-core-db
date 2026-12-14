@@ -4,7 +4,14 @@ on:
   pull_request:
     paths:
       - 'candidates/radio_publication_circulation_v1/**'
+      - 'host/moonwell/**'
+      - 'tests/test_moonwell_session_store.py'
+      - 'tests/test_moonwell_written_export_pipeline.py'
+      - 'tests/test_moonwell_completed_original_verifier.py'
+      - 'scripts/run-radio-completed-intake-private.py'
+      - 'scripts/run-radio-completed-preview-private.py'
       - 'tests/test_radio_publication_source_contract.py'
+      - 'tests/radio_publication_installed_acl_assertions.sql'
       - '.github/workflows/radio-publication-canonical-source.yml'
 
 permissions:
@@ -23,4 +30,121 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install --disable-pip-version-check pglast==8.7
-      - run: python -m unittest discover -s tests -p test_radio_publication_source_contract.py -v
+      - run: python -m unittest discover -s tests -p 'test_radio_publication_source_contract.py' -v
+      - run: python -m unittest discover -s tests -p 'test_moonwell_session_store.py' -v
+      - run: python -m unittest discover -s tests -p 'test_moonwell_written_export_pipeline.py' -v
+      - run: python -m unittest discover -s tests -p 'test_moonwell_completed_original_verifier.py' -v
+      - run: python -m py_compile scripts/run-radio-completed-intake-private.py scripts/run-radio-completed-preview-private.py
+
+
+  postgresql17-installation:
+    if: github.repository == 'optical-lift/noel-core-db'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install pinned Supabase CLI
+        run: |
+          curl -fsSL https://github.com/supabase/cli/releases/download/v2.116.0/supabase_linux_amd64.tar.gz -o "$RUNNER_TEMP/supabase-cli.tgz"
+          tar -xzf "$RUNNER_TEMP/supabase-cli.tgz" -C "$RUNNER_TEMP" supabase
+          chmod 755 "$RUNNER_TEMP/supabase"
+          test "$("$RUNNER_TEMP/supabase" --version | tail -n1)" = '2.116.0'
+      - name: Prepare isolated Supabase project with PostgreSQL 17
+        run: |
+          set -euo pipefail
+          check="$RUNNER_TEMP/titus-radio-pg17"
+          mkdir -p "$check"
+          cd "$check"
+          "$RUNNER_TEMP/supabase" init --force
+          rm -rf supabase/migrations
+          cp -R "$GITHUB_WORKSPACE/supabase/migrations" supabase/migrations
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("supabase/config.toml")
+          s=p.read_text()
+          if "[db]" not in s:
+              raise SystemExit("Supabase CLI config has no [db] section")
+          lines=s.splitlines()
+          section=lines.index("[db]")
+          found=next((i for i,line in enumerate(lines) if i>section and line.strip().startswith("major_version")),None)
+          if found is not None:
+              lines[found]="major_version = 17"
+          else:
+              lines.insert(section+1,"major_version = 17")
+          p.write_text("\n".join(lines)+"\n")
+          PY
+          "$RUNNER_TEMP/supabase" start
+          "$RUNNER_TEMP/supabase" db reset --local
+      - name: Apply exact held worker prerequisite and corrected Radio composition
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+          work="$RUNNER_TEMP/titus-radio-pg17"
+          url='postgresql://postgres:postgres@127.0.0.1:54322/postgres'
+          worker="$RUNNER_TEMP/20261210221106_shared_transcript_outbound_worker_v1.sql"
+          curl -fsSL 'https://raw.githubusercontent.com/optical-lift/noel-core-db/aee4ade1025b1528cbd6a1141b5bbf7754199614/supabase/migrations/20261210221106_shared_transcript_outbound_worker_v1.sql' -o "$worker"
+          test "$(git hash-object "$worker")" = '3d80118077933fcd5d4e3a34a13c61dcaaa3c732'
+          psql "$url" -v ON_ERROR_STOP=1 -f "$worker"
+          psql "$url" -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/candidates/radio_publication_circulation_v1/radio_publication_circulation_production_candidate.sql"
+          psql "$url" -v ON_ERROR_STOP=1 -f "$GITHUB_WORKSPACE/tests/radio_publication_installed_acl_assertions.sql"
+          printf 'PASS exact PG17 migration installation and ACL postconditions\\n'
+      - name: Stop disposable local stack
+        if: always()
+        run: |
+          if [ -x "$RUNNER_TEMP/supabase" ] && [ -d "$RUNNER_TEMP/titus-radio-pg17" ]; then
+            cd "$RUNNER_TEMP/titus-radio-pg17"
+            "$RUNNER_TEMP/supabase" stop --no-backup || true
+          fi
+
+  macos-host-contract:
+    if: github.repository == 'optical-lift/noel-core-db'
+    runs-on: macos-15
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile, sign and exercise the Keychain bridge
+        run: |
+          helper="$RUNNER_TEMP/titus-keychain-secret"
+          swiftc host/moonwell/keychain_secret.swift -o "$helper"
+          codesign --force --sign - "$helper"
+          codesign --verify --strict "$helper"
+          account="producer-session:00000000-0000-4000-8000-000000000001"
+          fixture='{"session_id":"00000000-0000-4000-8000-000000000001","access_token":"fictional-access","refresh_token":"fictional-refresh","expires_at":"2099-01-01T00:00:00+00:00"}'
+          cleanup() { "$helper" delete "$account" >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          printf '%s' "$fixture" | "$helper" set "$account"
+          returned="$("$helper" get "$account")"
+          test "$returned" = "$fixture"
+          cleanup
+          trap - EXIT
+          if printf '%s' "$fixture" | "$helper" set callback-runtime-credential; then
+            echo 'runtime helper accepted a callback-credential write' >&2
+            exit 1
+          fi
+          if "$helper" get unrelated-application-secret >/dev/null 2>&1; then
+            echo 'runtime helper read an unrelated Keychain account' >&2
+            exit 1
+          fi
+      - name: Compile, sign and execute native written PDF renderer
+        run: |
+          renderer="$RUNNER_TEMP/titus-written-pdf-renderer"
+          swiftc host/moonwell/written_pdf_renderer.swift -o "$renderer"
+          codesign --force --sign - "$renderer"
+          codesign --verify --strict "$renderer"
+          python3 - "$renderer" <<'PY'
+          import subprocess, sys
+          from pathlib import Path
+          fixture = Path("tests/fixtures/radio-written-pdf-demo.json").read_bytes()
+          result = subprocess.run([sys.argv[1]], input=fixture, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
+          assert result.stdout.startswith(b"%PDF-")
+          assert len(result.stdout) > 300
+          PY
+      - name: Validate source-controlled host configuration
+        run: |
+          plutil -lint host/moonwell/io.titus-radio.moonwell.plist.template
+          bash -n host/moonwell/install_preflight.sh
