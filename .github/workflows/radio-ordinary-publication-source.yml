@@ -1,0 +1,21 @@
+name: Radio ordinary publication source
+on:
+  pull_request:
+    paths:
+      - 'candidates/radio_ordinary_upload_publication_v1/**'
+      - 'tests/test_radio_ordinary_upload_publication.py'
+      - '.github/workflows/radio-ordinary-publication-source.yml'
+permissions:
+  contents: read
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install pglast==8.7
+      - run: python -m unittest discover -s tests -p test_radio_ordinary_upload_publication.py -v
