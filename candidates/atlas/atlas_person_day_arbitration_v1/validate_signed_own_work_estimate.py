@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Disposable signed HTTP witness for held estimate authoring. Never production."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import os
 import re
 import uuid
@@ -91,6 +92,20 @@ def main():
       or (contract_state='active' and expected_duration_minutes=90))""")=="2","One active revision and preserved original")
     status,f=fit(work)
     check(status==200 and f["planningEvidence"]["recordedEstimateMinutes"]==90,"New signed fit estimate")
+    # Competing edits use the same exact prior revision. Only one may win.
+    current_id=str(uuid.UUID(revised["contractId"]))
+    edits=[{**payload,"p_expected_contract_id":current_id,"p_minutes":minutes,
+      "p_action_id":str(uuid.uuid4())} for minutes in (120,150)]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        attempts=list(pool.map(lambda edit:rpc(estimate,edit),edits))
+    winners=[packet for status,packet in attempts if status==200 and packet.get("ok") is True]
+    check(len(winners)==1 and sum(status>=400 for status,_ in attempts)==1,"Concurrent stale edit cannot overwrite winner")
+    winner=winners[0]
+    status,current=rpc(read_estimate,read_payload)
+    check(status==200 and current.get("contractId")==winner.get("contractId") and
+      current.get("expectedMinutes")==winner.get("expectedMinutes"),"Exact current winner readback")
+    check(sql(f"select count(*) from atlas.work_time_contracts where work_item_id='{work}' and contract_state='active'")=="1",
+      "Concurrent revisions preserve one active contract")
     # Fictional source-owned date constraint. No mutation of an actual user record.
     sql(f"""insert into atlas.work_time_contracts(organization_id,work_item_id,due_on_date,source_kind)
       values('{prior.ORG}','{other}','{day}','owner_authored_date_only_deadline')""")
@@ -103,6 +118,19 @@ def main():
     check(sql(f"""select count(*) from atlas.work_time_contracts where id='{other_id}' and
        contract_state='active' and due_on_date='{day}' and expected_duration_minutes is null""")=="1","Source deadline preserved")
     check(snapshot()==before,"No estimate write creates or alters date-only plans")
+    status,placed=rpc("owner_set_connected_person_work_day_self_api_v1",dict(
+      p_work_item_id=work,p_ledger_id=prior.LEDGER,p_service_date=day,
+      p_reason="Fictional explicit date acceptance after estimate authoring."))
+    check(status==200 and placed.get("ok") is True,"Separate signed date-only placement")
+    status,packet=fit(other)
+    ev=packet.get("planningEvidence",{})
+    check(status==200 and ev.get("nominalPlanLoad",{}).get("activeNominalPlanCount")==1
+      and ev.get("nominalPlanLoad",{}).get("knownNominalExpectedMinutes")==winner.get("expectedMinutes"),
+      "Existing cumulative load counts the current estimate once")
+    status,packet=fit(work)
+    ev=packet.get("planningEvidence",{})
+    check(status==200 and ev.get("excludedOwnPlan") is True and
+      ev.get("nominalPlanLoad",{}).get("knownNominalExpectedMinutes")==0,"Exact own-plan exclusion")
     Path(args.output).write_text("PASS signed own Work estimate; disposable clone only\n")
     print("PASS signed own Work estimate; disposable clone only")
 
