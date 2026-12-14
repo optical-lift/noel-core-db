@@ -141,6 +141,46 @@ class StorageRestore(unittest.TestCase):
         self.assertIn('cmp "$src" "$candidate_migration"',workflow)
         self.assertIn('cmp "$post" "$numbered_post"',workflow)
 
+    def test_completed_publication_exact_owner_request_and_signed_gate(self):
+        import sys
+        workflow=(ROOT/".github/workflows/production-schema-clone-validation.yml").read_text()
+        start=workflow.index("          import os\n")
+        end=workflow.index("\n          PY",start)
+        parser="\n".join(line[10:] for line in workflow[start:end].splitlines())
+        fields={"diagnostic_scope":"shared_radio_completed_publication_clone_only_v1",
+            "release_lane":"shared","production_target":"zirqkouammpwxlqfbsvf",
+            "candidate_sha":"b685d78171196395258e905e464bd5af0d5390d2",
+            "candidate_blob":"a45d80771e06f31152fc2f6f910c92442962bd14",
+            "postconditions_blob":"0c51a762d0ddbe969368f19808d39b78b2ce5bd3",
+            "signed_witness_blob":"cfa6c82b235a4b31118051a55382feec3b5cb04c"}
+        with tempfile.TemporaryDirectory() as tmp:
+            output=Path(tmp)/"request"
+            env={**os.environ,"ISSUE_TITLE":"Production schema validation request: Shared Radio completed publication signed clone",
+                "ISSUE_BODY":"\n".join(k+": "+v for k,v in fields.items()),
+                "REQUEST_ACTOR":"fictional-owner","REPO_OWNER":"fictional-owner","GITHUB_OUTPUT":str(output)}
+            negatives=[{"REQUEST_ACTOR":"unrelated"},{"ISSUE_BODY":env["ISSUE_BODY"]+"\nextra: invalid"}]
+            negatives.extend({"ISSUE_BODY":env["ISSUE_BODY"].replace(fields[key],"0"*40)}
+                for key in ("candidate_sha","candidate_blob","postconditions_blob","signed_witness_blob"))
+            for bad in negatives:
+                result=subprocess.run([sys.executable,"-c",parser],env={**env,**bad},capture_output=True,text=True)
+                self.assertNotEqual(result.returncode,0)
+                self.assertFalse(output.exists())
+            result=subprocess.run([sys.executable,"-c",parser],env=env,capture_output=True,text=True)
+            self.assertEqual(result.returncode,0,result.stderr)
+            self.assertEqual(output.read_text(),"migration_version=held-radio-completed-publication\nrelease_lane=shared\ncandidate_sha="+fields["candidate_sha"]+"\n")
+        gate=HARNESS.index("REFUSE unpinned completed publication clone")
+        startup=HARNESS.index('elif [ "$signed_radio_completed_intake_probe" = true ]; then')
+        post=HARNESS.index('phase="candidate migration postconditions"')
+        proof=HARNESS.index('phase="completed publication signed original circulation and revocation"')
+        lint=HARNESS.index('phase="candidate domain schema lint"')
+        self.assertEqual(sorted([gate,startup,post,proof,lint]),[gate,startup,post,proof,lint])
+        for value in (fields["candidate_sha"],fields["candidate_blob"],fields["postconditions_blob"],fields["signed_witness_blob"]):
+            self.assertIn(value,workflow)
+            self.assertIn(value,HARNESS[:gate])
+        self.assertIn("subscriptionEnding=True,rightRevocation=True",HARNESS[proof:lint])
+        self.assertIn("offlineAuthorization=False,playbackEvidence=False",HARNESS[proof:lint])
+        self.assertIn("signed_radio_completed_intake_probe=true\n  signed_radio_completed_publication_probe=true",HARNESS)
+
     def test_early_preflight_failure_retains_summary_and_cleans_runtime(self):
         finish=HARNESS.split("finish() {\n",1)[1].split("trap finish EXIT",1)[0]
         self.assertLess(HARNESS.index("trap finish EXIT"),HARNESS.index("REFUSE unpinned corrected Radio signed carrier"))
