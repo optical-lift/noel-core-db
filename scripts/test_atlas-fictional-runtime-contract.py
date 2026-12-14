@@ -97,8 +97,9 @@ class RuntimeContract(unittest.TestCase):
         self.assertIn("genuine_distinct_GoTrue_sessions:true",self.browser)
         self.assertIn("independent OTP flows did not produce distinct signed GoTrue Persons",self.browser)
     def test_browser_requires_actual_home_contract_and_signed_denial(self):
-        for marker in ("principal_upsert_household_rhythm_api_v1","personal_setup_self_api_v1","Save weekly work","principal_household_rhythm_authoring_v1","Open Household work page","signed second Person owner-bound Household operation","denied with 403","changed owner's Household rhythm state"):
+        for marker in ("principal_upsert_household_rhythm_api_v1","personal_setup_self_api_v1","Save weekly work","principal_household_rhythm_authoring_v1","Expand Home","Open Home page",'getByRole("article",{name:"Household work",exact:true})',"signed second Person owner-bound Household operation","denied with 403","changed owner's Household rhythm state"):
             self.assertIn(marker,self.browser)
+        self.assertNotIn("Household work Index category absent",self.browser)
         self.assertIn("home-desktop.png",self.browser)
         self.assertIn("home-mobile.png",self.browser)
         self.assertIn("writer request payload was not captured",self.browser)
