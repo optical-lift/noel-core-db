@@ -3,6 +3,9 @@ on:
   pull_request:
     paths:
       - 'candidates/atlas/atlas_person_day_arbitration_v1/**'
+      - 'scripts/test_nominal_planning_request.py'
+      - '.github/workflows/production-schema-clone-validation.yml'
+      - 'scripts/validate-production-schema-clone.sh'
       - '.github/workflows/person-day-correspondence-candidate.yml'
 permissions:
   contents: read
@@ -24,3 +27,5 @@ jobs:
           python -m py_compile candidates/atlas/atlas_person_day_arbitration_v1/test_person_day_commitment_correspondence.py
           python -m unittest -v candidates/atlas/atlas_person_day_arbitration_v1/test_person_day_commitment_correspondence.py
           python -m unittest -v candidates/atlas/atlas_person_day_arbitration_v1/test_existing_nominal_planning_connection.py
+          python -m unittest -v scripts/test_nominal_planning_request.py
+          bash -n scripts/validate-production-schema-clone.sh
