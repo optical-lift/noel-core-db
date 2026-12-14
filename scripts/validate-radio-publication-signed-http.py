@@ -17,8 +17,8 @@ import urllib.request
 import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
-MIGRATION = ROOT / "supabase/migrations/20261214020139_shared_radio_publication_circulation_v1.sql"
-BLOB = "a998a24b2063e4fccc1c6c1c6f534402c3c74ba7"
+MIGRATION = ROOT / "candidates/radio_publication_circulation_v1/radio_online_release_written_retry_corrected_candidate.sql"
+BLOB = "2bd472da68b0e2f12a3c543d1c6a44d69ef5beed"
 BUCKET = "transcript-core-generated-renders"
 ROLES = ("publisher-a", "publisher-b", "listener", "outsider")
 HOSTED = ("NOEL_CORE_DATABASE_URL", "DATABASE_URL", "SUPABASE_DB_URL",
@@ -89,7 +89,7 @@ def main():
     require(not any(os.getenv(k) for k in HOSTED), "hosted credentials forbidden")
     body = MIGRATION.read_bytes()
     require(hashlib.sha1(b"blob " + str(len(body)).encode() + bytes([0]) + body).hexdigest() == BLOB,
-            "exact validated numbered Radio migration required")
+            "exact corrected Radio candidate required")
     spec = importlib.util.spec_from_file_location("local_auth", ROOT / "scripts/validate-atlas-c1-signed-http.py")
     auth = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(auth)
