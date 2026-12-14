@@ -935,6 +935,19 @@ jobs:
           supabase db start --help >/dev/null
           supabase db lint --help >/dev/null
 
+      - name: Install and verify Radio fictional media codec
+        if: steps.request.outputs.migration_version == '20261214034915'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          ffmpeg -hide_banner -version | sed -n '1p'
+          ffmpeg -hide_banner -encoders 2>/dev/null | grep 'libmp3lame'
+          echo 'PASS Radio local fictional media codec prerequisite'
+
       - name: Authenticate read-only GHCR image pulls
         shell: bash
         env:
