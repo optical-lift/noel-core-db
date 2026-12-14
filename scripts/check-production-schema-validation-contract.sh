@@ -107,6 +107,14 @@ required = [
     'Checkout held canonical recurrence correction',
     'path: recurrence-correction',
     'candidates/shared-atlas-ledger-recurrence-subject-correspondence-v1/candidate.sql',
+    'Production schema validation request: Atlas Person/day correspondence and fit signed current-schema',
+    'atlas_person_day_correspondence_and_fit_signed_clone_only_v1',
+    'f99f970a3b25191f06ad764c599e4e646c25e021',
+    'e8796142cd9856dd01b4a07346d789c044f23011',
+    'd20e7ae2e3180f65bba3986659b35953a0192d16',
+    '78e2dcccd75d9634a4b736eac9b6de7b8ae0c7ed',
+    'PERSON_DAY_ARBITRATION_PROBE',
+    'person_day_arbitration_probe',
     'd81fafd42e4165104f393226d24c3ed4825fe323',
     '90a7489ff0b032db091581b473b159d32e0881f9',
 ]
@@ -137,6 +145,10 @@ harness_required = [
     'signed_connected_work_prerequisite_probe',
     'validate-atlas-connected-work-prerequisite-signed-http.py',
     'signed-connected-work-prerequisite.log',
+    '--person-day-arbitration-probe',
+    'validate_signed_person_day_arbitration.py',
+    'person-day-signed-receipt.json',
+    'person_day_arbitration_probe',
 ]
 for fragment in harness_required:
     if fragment not in harness:
@@ -179,8 +191,17 @@ unscheduled_after = "          if [[ \"$SK101_VERSION\" == held-ordinary-native-
 if ordinary_snapshot_step.count(ordinary_before) != 1 or ordinary_snapshot_step.count(ordinary_after) != 1:
     errors.append('Prior ordinary Work protected snapshot contract changed.')
 exact_snapshot_step = ordinary_snapshot_step.replace(ordinary_before, unscheduled_before, 1).replace(ordinary_after, unscheduled_after, 1)
+# Only the exact numbered Neim v2 package may capture the two installed v1 RPCs.
+# The independent literal below extends the previous preimage, not the live workflow.
+neim_before_anchor = "          supabase db dump \\\n            --db-url \"$NOEL_CORE_DATABASE_URL\" \\\n            --role-only"
+neim_before = "          # Exact held Neim v2 package only: compare narrow v1 function ACL metadata across the restore.\n          if [[ \"$SK101_VERSION\" == 20261213190836 ]]; then\n            [[ \"$SK101_CANDIDATE\" == 5a0baebebd986d18ff0dff548aa34c5ce1eb7394 ]]\n            [[ \"$(git hash-object scripts/neim-v1-acl-snapshot.sql)\" == b2e08837ae20f03e43068e7ca72d67714153371b ]]\n            neim_acl_artifacts=\"$RUNNER_TEMP/production-schema-validation-artifacts\"\n            mkdir -p \"$neim_acl_artifacts\"\n            neim_source_acl() {\n              PGOPTIONS=\"-c default_transaction_read_only=on\" \\\n                psql \"$NOEL_CORE_DATABASE_URL\" -X -qAt -v ON_ERROR_STOP=1 \\\n                -f scripts/neim-v1-acl-snapshot.sql >\"$neim_acl_artifacts/neim-v1-source-acl-$1.json\" 2>\"$neim_acl_artifacts/neim-v1-source-acl-$1.log\"\n            }\n            neim_source_acl before\n          fi\n"
+neim_after_anchor = "          sha256sum \"$RUNNER_TEMP/production-user-schema.sql\""
+neim_after = "\n          if [[ \"$SK101_VERSION\" == 20261213190836 ]]; then\n            neim_source_acl after\n            cmp \"$neim_acl_artifacts/neim-v1-source-acl-before.json\" \"$neim_acl_artifacts/neim-v1-source-acl-after.json\"\n          fi"
+if exact_snapshot_step.count(neim_before_anchor) != 1 or exact_snapshot_step.count(neim_after_anchor) != 1:
+    errors.append('Prior protected catalog snapshot preimage changed.')
+exact_snapshot_step = exact_snapshot_step.replace(neim_before_anchor, neim_before + neim_before_anchor, 1).replace(neim_after_anchor, neim_after_anchor + neim_after, 1)
 if workflow.count(exact_snapshot_step) != 1:
-    errors.append('Exact combined protected SK101/ordinary Work/unscheduled Result read-only catalog snapshot step missing or changed.')
+    errors.append('Exact combined protected SK101/ordinary Work/unscheduled Result/Neim read-only catalog snapshot step missing or changed.')
 workflow_without_sk101_snapshot = workflow.replace(exact_snapshot_step, '', 1)
 
 for forbidden in [
@@ -1604,3 +1625,6 @@ python3 scripts/test-atlas-recurrence-subject-correspondence-contract.py
 
 # Capacity lifecycle correction contracts, including extraction-aware delegation.
 python3 scripts/test-atlas-person-capacity-lifecycle-guard-correction-contract.py
+
+# Exercise exact generated Atlas planning request fields and GitHub output newlines.
+python3 scripts/test_native_person_planning_installation_requests.py

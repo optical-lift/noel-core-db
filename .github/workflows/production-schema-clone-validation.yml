@@ -552,7 +552,7 @@ jobs:
                   raise SystemExit('Exact owner-held composed Person capacity installation-candidate clone authorization required')
               with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
                   handle.write('migration_version=20261212162000\\nrelease_lane=atlas\\n')
-                  handle.write('candidate_sha='+expected['candidate_sha']+'\\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
               raise SystemExit(0)
 
           if title == 'Production schema validation request: Atlas held cumulative Person planning evidence':
@@ -565,6 +565,49 @@ jobs:
                   handle.write('migration_version=held-personal-cumulative-planning-evidence\nrelease_lane=atlas\n')
                   handle.write('candidate_sha='+expected['candidate_sha']+'\n')
               raise SystemExit(0)
+
+          # Exact generated Person/day correspondence + contiguous-window fit candidate.
+          if title == 'Production schema validation request: Atlas Person/day correspondence and fit signed current-schema':
+              expected = {'diagnostic_scope':'atlas_person_day_correspondence_and_fit_signed_clone_only_v1',
+                          'release_lane':'atlas','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'f99f970a3b25191f06ad764c599e4e646c25e021',
+                          'migration_blob':'e8796142cd9856dd01b4a07346d789c044f23011',
+                          'fixture_blob':'d20e7ae2e3180f65bba3986659b35953a0192d16',
+                          'proof_blob':'78e2dcccd75d9634a4b736eac9b6de7b8ae0c7ed'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held signed Person/day current-schema acceptance request required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=20261213205001\nrelease_lane=atlas\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+                  handle.write('person_day_arbitration_probe=1\n')
+              raise SystemExit(0)
+
+          # Exact generated native Person planning installation candidate.
+          # Each owner request selects one behavioral witness and one fresh clone.
+          for (title_scope, witness, proof_blob) in (
+              ('Atlas native Person planning installation candidate signed native plan',
+               'native_plan_installation_probe', 'b20dbb75ab4453fd1f5d374c07d66bdbba880956'),
+              ('Atlas native Person planning installation candidate cumulative evidence',
+               'cumulative_installation_probe', '64b5329e4c546d1a79c84401018139b080f539c0')):
+              title_expected = 'Production schema validation request: ' + title_scope
+              if title == title_expected:
+                  expected = {'diagnostic_scope':'atlas_native_person_planning_installation_candidate_'+
+                                                 ('signed_native_plan' if witness == 'native_plan_installation_probe' else 'cumulative_evidence')+
+                                                 '_clone_only_v1',
+                              'release_lane':'atlas','production_target':'zirqkouammpwxlqfbsvf',
+                              'candidate_sha':'f8cd8c4c4a49101dc6eb7444b45ea998af1f5310',
+                              'migration_blob':'f209b55931dd3ab90573bb62d15054c36f4d0180',
+                              'fixture_blob':'78a163e06573a85fbdaf7c4e62dfbd0dfe4ccd5d',
+                              'native_plan_proof_blob':'b20dbb75ab4453fd1f5d374c07d66bdbba880956',
+                              'cumulative_proof_blob':'64b5329e4c546d1a79c84401018139b080f539c0',
+                              'selected_proof_blob':proof_blob}
+                  if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                      raise SystemExit('Exact owner-held current-schema native Person planning installation-candidate request required')
+                  with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                      handle.write('migration_version=20261213153253\nrelease_lane=atlas\n')
+                      handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+                      handle.write(witness+'=1\n')
+                  raise SystemExit(0)
 
           # Exact independent native plan transition baseline; no release.
           if title == 'Production schema validation request: Atlas held native plan transition baseline':
@@ -925,6 +968,19 @@ jobs:
             }
             ordinary_source_acl before
           fi
+          # Exact held Neim v2 package only: compare narrow v1 function ACL metadata across the restore.
+          if [[ "$SK101_VERSION" == 20261213190836 ]]; then
+            [[ "$SK101_CANDIDATE" == 5a0baebebd986d18ff0dff548aa34c5ce1eb7394 ]]
+            [[ "$(git hash-object scripts/neim-v1-acl-snapshot.sql)" == b2e08837ae20f03e43068e7ca72d67714153371b ]]
+            neim_acl_artifacts="$RUNNER_TEMP/production-schema-validation-artifacts"
+            mkdir -p "$neim_acl_artifacts"
+            neim_source_acl() {
+              PGOPTIONS="-c default_transaction_read_only=on" \
+                psql "$NOEL_CORE_DATABASE_URL" -X -qAt -v ON_ERROR_STOP=1 \
+                -f scripts/neim-v1-acl-snapshot.sql >"$neim_acl_artifacts/neim-v1-source-acl-$1.json" 2>"$neim_acl_artifacts/neim-v1-source-acl-$1.log"
+            }
+            neim_source_acl before
+          fi
           supabase db dump \
             --db-url "$NOEL_CORE_DATABASE_URL" \
             --role-only \
@@ -936,6 +992,10 @@ jobs:
           test -s "$RUNNER_TEMP/production-user-schema.sql"
           sha256sum "$RUNNER_TEMP/production-custom-roles.sql"
           sha256sum "$RUNNER_TEMP/production-user-schema.sql"
+          if [[ "$SK101_VERSION" == 20261213190836 ]]; then
+            neim_source_acl after
+            cmp "$neim_acl_artifacts/neim-v1-source-acl-before.json" "$neim_acl_artifacts/neim-v1-source-acl-after.json"
+          fi
           if [[ "$SK101_VERSION" == 20261203021156 ]]; then
             sk101_source_acl after
             cmp "$acl_artifacts/sk101-source-acl-before.json" "$acl_artifacts/sk101-source-acl-after.json"
@@ -3061,6 +3121,9 @@ jobs:
           RUN_SIGNED_SCHEDULE_PROBE: ${{ steps.migration.outputs.run_signed_schedule_probe }}
           RUN_SIGNED_CAPACITY_PROBE: ${{ steps.migration.outputs.run_signed_capacity_probe }}
           UNIVERSAL_RECURRENCE_PROOF: ${{ steps.request.outputs.universal_recurrence_proof }}
+          NATIVE_PLAN_INSTALLATION_PROBE: ${{ steps.request.outputs.native_plan_installation_probe }}
+          CUMULATIVE_INSTALLATION_PROBE: ${{ steps.request.outputs.cumulative_installation_probe }}
+          PERSON_DAY_ARBITRATION_PROBE: ${{ steps.request.outputs.person_day_arbitration_probe }}
           VALIDATOR_HEAD: ${{ steps.migration.outputs.validator_head }}
         run: |
           set -euo pipefail
@@ -3089,6 +3152,9 @@ jobs:
           if [[ "${RUN_SIGNED_CAPACITY_PROBE:-}" == "1" ]]; then
             args+=(--titus-offering-capacity-probe)
           fi
+          if [[ "${NATIVE_PLAN_INSTALLATION_PROBE:-}" == "1" ]]; then args+=(--native-plan-installation-probe); fi
+          if [[ "${CUMULATIVE_INSTALLATION_PROBE:-}" == "1" ]]; then args+=(--cumulative-installation-probe); fi
+          if [[ "${PERSON_DAY_ARBITRATION_PROBE:-}" == "1" ]]; then args+=(--person-day-arbitration-probe); fi
           bash scripts/validate-production-schema-clone.sh "${args[@]}"
 
       - name: Clean Titus matrix temporary overlay

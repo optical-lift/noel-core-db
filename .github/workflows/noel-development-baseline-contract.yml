@@ -1,0 +1,139 @@
+name: Noel development baseline contract
+on:
+  pull_request:
+    paths:
+      - 'scripts/noel_dev_baseline.py'
+      - 'scripts/noel-dev-baseline-smoke.sh'
+      - 'scripts/noel-dev-baseline-test.sh'
+      - 'tests/test_noel_dev_baseline.py'
+      - 'tests/test_noel_dev_baseline_acquisition.py'
+      - '.github/workflows/noel-development-baseline*.yml'
+      - 'docs/DEVELOPMENT_BASELINE_V1.md'
+permissions:
+  contents: read
+jobs:
+  fictional-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fictional-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check pglast==8.7
+      - run: python -m unittest discover -s tests -p test_noel_dev_baseline.py -v
+      - run: bash -n scripts/noel-dev-baseline-smoke.sh && bash -n scripts/noel-dev-baseline-test.sh
+      - name: Exercise actual acquisition request and ciphertext-only transfer using fictional input
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y age
+          python -m unittest discover -s tests -p test_noel_dev_baseline_acquisition.py -v
+      - name: Restore exact fictional sealed bundle into PostgreSQL 17
+        shell: bash
+        env:
+          PGPASSWORD: fictional-only
+        run: |
+          set -euo pipefail
+          umask 077
+          sudo apt-get update -qq
+          sudo apt-get install -y postgresql-client
+          root="$(mktemp -d)"
+          trap 'rm -rf "$root"' EXIT
+          mkdir "$root/input"
+          printf '%s\n' 'CREATE ROLE fictional_reader NOLOGIN;' >"$root/input/roles.sql"
+          printf '%s\n' 'CREATE SCHEMA fictional; CREATE TABLE fictional.items(id int); ALTER TABLE fictional.items ENABLE ROW LEVEL SECURITY; GRANT USAGE ON SCHEMA fictional TO fictional_reader; GRANT SELECT ON fictional.items TO fictional_reader; CREATE POLICY fictional_deny ON fictional.items FOR SELECT TO fictional_reader USING (false);' >"$root/input/schema.sql"
+          pin="$(python scripts/noel_dev_baseline.py seal "$root/input" "$root/approved" --source-commit aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --acquisition-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --review-ref fictional-ci)"
+          python scripts/noel_dev_baseline.py verify "$root/approved" --approved-manifest-sha256 "$pin"
+          psql -X -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -f "$root/approved/roles.sql" -f "$root/approved/schema.sql"
+          psql -X -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$ BEGIN
+            IF current_setting('server_version_num')::int NOT BETWEEN 170000 AND 179999 OR NOT (SELECT relrowsecurity FROM pg_class WHERE oid='fictional.items'::regclass) THEN RAISE EXCEPTION 'baseline shape mismatch'; END IF;
+          END $$;
+          INSERT INTO fictional.items VALUES (1);
+          SET ROLE fictional_reader;
+          DO $$ BEGIN IF EXISTS (SELECT 1 FROM fictional.items) THEN RAISE EXCEPTION 'RLS denial failed'; END IF; END $$;
+          RESET ROLE;
+          SQL
+
+  supabase-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pinned local validation tools
+        run: |
+          set -euo pipefail
+          python -m pip install --disable-pip-version-check pglast==8.7
+          sudo apt-get update -qq
+          sudo apt-get install -y postgresql-client
+          curl -fsSL https://github.com/supabase/cli/releases/download/v2.116.0/supabase_linux_amd64.tar.gz -o "$RUNNER_TEMP/supabase.tgz"
+          tar -xzf "$RUNNER_TEMP/supabase.tgz" -C "$RUNNER_TEMP" supabase
+          sudo install -m 0755 "$RUNNER_TEMP/supabase" /usr/local/bin/supabase
+          test "$(supabase --version | tail -n1)" = 2.116.0
+      - name: Authenticate read-only image pulls
+        env:
+          GHCR_USERNAME: ${{ github.actor }}
+          GHCR_TOKEN: ${{ github.token }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GHCR_USERNAME" --password-stdin
+      - name: Reuse actual canonical clone harness against fictional schema
+        run: |
+          set -euo pipefail
+          umask 077
+          root="$(mktemp -d)"
+          trap 'rm -rf "$root"' EXIT
+          mkdir "$root/input" "$root/diagnostics"
+          printf '%s\n' 'CREATE ROLE fictional_reader NOLOGIN;' >"$root/input/roles.sql"
+          printf '%s\n' 'CREATE SCHEMA atlas; CREATE TABLE atlas.work_items(id int); CREATE SCHEMA reality; CREATE TABLE reality.entities(id int); CREATE SCHEMA ledger; CREATE TABLE ledger.ledgers(id int);' >"$root/input/schema.sql"
+          pin="$(python scripts/noel_dev_baseline.py seal "$root/input" "$root/approved" --source-commit aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --acquisition-sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb --review-ref fictional-supabase-smoke)"
+          if ! bash scripts/noel-dev-baseline-smoke.sh "$root/approved" "$pin" "$root/diagnostics"; then
+            # Only this job uses explicitly fictional data; publish failure phase.
+            if test -f "$root/diagnostics/summary.md"; then cat "$root/diagnostics/summary.md"; fi
+            if test -f "$root/diagnostics/development-baseline-smoke.log"; then tail -n 60 "$root/diagnostics/development-baseline-smoke.log"; fi
+            exit 1
+          fi
+          test -s "$root/diagnostics/summary.md"
+          printf '%s\n' 'CREATE TABLE atlas.fictional_candidate(id int);' >"$root/20261213000000_shared_fictional_candidate.sql"
+          printf '%s\n' 'INSERT INTO atlas.work_items VALUES (456);' >"$root/fixture.sql"
+          cat >"$root/validation.sql" <<'SQL'
+          DO $$ BEGIN
+            IF (SELECT count(*) FROM atlas.fictional_candidate WHERE id=123) <> 1
+              OR (SELECT count(*) FROM atlas.work_items WHERE id=456) <> 1
+            THEN RAISE EXCEPTION 'bad fictional candidate'; END IF;
+          END $$;
+          SQL
+          c="$(sha256sum "$root/20261213000000_shared_fictional_candidate.sql" | cut -d' ' -f1)"
+          f="$(sha256sum "$root/fixture.sql" | cut -d' ' -f1)"
+          v="$(sha256sum "$root/validation.sql" | cut -d' ' -f1)"
+          if bash scripts/noel-dev-baseline-test.sh "$root/approved" "$pin" "$root/diagnostics" shared 20261213000000 "$root/20261213000000_shared_fictional_candidate.sql" "$f"; then
+            echo 'wrong source digest accepted'; exit 1
+          fi
+          if DATABASE_URL=fictional bash scripts/noel-dev-baseline-test.sh "$root/approved" "$pin" "$root/diagnostics" shared 20261213000000 "$root/20261213000000_shared_fictional_candidate.sql" "$c"; then
+            echo 'hosted setting accepted'; exit 1
+          fi
+          # Exercise actual candidate, independent fixture and postcondition.
+          printf '%s\n' 'CREATE TABLE atlas.fictional_candidate(id int); INSERT INTO atlas.fictional_candidate VALUES (123);' >"$root/20261213000000_shared_fictional_candidate.sql"
+          c="$(sha256sum "$root/20261213000000_shared_fictional_candidate.sql" | cut -d' ' -f1)"
+          if ! bash scripts/noel-dev-baseline-test.sh "$root/approved" "$pin" "$root/diagnostics" shared 20261213000000 "$root/20261213000000_shared_fictional_candidate.sql" "$c" "$root/fixture.sql" "$f" "$root/validation.sql" "$v"; then
+            find "$root/diagnostics" -name local-candidate.log -exec tail -n 80 {} \;
+            exit 1
+          fi

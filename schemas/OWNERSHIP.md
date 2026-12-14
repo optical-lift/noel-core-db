@@ -18,6 +18,7 @@ This repository owns the executable migration history for the physical Supabase 
 | `wnph` | Write Now Publishing House | private canonical publication custody, creator/corpus/work/recovery/publication state |
 | `wnph_api` | Write Now Publishing House | deliberately exposed views/RPCs for application access; closed until individual surfaces are explicitly granted |
 | `reporting` | Reporting | private source-custodied newsroom memory for sources, passages, entities, claims, events, money, actions, votes, quotes and continuing story topics |
+| `neim` | Neim (owner-adopted scope; installation pending governed release) | private per-Person musical preferences, revision-pinned practice records and independent revocable self-access grants; no raw audio or MIDI event custody |
 | `public` | legacy/shared compatibility | older project surfaces requiring explicit adjudication before reuse |
 
 `titus` is an inherited schema whose post-fence logical ownership is explicitly adjudicated by `architecture/TITUS_FORMATION_CUSTODY_V1.md`. Existing pre-fence/public-course objects remain inherited history and are not retroactively rewritten. New Formation Workspace objects in `titus` are private by default, preserve person-specific formation custody, and may reference reusable Noel/Song truth only through explicit governed relations. The Titus application repository does not become a competing migration authority for this schema.
@@ -62,6 +63,10 @@ The production database also contains older specialized schemas such as `backup`
 14. A Write Now application surface may read or mutate `wnph` only through a governed `wnph_api` object or an explicitly documented server-side bridge; direct product-app coupling to canonical tables is forbidden.
 15. `reporting` remains private newsroom custody. Public application access, if ever needed, must be introduced through a separately governed surface rather than direct grants to canonical Reporting tables.
 16. `mark` physical source truth is downstream-immutable after freeze. Corrections create new physical records plus explicit supersession lineage; recurrence engines, recovery predictions, linguistic readings, and scholarship may reference but must never rewrite frozen observations.
+
+## Neim private musician custody (2026-12-13 owner decision)
+
+The owner approved independent, revocable Neim self-access for initial family/musician admission. Neim owns its private musician setup/practice records, not canonical Person identity or Atlas/Titus entitlements. The first structural candidate is [PR #3639](https://github.com/optical-lift/noel-core-db/pull/3639), classified under the existing `shared_` lane because it crosses Auth/canonical Person authorization. No new migration prefix or authority ledger is created. The schema remains closed to application roles; only explicitly reviewed self RPCs may access it through the exact verified Neim OAuth client, active session/user, unambiguous canonical binding and active Neim grant. No self-provisioned grants, no cross-account access, no recording/audio/MIDI event upload, no implied Atlas/Titus permission. Initial grant provisioning, revocation/regrant lifecycle and signed OAuth acceptance must be proven before activation. The owner decision approves the architecture, not the installation or a particular grant.
 
 ## Future splitability
 

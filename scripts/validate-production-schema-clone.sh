@@ -53,6 +53,9 @@ while [ "$#" -gt 0 ]; do
     --titus-scheduled-offering-root) titus_institutional_classroom_matrix_root="${2:-}"; shift 2 ;;
     --universal-recurrence-proof) universal_recurrence_proof=true; shift ;;
     --titus-offering-capacity-probe) titus_offering_capacity_probe=true; shift ;;
+    --native-plan-installation-probe) native_plan_installation_probe=true; shift ;;
+    --cumulative-installation-probe) cumulative_installation_probe=true; shift ;;
+    --person-day-arbitration-probe) person_day_arbitration_probe=true; shift ;;
     *) usage ;;
   esac
 done
@@ -145,6 +148,40 @@ schema_clone="$runtime_dir/production-user-schema.sql"
 database_url='postgresql://postgres:postgres@127.0.0.1:54322/postgres'
 phase="preflight"
 local_started=false
+# Exact generated Neim candidate only: no arbitrary executable candidate inputs.
+signed_neim_musician_probe=false
+signed_neim_continuity_probe=false
+if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_neim_musician_v1[.]sql$ ]]; then
+  neim_source="$repo_root/candidates/shared_neim_musician_v1"
+  if [ "$lane" != shared ] || [ -n "$candidate_fixture" ] || [ -z "$candidate_validation" ] ||
+     [ "$(git hash-object "$candidate_migration")" != a7dd628ab886653ea3a5646cb3ae5f9f0e87ad97 ] ||
+     [ "$(git hash-object "$candidate_validation")" != 80a6d4836720c36727be189a64b996bc4dfd4481 ] ||
+     [ "$(git hash-object "$neim_source/candidate.sql")" != a7dd628ab886653ea3a5646cb3ae5f9f0e87ad97 ] ||
+     [ "$(git hash-object "$neim_source/postconditions.sql")" != 80a6d4836720c36727be189a64b996bc4dfd4481 ] ||
+     [ "$(git hash-object "$neim_source/local-oauth-proof.py")" != d536287928d955b403470fe6f08fe6e139f0df00 ] ||
+     [ "$(git hash-object "$neim_source/configure-local-oauth.py")" != d91bee925b9fa7b9c60cd7226df485a9fb50b3ad ]; then
+    echo 'Neim signed clone requires exact canonical candidate, postconditions and trusted local OAuth proof; no fixture input.' >&2
+    exit 2
+  fi
+  signed_neim_musician_probe=true
+elif [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_neim_continuity_v2[.]sql$ ]]; then
+  neim_source="$repo_root/candidates/shared_neim_musician_v1"
+  neim_continuity_source="$repo_root/candidates/shared_neim_continuity_v2"
+  if [ "$lane" != shared ] || [ -n "$candidate_fixture" ] || [ -z "$candidate_validation" ] ||
+     [ "$(git hash-object "$candidate_migration")" != 6abaab86e1be1735bd071fb1827d0f67a0522d00 ] ||
+     [ "$(git hash-object "$candidate_validation")" != 25b3d3366dd77ad723697074ffe740b3c1ee5017 ] ||
+     [ "$(git hash-object "$neim_continuity_source/candidate.sql")" != 6abaab86e1be1735bd071fb1827d0f67a0522d00 ] ||
+     [ "$(git hash-object "$neim_continuity_source/postconditions.sql")" != 25b3d3366dd77ad723697074ffe740b3c1ee5017 ] ||
+     [ "$(git hash-object "$neim_continuity_source/local-oauth-proof.py")" != 0baa73fa5f762bf44ceea7ea24903f4a55572121 ] ||
+     [ "$(git hash-object "$neim_source/candidate.sql")" != a7dd628ab886653ea3a5646cb3ae5f9f0e87ad97 ] ||
+     [ "$(git hash-object "$neim_source/local-oauth-proof.py")" != d536287928d955b403470fe6f08fe6e139f0df00 ] ||
+     [ "$(git hash-object "$neim_source/configure-local-oauth.py")" != d91bee925b9fa7b9c60cd7226df485a9fb50b3ad ]; then
+    echo 'Neim continuity clone requires exact canonical v2 candidate and trusted v1/v2 OAuth proof; no fixture input.' >&2
+    exit 2
+  fi
+  signed_neim_musician_probe=true
+  signed_neim_continuity_probe=true
+fi
 signed_http_probe=false
 signed_date_http_probe=false
 signed_schedule_preflight_probe=false
@@ -183,6 +220,9 @@ existing_person_capacity_lifecycle_probe=false
 existing_person_capacity_guard_correction_probe=false
 existing_person_capacity_guard_composed_probe=false
 native_plan_transition_variant=''
+native_plan_installation_probe=false
+cumulative_installation_probe=false
+person_day_arbitration_probe=false
 signed_native_work_release_probe=false
 signed_personal_task_amendment_probe=false
 signed_personal_task_progress_probe=false
@@ -1342,6 +1382,25 @@ cumulative_dir="$repo_root/candidates/atlas/atlas_personal_connected_task_creati
 cumulative_foundation="$cumulative_dir/native_plan_transition_consolidation_held.sql"
 cumulative_evidence="$cumulative_dir/personal_cumulative_planning_evidence_held.sql"
 cumulative_proof="$cumulative_dir/validate_private_cumulative_planning_evidence.py"
+if [ "$cumulative_installation_probe" = true ]; then
+  if [ "$version" != 20261213153253 ] || [ "$lane" != atlas ] ||
+     [ "$(git -C candidate rev-parse HEAD)" != f8cd8c4c4a49101dc6eb7444b45ea998af1f5310 ] ||
+     [ "$(basename "$candidate_migration")" != 20261213153253_atlas_native_person_planning_v1.sql ] ||
+     [ "$(git hash-object "$candidate_migration")" != f209b55931dd3ab90573bb62d15054c36f4d0180 ] ||
+     [ -z "$candidate_fixture" ] ||
+     [ "$(git hash-object "$candidate_fixture")" != 78a163e06573a85fbdaf7c4e62dfbd0dfe4ccd5d ] ||
+     [ "$(git hash-object "$cumulative_proof")" != 64b5329e4c546d1a79c84401018139b080f539c0 ] ||
+     [ "$(git hash-object "$native_plan_transition_proof")" != b20dbb75ab4453fd1f5d374c07d66bdbba880956 ] ||
+     [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ]; then
+    echo 'REFUSE unpinned or privileged native Person planning cumulative installation-candidate clone proof' >&2
+    exit 2
+  fi
+  cmp -s "$candidate_migration" <(cat "$repo_root/candidates/atlas/atlas_personal_operating_journey_v1/01_native_plan_transition_consolidation.sql" "$repo_root/candidates/atlas/atlas_personal_operating_journey_v1/02_cumulative_nominal_planning_evidence.sql") || {
+    echo 'REFUSE generated planning migration order or component mismatch' >&2; exit 2;
+  }
+  private_cumulative_planning_probe=true
+fi
+
 if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_atlas_personal_cumulative_planning_evidence_clone_only_v1[.]sql$ ]]; then
   if [ "$lane" != atlas ] || [ -z "$candidate_fixture" ] || [ -n "$candidate_validation" ] ||
      [ ! -s "$cumulative_foundation" ] || [ ! -s "$cumulative_evidence" ] || [ ! -s "$cumulative_proof" ] ||
@@ -1462,6 +1521,43 @@ if [[ "$(basename "$candidate_migration")" = "20261212162000_atlas_person_capaci
   existing_person_capacity_guard_composed_probe=true
 fi
 
+
+# Exact generated current-schema installation candidate; only the consolidated mode runs.
+if [ "$native_plan_installation_probe" = true ]; then
+  if [ "$version" != 20261213153253 ] || [ "$lane" != atlas ] ||
+     [ "$(git -C candidate rev-parse HEAD)" != f8cd8c4c4a49101dc6eb7444b45ea998af1f5310 ] ||
+     [ "$(basename "$candidate_migration")" != 20261213153253_atlas_native_person_planning_v1.sql ] ||
+     [ "$(git hash-object "$candidate_migration")" != f209b55931dd3ab90573bb62d15054c36f4d0180 ] ||
+     [ -z "$candidate_fixture" ] ||
+     [ "$(git hash-object "$candidate_fixture")" != 78a163e06573a85fbdaf7c4e62dfbd0dfe4ccd5d ] ||
+     [ "$(git hash-object "$native_plan_transition_proof")" != b20dbb75ab4453fd1f5d374c07d66bdbba880956 ] ||
+     [ "$(git hash-object "$cumulative_proof")" != 64b5329e4c546d1a79c84401018139b080f539c0 ] ||
+     [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ]; then
+    echo 'REFUSE unpinned or privileged native Person planning installation-candidate clone proof' >&2
+    exit 2
+  fi
+  cmp -s "$candidate_migration" <(cat "$repo_root/candidates/atlas/atlas_personal_operating_journey_v1/01_native_plan_transition_consolidation.sql" "$repo_root/candidates/atlas/atlas_personal_operating_journey_v1/02_cumulative_nominal_planning_evidence.sql") || {
+    echo 'REFUSE generated planning migration order or component mismatch' >&2; exit 2;
+  }
+  native_plan_transition_variant=consolidated
+fi
+
+# Exact merged Person/day migration candidate; signed read/fit witness only.
+if [ "$person_day_arbitration_probe" = true ]; then
+  person_day_proof="$repo_root/candidates/atlas/atlas_person_day_arbitration_v1/validate_signed_person_day_arbitration.py"
+  if [ "$version" != 20261213205001 ] || [ "$lane" != atlas ] ||
+     [ "$(git -C candidate rev-parse HEAD)" != f99f970a3b25191f06ad764c599e4e646c25e021 ] ||
+     [ "$(basename "$candidate_migration")" != 20261213205001_atlas_person_day_arbitration_v1.sql ] ||
+     [ "$(git hash-object "$candidate_migration")" != e8796142cd9856dd01b4a07346d789c044f23011 ] ||
+     [ -z "$candidate_fixture" ] ||
+     [ "$(git hash-object "$candidate_fixture")" != d20e7ae2e3180f65bba3986659b35953a0192d16 ] ||
+     [ "$(git hash-object "$person_day_proof")" != 78e2dcccd75d9634a4b736eac9b6de7b8ae0c7ed ] ||
+     [ -n "$candidate_validation" ] ||
+     [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ]; then
+    echo 'REFUSE unpinned or privileged Person/day signed clone proof' >&2
+    exit 2
+  fi
+fi
 
 # Exact native plan transition, held scratch candidate only.
 native_plan_transition_proof="$repo_root/candidates/atlas/atlas_personal_connected_task_creation_v1/validate_signed_native_plan_transition.py"
@@ -2017,6 +2113,9 @@ config_path.write_text("".join(out), encoding="utf-8")
 print(f"Disposable local validation DB port: {port}")
 PY
 database_url="postgresql://postgres:postgres@127.0.0.1:${local_database_port}/postgres"
+if [ "$signed_neim_musician_probe" = true ]; then
+  python3 "$neim_source/configure-local-oauth.py" "$project_dir/supabase/config.toml"
+fi
 # ACCESS-03A: startup must use the default exposed schemas. The production-
 # shaped atlas schema does not exist until the later schema restore. Exposing
 # atlas before startup makes PostgREST health check fail (PGRST002 / 3F000).
@@ -2033,7 +2132,7 @@ while [ "$startup_attempt" -le "$startup_max_attempts" ]; do
   fi
 
   set +e
-  if [ "$t5_signed_study" = true ] || [ "$signed_titus_institution_foundation" = true ] || [ "$signed_titus_institutional_classroom_matrix" = true ]; then
+  if [ "$t5_signed_study" = true ] || [ "$person_day_arbitration_probe" = true ] || [ "$signed_titus_institution_foundation" = true ] || [ "$signed_titus_institutional_classroom_matrix" = true ] || [ "${signed_neim_musician_probe:-false}" = true ]; then
     supabase start -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor >"$startup_log" 2>&1
   elif [ "$signed_sk101_course_management_probe" = true ] || [ "$signed_sk101_admission_probe" = true ] || [ "$signed_sk101_draft_fence_probe" = true ] || [ "$signed_sk101_standing_management_probe" = true ]; then
     # Same disposable PostgreSQL/Auth/REST footprint as the existing signed Course proof.
@@ -2178,6 +2277,38 @@ psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$roles_dump" \
 phase="production user-schema restore"
 psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$schema_clone" \
   >"$artifacts_dir/restore-schema.log" 2>&1
+
+# Exact v2 package: establish parity for the already-installed v1 RPCs only.
+# No candidate ACLs are adjusted; the unchanged v2 postconditions and signed
+# acceptance still have to pass. Production ACL metadata is read-only.
+if [ "$signed_neim_continuity_probe" = true ]; then
+  phase="Neim v1 restored ACL parity"
+  [[ "$version" == 20261213190836 ]]
+  [[ "$database_url" == "postgresql://postgres:postgres@127.0.0.1:${local_database_port}/postgres" ]]
+  [[ "$local_database_port" =~ ^[0-9]+$ ]]
+  (( local_database_port >= 38000 && local_database_port <= 60999 ))
+  neim_acl_snapshot="$repo_root/scripts/neim-v1-acl-snapshot.sql"
+  neim_acl_compare="$repo_root/scripts/compare-neim-v1-acl.py"
+  neim_acl_parity="$repo_root/scripts/neim-v1-disposable-acl-parity.sql"
+  test "$(git hash-object "$neim_acl_snapshot")" = b2e08837ae20f03e43068e7ca72d67714153371b
+  test "$(git hash-object "$neim_acl_compare")" = 0b3563324f4878d8409e5fbed9115a8a592d978a
+  test "$(git hash-object "$neim_acl_parity")" = e9271335e36da745aa4ff4751756aa44773daba9
+  source_acl="$artifacts_dir/neim-v1-source-acl-before.json"
+  cmp "$source_acl" "$artifacts_dir/neim-v1-source-acl-after.json"
+  psql "$database_url" -X -qAt -v ON_ERROR_STOP=1 -f "$neim_acl_snapshot" >"$artifacts_dir/neim-v1-restored-acl.json"
+  action="$(python3 "$neim_acl_compare" "$source_acl" "$artifacts_dir/neim-v1-restored-acl.json" --gate before 2>"$artifacts_dir/neim-v1-acl-gate.log")"
+  case "$action" in
+    repair)
+      PGOPTIONS="-c neim.disposable_acl_parity=true" \
+        psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$neim_acl_parity" >"$artifacts_dir/neim-v1-local-acl-repair.log" 2>&1
+      ;;
+    match) ;;
+    *) exit 2 ;;
+  esac
+  psql "$database_url" -X -qAt -v ON_ERROR_STOP=1 -f "$neim_acl_snapshot" >"$artifacts_dir/neim-v1-parity-acl.json"
+  test "$(python3 "$neim_acl_compare" "$source_acl" "$artifacts_dir/neim-v1-parity-acl.json" --gate after 2>>"$artifacts_dir/neim-v1-acl-gate.log")" = match
+  printf 'PASS exact restored Neim v1 function ACL parity (%s)\n' "$action" >>"$artifacts_dir/neim-v1-acl-gate.log"
+fi
 
 # Ordinary Work diagnostic only: report narrow catalog state on this disposable
 # clone and direct target ACL statements actually present in the authorized
@@ -2825,6 +2956,26 @@ if [ "$signed_ordinary_native_work_probe" = true ]; then
   esac
   ordinary_work_acl_catalog parity
   test "$(python3 "$ordinary_acl_compare" "$ordinary_acl_source" "$artifacts_dir/ordinary-work-acl-parity.json" --gate after 2>>"$artifacts_dir/ordinary-work-acl-gate.log")" = match
+fi
+
+# Read-only catalog witness for the four RPCs; retain exact failing role/signature
+# if candidate postconditions fail. Never normalize newly created v2 functions.
+if [ "$signed_neim_continuity_probe" = true ]; then
+  phase="Neim v2 post-application ACL diagnostics"
+  psql "$database_url" -X -qAt -v ON_ERROR_STOP=1 >"$artifacts_dir/neim-v2-post-application-acl.json" <<'SQL'
+BEGIN READ ONLY;
+SET LOCAL search_path=pg_catalog;
+SELECT jsonb_agg(jsonb_build_object('function',p.oid::regprocedure::text,
+  'role',r.rolname,'execute',has_function_privilege(r.oid,p.oid,'EXECUTE'),
+  'acl',p.proacl::text) ORDER BY p.oid::regprocedure::text,r.rolname)
+FROM pg_proc p CROSS JOIN pg_roles r
+WHERE p.oid IN ('public.neim_musician_self_read_v1()'::regprocedure,
+  'public.neim_musician_self_compare_and_set_v1(uuid,jsonb)'::regprocedure,
+  'public.neim_musician_self_read_v2()'::regprocedure,
+  'public.neim_musician_self_compare_and_set_v2(uuid,uuid,jsonb)'::regprocedure)
+AND r.rolname IN ('anon','authenticated','service_role');
+ROLLBACK;
+SQL
 fi
 
 phase="candidate migration postconditions"
@@ -3913,6 +4064,22 @@ if [ "$signed_private_mp3_profile_probe" = true ]; then
   test "$(cat "$artifacts_dir/signed-private-mp3-profile-summary.txt")" = 'PASS signed local native private MP3 profile: exact owner/editor, viewer/outsider/anonymous/service denial, idempotence, source conflict, revoked role/session; no media or publication.'
 fi
 
+if [ "$signed_neim_musician_probe" = true ]; then
+  phase="genuine signed Neim local OAuth and canonical Person isolation"
+  [[ "$database_url" == "postgresql://postgres:postgres@127.0.0.1:${local_database_port}/postgres" ]]
+  [[ "$local_database_port" =~ ^[0-9]+$ ]]
+  (( local_database_port >= 38000 && local_database_port <= 60999 ))
+  if [ "$signed_neim_continuity_probe" = true ]; then
+    (cd "$project_dir"; python3 "$neim_continuity_source/local-oauth-proof.py" --clone-db-url "$database_url") \
+      >"$artifacts_dir/neim-signed-oauth.log" 2>&1
+    grep -Fxq 'PASS: genuine signed OAuth grant continuity v2 (local issuer restored; canonical Person schema)' "$artifacts_dir/neim-signed-oauth.log"
+  else
+    (cd "$project_dir"; python3 "$neim_source/local-oauth-proof.py" --clone-db-url "$database_url") \
+      >"$artifacts_dir/neim-signed-oauth.log" 2>&1
+    grep -Fxq 'PASS: actual local OAuth PKCE, genuine Auth JWT and PostgREST self-only CAS (local issuer overlay restored; canonical Person schema)' "$artifacts_dir/neim-signed-oauth.log"
+  fi
+fi
+
 phase="candidate domain schema lint"
 cd "$project_dir"
 run_lint candidate
@@ -4038,6 +4205,22 @@ if [ "$private_cumulative_planning_probe" = true ]; then
 fi
 if [ -n "$native_plan_transition_variant" ]; then
   printf '\nSIGNED native plan transition %s: independent fresh clone passed its five-entrance witness. Compare exact normalized trace to the other independently authorized variant before claiming compatibility. No production release, ordinary recipient authority or universal fit proven.\n' "$native_plan_transition_variant" >> "$artifacts_dir/summary.md"
+fi
+if [ "$person_day_arbitration_probe" = true ]; then
+  phase="signed Person/day correspondence and fit"
+  [[ "$database_url" =~ ^postgresql://postgres:postgres@127[.]0[.]0[.]1:[0-9]+/postgres$ ]]
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema'" \
+    >"$artifacts_dir/person-day-reload.log" 2>&1
+  python3 "$person_day_proof" --db-url "$database_url" \
+    --output "$artifacts_dir/person-day-signed-receipt.json" \
+    >"$artifacts_dir/person-day-signed-local.log" 2>&1
+  test -s "$artifacts_dir/person-day-signed-receipt.json"
+  python3 -m json.tool "$artifacts_dir/person-day-signed-receipt.json" >/dev/null
+  test "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["status"])' "$artifacts_dir/person-day-signed-receipt.json")" = passed
+  echo 'PASS signed Person/day correspondence and fit; disposable clone only'
+fi
+if [ "$person_day_arbitration_probe" = true ]; then
+  printf '\nSIGNED Person/day current-schema: genuine GoTrue sessions read exact active responsibility, preserve unknown duration, return known contiguous windows, enforce independent-Person isolation, and leave plan/Actual state unchanged.\n' >> "$artifacts_dir/summary.md"
 fi
 if [ "$signed_native_work_release_probe" = true ]; then
   printf '\nSIGNED native Work editing/date/status: local independent GoTrue actors, original identity, stale edit, Result privacy, current plan and revoked seat all passed.\n' >> "$artifacts_dir/summary.md"
