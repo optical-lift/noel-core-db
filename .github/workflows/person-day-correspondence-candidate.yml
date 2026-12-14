@@ -4,6 +4,8 @@ on:
     paths:
       - 'candidates/atlas/atlas_person_day_arbitration_v1/**'
       - 'scripts/test_nominal_planning_request.py'
+      - 'scripts/atlas-nominal-planning-disposable-acl-parity.sql'
+      - 'scripts/test_nominal_planning_disposable_acl_parity.py'
       - '.github/workflows/production-schema-clone-validation.yml'
       - 'scripts/validate-production-schema-clone.sh'
       - '.github/workflows/person-day-correspondence-candidate.yml'
@@ -29,3 +31,23 @@ jobs:
           python -m unittest -v candidates/atlas/atlas_person_day_arbitration_v1/test_existing_nominal_planning_connection.py
           python -m unittest -v scripts/test_nominal_planning_request.py
           bash -n scripts/validate-production-schema-clone.sh
+  disposable-acl-witness:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17.7-bookworm
+        env:
+          POSTGRES_PASSWORD: nominal-fixture-only
+        ports:
+          - 55497:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Exercise exact wrapper parity against isolated PostgreSQL
+        run: python3 scripts/test_nominal_planning_disposable_acl_parity.py
