@@ -45,6 +45,32 @@ class StorageRestore(unittest.TestCase):
         self.assertIn('--worker-source-root "$radio_worker_root"',HARNESS[artifacts:circulation])
         self.assertNotIn('restore_released_native_storage_policies',HARNESS[foundation:lint])
 
+    def test_early_preflight_failure_retains_summary_and_cleans_runtime(self):
+        finish=HARNESS.split("finish() {\n",1)[1].split("trap finish EXIT",1)[0]
+        self.assertLess(HARNESS.index("trap finish EXIT"),HARNESS.index("REFUSE unpinned corrected Radio signed carrier"))
+        with tempfile.TemporaryDirectory() as tmp:
+            runtime=Path(tmp)/"runtime"
+            artifacts=Path(tmp)/"artifacts"
+            runtime.mkdir()
+            artifacts.mkdir()
+            env={**os.environ,"runtime_dir":str(runtime),"artifacts_dir":str(artifacts),
+                 "local_started":"false","phase":"corrected Radio local fictional media prerequisite"}
+            result=subprocess.run(["bash","-euo","pipefail","-c","finish() {\n"+finish+"trap finish EXIT\nexit 2"],env=env,capture_output=True,text=True)
+            self.assertEqual(result.returncode,2,result.stderr)
+            self.assertFalse(runtime.exists())
+            self.assertIn("FAILED during corrected Radio local fictional media prerequisite",(artifacts/"summary.md").read_text())
+
+    @unittest.skipUnless(os.environ.get("RADIO_RESTORE_PG17")=="1","isolated media CI only")
+    def test_real_fixture_codec_roundtrip(self):
+        import importlib.util
+        spec=importlib.util.spec_from_file_location("radio_media",ROOT/"scripts/prepare-radio-native-artifact-fixture.py")
+        module=importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        wav,mp3=module.make_audio(1)
+        self.assertTrue(wav.startswith(b"RIFF"))
+        self.assertGreater(len(mp3),1000)
+        self.assertNotEqual(module.sha(mp3),module.sha(module.make_audio(2)[1]))
+
     @unittest.skipUnless(os.environ.get("RADIO_RESTORE_PG17")=="1","isolated PG17 CI only")
     def test_exact_restored_policy_and_radio_alter(self):
         with tempfile.TemporaryDirectory() as tmp:
