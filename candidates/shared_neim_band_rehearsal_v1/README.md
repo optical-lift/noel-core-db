@@ -1,0 +1,2 @@
+# Held signed Band rehearsal
+Explicit accepted-membership-to-slot mapping; canonical names; discover and join with verified Person and session, no codes. Reuses installed clock through a private core. Legacy guest rooms retain their independent protocol and cannot admit Band room tokens. One active room per Band; no mixed guest slots in Band rooms yet. Occupied slots require leave or leader revoke. Future scheduling, reconnect, hosted consumer and protected admission are separate. No production mutations.
