@@ -71,6 +71,24 @@ def recover_signed_upload(send, current_slot, verify_stored, pause):
         if attempt==2:
             raise AssertionError("signed upload gateway timeout persisted after three attempts")
 
+def require_signed_read_denial(send, diagnostic, pause):
+    """A read is idempotent, but a server error is never an access denial.
+
+    Retry the identical signed GET after bounded service errors. Accept only
+    the established explicit HTTP denial statuses; immediately fail on any
+    successful read or unexpected response. Emit only sanitized diagnostics.
+    """
+    for attempt in range(3):
+        status,body=send()
+        if status in (400,401,403,404):
+            return status
+        if status not in (500,502,503,504):
+            raise AssertionError("listener private original: unexpected HTTP "+str(status))
+        print("Listener private read: HTTP "+str(status)+"; "+diagnostic(body),flush=True)
+        if attempt==2:
+            raise AssertionError("listener private original: service error persisted; denial not established")
+        pause(2**attempt)
+
 def make_package(directory):
     # Short fictional production with the actual 43-section/six-class shape.
     from struct import pack
@@ -231,7 +249,17 @@ def main():
                 current_slot,verify_stored,time.sleep)
             native.denied(native.request(api,key,path,"POST",tokens["publisher-a"],data,slot["mimeType"],{"x-upsert":"true"}),"overwrite original")
             read_path=path.replace("/object/","/object/authenticated/",1)
-            native.denied(native.request(api,key,read_path,token=tokens["listener"]),"listener private original")
+            # Independent signed policy predicate, plus actual denied Storage
+            # read. Neither a false predicate alone nor a 5xx proves HTTP denial.
+            policy_args={"p_bucket":BUCKET,"p_path":permit["path"]}
+            for role,expected in (("publisher-a",True),("listener",False)):
+                code,raw=http.call("/rest/v1/rpc/titus_radio_completed_intake_storage_allowed_self_v1",
+                    policy_args,tokens[role])
+                require(code==200 and json.loads(raw) is expected,"signed private Storage policy mismatch")
+            require_signed_read_denial(
+                lambda:native.request(api,key,read_path,token=tokens["listener"]),
+                native.diagnostic,time.sleep)
+            print("PASS listener private original and signed exact Storage predicate",flush=True)
             snap=storage.snapshot(tokens["publisher-a"],intake,slot["slotId"])
             callback.verify_original(storage.claims(tokens["publisher-a"]),snap,"0"*64,slot["byteSize"],"23514")
             callback.verify_original(storage.claims(tokens["outsider"]),snap,slot["sha256"],slot["byteSize"],"42501")
