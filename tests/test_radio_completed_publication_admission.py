@@ -24,6 +24,29 @@ class AdmissionSource(unittest.TestCase):
         self.assertNotRegex(SOURCE,r"(?i)INSERT\s+INTO\s+(?:transcript_core|titus\.radio_(?:publication|distribution|subscription))")
         self.assertNotRegex(SOURCE,r"(?i)ALTER\s+POLICY|CREATE\s+POLICY")
         self.assertEqual(len(re.findall(r"(?im)^CREATE FUNCTION public\.",SOURCE)),1)
+    def test_existing_publisher_and_listener_source_extensions(self):
+        folder=ROOT/"candidates/radio_completed_publication_v1"
+        publisher=(folder/"publisher.sql").read_text()
+        listener=(folder/"listener.sql").read_text()
+        for part in (publisher,listener):
+            self.assertGreater(len(parse_sql(part)),0)
+            self.assertNotRegex(part,r"(?i)INSERT\s+INTO\s+(?:transcript_core|titus\.radio_distribution_rights)")
+        for name in ("stage_edition","publish_edition","publication_workspace"):
+            self.assertIn("CREATE OR REPLACE FUNCTION public.titus_radio_"+name+"_self_api_v1",publisher)
+        for part in (publisher,listener):
+            self.assertIn("cp.package_sha256=",part)
+            self.assertIn("cp.report_sha256=",part)
+            self.assertIn("cp.ledger_id=",part)
+            self.assertIn("private_stream','private_read",part)
+        self.assertIn("CREATE OR REPLACE FUNCTION titus.radio_publication_entitled_self_v1",listener)
+        self.assertIn("CREATE OR REPLACE FUNCTION public.titus_radio_catalog_self_api_v1",listener)
+        self.assertIn("m.asset_role IN ('continuous_audio','class_audio','cover_art','companion_pdf','publication_metadata')",listener)
+        self.assertNotIn("mastering_manifest",listener)
+        self.assertNotIn("release_receipt",listener)
+        self.assertNotIn("approval_status",listener)
+        self.assertEqual(re.findall(r"(?im)^ALTER POLICY (\w+)",listener),
+            ["radio_completed_intake_read_v1","radio_completed_intake_read_guard_v1"])
+        self.assertNotIn("private_download",listener)
     def test_exact_admission_alter_pg17(self):
         db=os.environ.get("RADIO_ADMISSION_TEST_DB")
         self.assertEqual(db,"postgresql://postgres:postgres@127.0.0.1:5432/postgres","disposable test DSN required")
