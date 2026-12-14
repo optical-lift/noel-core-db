@@ -254,6 +254,76 @@ def main():
     groups = {g["group"]:g["state"] for g in status["groups"]}
     check(groups == {"household_members":"authorized", "private_courses":"authorized"}, "signed extension status")
     check(sql("SELECT count(*) FROM atlas.delegated_agent_credentials") == "1", "same operational credential")
+    if not args.sk101_coexistence:
+        # Compare the genuinely signed native and delegated views and prove
+        # both entrypoints act on the same underlying records.
+        check(rpc("personal_household_members_self_api_v1", {}) ==
+              {k:v for k,v in household.items() if k != "contractVersion"},
+              "native/delegated Household roster parity")
+        native_member = rpc("personal_household_upsert_member_self_api_v1",
+                            {"p_input":{"displayName":"Fictional Native Member","relationship":"relative",
+                                        "requestKey":"native-parity:"+uid()}})["member"]["id"]
+        delegated_edit = srv("shared_atlas_household_member_upsert_service_v1",
+                             {**h_args,"p_member_id":native_member,"p_request_id":None,
+                              "p_display_name":"Fictional Native Member Edited","p_relationship":"housemate"})
+        check(delegated_edit["member"]["id"] == native_member, "native member delegated edit identity")
+        native_roster = rpc("personal_household_members_self_api_v1", {})
+        check(any(m["id"] == native_member and m["displayName"] == "Fictional Native Member Edited"
+                  and m["self"] is False for m in native_roster["members"]), "native member edit readback")
+        check(rpc("shared_teaching_course_catalog_self_api_v1", {}) ==
+              srv(course_reader, h_args), "native/delegated Course catalog parity")
+        native_request = uid()
+        native_course = rpc("shared_teaching_course_create_self_api_v1",
+                            {"p_request_id":native_request,"p_title":"Fictional Native Course"})
+        delegated_course = srv("shared_atlas_private_course_create_service_v1",
+                               {**h_args,"p_request_id":native_request,"p_title":"Fictional Native Course"})
+        check(delegated_course["courseId"] == native_course["courseId"] and delegated_course["alreadyExists"] is True,
+              "native Course exact delegated retry")
+        check(any(c["courseId"] == native_course["courseId"] for c in
+                  rpc("shared_teaching_course_catalog_self_api_v1", {})["courses"]), "native Course catalog readback")
+
+        # There is no current public native operation for switching between
+        # two already-established Households. Race the exact selection source
+        # row in this disposable fixture instead; do not invent an API.
+        alternate = uid()
+        sql(f"""INSERT INTO atlas.households(id,principal_id,stable_key,name)
+          VALUES('{alternate}','{person(201)}','fictional-alternate-household','Alternate Fictional Home');
+          UPDATE atlas.principals SET active_household_id='{household_id}' WHERE id='{person(201)}'""")
+        selector = "atlas_local_household_selection_race"
+        env = {**os.environ,"PGAPPNAME":selector}
+        selector_process = subprocess.Popen(
+            ["psql", args.db_url, "-X", "-v", "ON_ERROR_STOP=1", "-q",
+             "-c", f"BEGIN; UPDATE atlas.principals SET active_household_id='{alternate}' WHERE id='{person(201)}'; SELECT pg_sleep(3); COMMIT;"],
+            env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        try:
+            for _ in range(60):
+                if sql(f"SELECT count(*) FROM pg_stat_activity WHERE application_name='{selector}' AND wait_event='PgSleep'") == "1":
+                    break
+                time.sleep(.05)
+            else:
+                raise AssertionError("selection writer never acquired its source-row lock")
+            status, response = auth.rpc(api, service, "shared_atlas_household_member_upsert_service_v1",
+                {**h_args,"p_member_id":native_member,"p_request_id":None,
+                 "p_display_name":"Must Not Change","p_relationship":None}, service)
+            check(status == 403 and response.get("code") == "42501",
+                  "old Household edit must fail after committed selection change")
+            out, err = selector_process.communicate(timeout=15)
+            check(selector_process.returncode == 0, "fixture selector failed")
+            check(sql(f"SELECT display_name FROM atlas.household_members WHERE id='{native_member}'") ==
+                  "Fictional Native Member Edited", "old Household member unchanged")
+            check(srv(household_reader,h_args)["household"]["id"] == alternate, "new source selection visible")
+            alternate_request = uid()
+            new_member = srv("shared_atlas_household_member_upsert_service_v1",
+                             {**h_args,"p_member_id":None,"p_request_id":alternate_request,
+                              "p_display_name":"Fictional Alternate Member","p_relationship":None})["member"]["id"]
+            check(sql(f"SELECT household_id FROM atlas.household_members WHERE id='{new_member}'") == alternate,
+                  "new member belongs to the current selected Household")
+        finally:
+            if selector_process.poll() is None:
+                selector_process.terminate()
+                selector_process.communicate(timeout=15)
+            sql(f"UPDATE atlas.principals SET active_household_id='{household_id}' WHERE id='{person(201)}'")
+        check(srv(household_reader,h_args)["household"]["id"] == household_id, "fixture selection restored")
     node_env = {**os.environ, "ATLAS_LOCAL_RAW_TOKEN":raw_token,
       "ATLAS_LOCAL_DB_PORT":args.db_url.split(":")[3].split("/")[0],
       "ATLAS_LOCAL_API_URL":api,
