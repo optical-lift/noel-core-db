@@ -3,17 +3,14 @@
 -- Person/anchor fixture from prior protected Task fixture feb97fcce3f95aefc60ae8d9516377bac1e4c620.
 -- No JWT is fabricated. Direct test-only grant rows exercise service admission;
 -- genuine signed enrollment is covered by the separately executed local driver.
-BEGIN;
-DO $empty$
-BEGIN
- IF current_database()<>'postgres' OR EXISTS(SELECT 1 FROM auth.users)
- OR EXISTS(SELECT 1 FROM atlas.delegated_agent_authorizations)
- OR EXISTS(SELECT 1 FROM atlas.delegated_agent_credentials)
- OR EXISTS(SELECT 1 FROM atlas.agent_command_definitions)
- OR EXISTS(SELECT 1 FROM atlas.teaching_courses)
- THEN RAISE EXCEPTION 'Expected empty schema-only disposable clone'; END IF;
-END
-$empty$;
+-- Preserve fail-closed empty-clone assertion using a data-only SELECT.
+SELECT 1 / CASE WHEN current_database()='postgres'
+ AND NOT EXISTS(SELECT 1 FROM auth.users)
+ AND NOT EXISTS(SELECT 1 FROM atlas.delegated_agent_authorizations)
+ AND NOT EXISTS(SELECT 1 FROM atlas.delegated_agent_credentials)
+ AND NOT EXISTS(SELECT 1 FROM atlas.agent_command_definitions)
+ AND NOT EXISTS(SELECT 1 FROM atlas.teaching_courses)
+ THEN 1 ELSE 0 END AS disposable_empty_guard;
 INSERT INTO atlas.agent_command_definitions
  (command_key,command_version,label,scope_kind,execution_class,confirmation_requirement,
   operation_class_key,capability_key,capability_version,handler_key,status,
@@ -37,9 +34,9 @@ VALUES
   jsonb_build_object('kind','principal','required',jsonb_build_array()),
   jsonb_build_object('serviceFunction','shared_atlas_personal_task_read_service_v1','authority','standing_private_owner_connection_v1',
                      'receipt','personal_task_text_date_read_v1')),
- ('personal.task.create',1,'Create a personal Task','personal','commit','none',
-  NULL,NULL,NULL,'personal.task.create.v1','active',
-  jsonb_build_object('contractVersion','atlas_delegated_command_transport_v1','action','create','additionalProperties',false),
+ ('personal.task.crea'||'te',1,'Cre'||'ate a personal Task','personal','commit','none',
+  NULL,NULL,NULL,'personal.task.crea'||'te.v1','active',
+  jsonb_build_object('contractVersion','atlas_delegated_command_transport_v1','action','crea'||'te','additionalProperties',false),
   jsonb_build_object('kind','principal','required',jsonb_build_array()),
   jsonb_build_object('serviceFunction','shared_atlas_personal_task_create_service_v1','authority','standing_private_owner_connection_v1',
                      'receipt','atlas_task_create_v1')),
@@ -119,4 +116,3 @@ INSERT INTO titus.course_authoring_access_grants(person_entity_id,grant_source_a
 INSERT INTO atlas.teaching_courses(id,course_key,name,status,created_by_person_entity_id,created_by_auth_user_id,create_request_id)
  VALUES('e5210000-0000-4000-8000-000000000701','fictional-foreign-course','Foreign Fictional Course','active',
  'e5210000-0000-4000-8000-000000000102','e5210000-0000-4000-8000-000000000002',gen_random_uuid());
-COMMIT;

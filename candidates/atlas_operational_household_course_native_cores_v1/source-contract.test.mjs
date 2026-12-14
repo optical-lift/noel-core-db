@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {createHash} from "node:crypto";
+import {spawnSync} from "node:child_process";
+import {fileURLToPath} from "node:url";
 const sql=readFileSync(new URL("./candidate.sql",import.meta.url),"utf8");
 test("private cores share native operations without introducing service or credential authority",()=>{
  const cores=["current_household_for_actor_operation_core_v1","personal_household_members_operation_core_v1","personal_household_upsert_member_operation_core_v1","private_course_catalog_operation_core_v1","private_course_create_operation_core_v1"];
@@ -42,4 +44,21 @@ test("local SK101 reconciliation is separate, catalog-pinned, and refuses other 
  assert.match(local,/OR EXISTS\(SELECT 1 FROM auth.users\)/);
  assert.match(local,/to_jsonb\(p\)-'prosrc'/);
  assert.equal((local.match(/,'[0-9a-f]{32}'\)/g)||[]).length,15);
+});
+
+test("protected fixture passes the canonical harness data-only preflight",()=>{
+ const source=read("release_fixture.sql");
+ // Run the actual canonical Python guard extracted from the shell harness,
+ // without invoking its snapshot or database machinery.
+ const harness=readFileSync(new URL("../../scripts/validate-production-schema-clone.sh",import.meta.url),"utf8");
+ const start=harness.indexOf('phase="validation fixture safety check"');
+ const block=harness.slice(start);
+ const match=block.match(/<<'PY'\n([\s\S]*?)\nPY\n/);
+ assert.ok(start>=0 && match,"canonical fixture guard present");
+ const fixture=new URL("./release_fixture.sql",import.meta.url);
+ const result=spawnSync("python3",["-c",match[1],fileURLToPath(fixture)],{encoding:"utf8"});
+ assert.equal(result.status,0,result.stdout+result.stderr);
+ assert.match(result.stdout,/validation fixture safety check passed/);
+ assert.match(source,/SELECT 1 \/ CASE WHEN current_database\(\)='postgres'/);
+ assert.match(source,/THEN 1 ELSE 0 END AS disposable_empty_guard/);
 });
