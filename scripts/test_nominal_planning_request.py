@@ -46,3 +46,25 @@ class NominalRequest(unittest.TestCase):
         self.assertIn(pin,shell)
     self.assertIn("REFUSE nominal planning clone without exact signed witness",shell)
     self.assertIn('python3 "$person_day_proof" --db-url "$database_url"',shell)
+
+ def test_actual_runner_argument_lifecycle(self):
+    # Execute the actual argument parser and later initialization block.
+    # No hosted credentials, database startup, or migration execution.
+    shell=(ROOT/"scripts/validate-production-schema-clone.sh").read_text()
+    begin=shell.index('if [[ ! "$version" =~')
+    end=shell.index("# HELD exact TWO Anna/field-weeding service-only queue roots;")
+    later=shell.index("signed_http_probe=false\n",begin)
+    program=shell[:begin]+shell[later:end]+'\nprintf "%s %s %s\\n" "$native_plan_installation_probe" "$cumulative_installation_probe" "$person_day_arbitration_probe"\n'
+    for args,want in [
+        ([], "false false false"),
+        (["--native-plan-installation-probe"], "true false false"),
+        (["--cumulative-installation-probe"], "false true false"),
+        (["--person-day-arbitration-probe"], "false false true"),
+    ]:
+        result=subprocess.run(["bash","-c",program,"actual-parser",*args],capture_output=True,text=True)
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertEqual(result.stdout.strip(),want)
+    # All three defaults must occur before the parse and exactly once.
+    for name in ("native_plan_installation_probe","cumulative_installation_probe","person_day_arbitration_probe"):
+        self.assertEqual(shell.count(name+"=false"),1)
+        self.assertLess(shell.index(name+"=false"),shell.index('while [ "$#" -gt 0 ]; do'))
