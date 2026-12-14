@@ -34,6 +34,11 @@ jobs:
           ref: 920cc97aa3fb28bf1af159352838722ba79af332
           path: candidate
           persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 9a39d1539ce8643798396b32f81e391497bc38e9
+          path: radio-worker-proof
+          persist-credentials: false
       - name: Prepare fictional catalog only, default-deny function stubs
         run: |
           set -euo pipefail
@@ -43,6 +48,10 @@ jobs:
           CREATE SCHEMA transcript_core;
           CREATE TABLE storage.objects(bucket_id text,name text);
           ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
+          GRANT INSERT, SELECT ON storage.objects TO authenticated;
+          CREATE FUNCTION public.transcript_core_path_workspace(text) RETURNS uuid LANGUAGE sql AS 'SELECT NULL::uuid';
+          CREATE FUNCTION public.transcript_core_can_workspace_edit(uuid) RETURNS boolean LANGUAGE sql AS 'SELECT false';
+          CREATE FUNCTION public.transcript_core_is_workspace_member(uuid) RETURNS boolean LANGUAGE sql AS 'SELECT false';
           CREATE FUNCTION transcript_core.listening_render_storage_authorized_self_v1(text,text) RETURNS boolean LANGUAGE sql AS 'SELECT false';
           CREATE FUNCTION transcript_core.manuscript_original_storage_authorized_self_v1(text,text) RETURNS boolean LANGUAGE sql AS 'SELECT false';
           CREATE FUNCTION public.titus_radio_private_artifact_storage_access_self_v1(text,text) RETURNS boolean LANGUAGE sql AS 'SELECT false';
