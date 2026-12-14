@@ -39,6 +39,7 @@ RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=''
 AS $fn$
 DECLARE v_uid uuid:=auth.uid(); v_person uuid; v_principal uuid;
 BEGIN
+ PERFORM atlas.existing_person_claim_signed_actor_v1();
  IF v_uid IS NULL OR NOT EXISTS(SELECT 1 FROM auth.users u WHERE u.id=v_uid
    AND u.deleted_at IS NULL AND u.email_confirmed_at IS NOT NULL
    AND NOT coalesce(u.is_anonymous,false)
@@ -270,4 +271,43 @@ GRANT EXECUTE ON FUNCTION public.propose_native_ledger_person_connection_self_ap
 GRANT EXECUTE ON FUNCTION public.read_native_ledger_person_connection_self_api_v1(uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.respond_native_ledger_person_connection_self_api_v1(uuid,text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.withdraw_native_ledger_person_connection_self_api_v1(uuid,uuid,uuid) TO authenticated;
+-- Recipient-only discovery from the actual signed Person, not a directory.
+-- Return at most one current actionable invitation so the notebook can
+-- serialize encounters. No terms are disclosed until exact-case review.
+CREATE FUNCTION public.next_native_ledger_person_connection_self_api_v1()
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
+AS $fn$
+DECLARE v_actor uuid; v_row atlas.native_ledger_person_connection_invites%ROWTYPE;
+ v_inviter text; v_organization text; v_ledger text;
+BEGIN
+ v_actor:=atlas.native_ledger_connection_actor_internal_v1();
+ FOR v_row IN SELECT i.* FROM atlas.native_ledger_person_connection_invites i
+ WHERE i.recipient_person_id=v_actor AND i.state='pending' AND i.expires_at>clock_timestamp()
+ ORDER BY i.created_at,i.id
+ LOOP
+   -- Re-read exact pending evidence under lock before projecting.
+   PERFORM 1 FROM atlas.native_ledger_person_connection_invites i
+   WHERE i.id=v_row.id AND i.recipient_person_id=v_actor AND i.state='pending'
+   AND i.expires_at>clock_timestamp() FOR SHARE;
+   IF NOT FOUND THEN CONTINUE; END IF;
+   IF NOT atlas.native_ledger_connection_proposer_current_internal_v1(
+      v_row.organization_id,v_row.ledger_id,v_row.proposer_person_id,
+      v_row.proposer_principal_id,v_row.proposer_auth_user_id) THEN CONTINUE; END IF;
+   IF EXISTS(SELECT 1 FROM ledger.seats s WHERE s.ledger_id=v_row.ledger_id
+      AND s.person_entity_id=v_actor AND s.seat_state IN ('active','paused')) THEN CONTINUE; END IF;
+   SELECT e.display_name,o.name,l.name INTO STRICT v_inviter,v_organization,v_ledger
+   FROM reality.entities e CROSS JOIN atlas.organizations o CROSS JOIN ledger.ledgers l
+   WHERE e.id=v_row.proposer_person_id AND o.id=v_row.organization_id AND l.id=v_row.ledger_id;
+   IF v_row.expires_at<=clock_timestamp() THEN CONTINUE; END IF;
+   RETURN jsonb_build_object('ok',true,'contractVersion','native_ledger_connection_discovery_v1',
+     'state','pending','invitation',jsonb_build_object('inviteId',v_row.id,
+       'inviterName',v_inviter,'organizationName',v_organization,'ledgerName',v_ledger,
+       'expiresAt',v_row.expires_at));
+ END LOOP;
+ RETURN jsonb_build_object('ok',true,'contractVersion','native_ledger_connection_discovery_v1',
+   'state','none','invitation',null);
+END;
+$fn$;
+REVOKE ALL ON FUNCTION public.next_native_ledger_person_connection_self_api_v1() FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.next_native_ledger_person_connection_self_api_v1() TO authenticated;
 COMMIT;
