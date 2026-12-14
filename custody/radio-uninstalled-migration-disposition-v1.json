@@ -1,0 +1,30 @@
+{
+  "contractVersion": 1,
+  "classification": "merged_source_uninstalled_migration_retirement",
+  "disposition": "retired_uninstalled_do_not_release",
+  "productionProject": "zirqkouammpwxlqfbsvf",
+  "originalVersion": "20261214020139",
+  "originalName": "shared_radio_publication_circulation_v1",
+  "originalMigrationPath": "supabase/migrations/20261214020139_shared_radio_publication_circulation_v1.sql",
+  "originalValidationPath": "validation/migrations/20261214020139_shared_radio_publication_circulation_v1.sql",
+  "originalMigrationBlob": "a998a24b2063e4fccc1c6c1c6f534402c3c74ba7",
+  "originalValidationBlob": "9eb034153fd4c935959c9b329ee5ecbb53ff32a1",
+  "preservedOriginalCandidatePath": "candidates/radio_publication_circulation_v1/radio_online_release_candidate.sql",
+  "preservedOriginalPostconditionsPath": "candidates/radio_publication_circulation_v1/radio_online_release_postconditions.sql",
+  "originalGeneratedHead": "920cc97aa3fb28bf1af159352838722ba79af332",
+  "originalMergeCommit": "8a105133cd63aabe8fbd8bb55d2d9f52697ba0d7",
+  "originalPullRequest": 3685,
+  "originalInstallationValidationRun": 49204845746,
+  "productionReadOnlyObservation": {
+    "matchingReceipts": 0,
+    "publicationTablePresent": false,
+    "publishFunctions": 0,
+    "observedDate": "2026-12-13 America/Chicago"
+  },
+  "reason": "Native written completion omits exportReceiptSha256 on retry and changes alreadyExists in hashed permanent receipt; known behavioral failure. Never install original as-is.",
+  "replacementCandidatePath": "candidates/radio_publication_circulation_v1/radio_online_release_written_retry_corrected_candidate.sql",
+  "replacementCandidateBlob": "2bd472da68b0e2f12a3c543d1c6a44d69ef5beed",
+  "replacementGeneration": "Generate a fresh CLI migration version from corrected candidate on canonical main; unchanged postconditions; exact corrected connected signed acceptance required before protected owner release.",
+  "productionMutation": "none",
+  "historicalCustody": "Exact historical source and postconditions retained in original candidate paths and original immutable Git commits; only executable numbered copies retired."
+}

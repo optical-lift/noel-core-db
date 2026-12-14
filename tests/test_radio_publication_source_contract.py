@@ -128,9 +128,113 @@ class RadioPublicationSourceContract(unittest.TestCase):
         self.assertNotIn("CREATE TABLE ledger.ledgers", self.sql)
         self.assertNotIn("CREATE TABLE reality.entities", self.sql)
 
-    def test_no_release_migration_or_live_execution_added(self):
-        self.assertFalse(any(ROOT.glob("supabase/migrations/*_radio_publication_circulation_v1.sql")) )
-        self.assertIn("HELD Radio realization/circulation adapter", self.sql)
+    def test_retired_uninstalled_radio_migration_cannot_be_released(self):
+        import hashlib
+        import json
+        record = json.loads((ROOT / "custody/radio-uninstalled-migration-disposition-v1.json").read_text())
+        self.assertEqual(record["originalVersion"], "20261214020139")
+        self.assertEqual(record["disposition"], "retired_uninstalled_do_not_release")
+        self.assertFalse((ROOT / record["originalMigrationPath"]).exists())
+        self.assertFalse((ROOT / record["originalValidationPath"]).exists())
+        def blob(p):
+            body = p.read_bytes()
+            return hashlib.sha1(b"blob "+str(len(body)).encode()+bytes([0])+body).hexdigest()
+        self.assertEqual(blob(ROOT / record["preservedOriginalCandidatePath"]), record["originalMigrationBlob"])
+        self.assertEqual(blob(ROOT / record["preservedOriginalPostconditionsPath"]), record["originalValidationBlob"])
+        self.assertEqual(blob(ROOT / record["replacementCandidatePath"]), record["replacementCandidateBlob"])
+        files = list(ROOT.glob("supabase/migrations/*_radio_publication_circulation_v1.sql"))
+        self.assertLessEqual(len(files), 1)
+        for f in files:
+            self.assertNotEqual(f.name[:14], record["originalVersion"])
+            self.assertEqual(blob(f), record["replacementCandidateBlob"])
+
+    def test_signed_journey_import_and_loopback_boundary(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("radio_signed_journey", ROOT / "scripts/validate-radio-publication-signed-http.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        for remote in ("https://127.0.0.1:54321", "http://example.invalid:54321",
+                       "http://localhost:54321", "http://127.0.0.1:54321/path",
+                       "http://127.0.0.1:54321?target=hosted"):
+            with self.assertRaises(AssertionError):
+                mod.LocalHTTP(remote, "fixture")
+        local = mod.LocalHTTP("http://127.0.0.1:54321", "fixture")
+        self.assertEqual(local.api, "http://127.0.0.1:54321")
+        self.assertIsNone(mod.NoRedirect().redirect_request(None, None, 302, "", {}, "https://example.invalid"))
+        with self.assertRaises(AssertionError):
+            mod.fixture_uuid("00000000-0000-4000-8000-000000000001")
+        self.assertEqual(mod.fixture_uuid("f9a00000-0000-4000-8000-000000000001"),
+                         "f9a00000-0000-4000-8000-000000000001")
+
+
+    def test_foundation_uses_canonical_recovery_and_distinct_fictional_actors(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("radio_foundation", ROOT / "scripts/prepare-radio-signed-fixture-foundation.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        sql, packet = mod.build_sql("C1-local-synthetic-not-for-production-2026!")
+        self.assertGreater(len(parse_sql(sql)), 20)
+        self.assertEqual(packet["contract"], "fictional_radio_fixture_foundation_v1")
+        self.assertEqual(len({v[k] for v in packet["actors"].values() for k in ("authUserId", "personId")}), 8)
+        self.assertEqual(len(set(packet["ledgers"].values())), 2)
+        self.assertEqual(len(packet["editions"]), 3)
+        self.assertEqual(sql.count("INSERT INTO wnph.recovery_cases"), 3)
+        self.assertEqual(sql.count("INSERT INTO wnph.rights_determinations"), 3)
+        for table in ("radio_verified_artifact_admissions_v1", "radio_distribution_rights_v1",
+                      "radio_stations_v1", "radio_subscriptions_v1", "radio_publication_receipts_v1"):
+            self.assertNotIn("INSERT INTO titus." + table, sql)
+        self.assertNotIn("request.jwt.claim", sql)
+        for edition in packet["editions"].values():
+            self.assertNotIn("artifactAdmissionId", edition)
+
+
+    def test_native_media_builder_import_and_pdf_object_offsets(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("radio_native_fixture", ROOT / "scripts/prepare-radio-native-artifact-fixture.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        pdf = mod.make_pdf()
+        self.assertTrue(pdf.startswith(b"%PDF-1.4"))
+        xref = int(pdf.split(b"startxref")[1].split()[0])
+        self.assertEqual(pdf[xref:xref+4], b"xref")
+        entries = pdf[xref:].splitlines()[3:8]
+        self.assertEqual(len(entries), 5)
+        for index, entry in enumerate(entries, 1):
+            offset = int(entry.split()[0])
+            self.assertTrue(pdf[offset:].startswith(f"{index} 0 obj".encode()))
+        self.assertEqual(len(mod.PINS), 5)
+        for pin in mod.PINS.values():
+            self.assertRegex(pin, r"^[0-9a-f]{40}$")
+        source = (ROOT / "scripts/prepare-radio-native-artifact-fixture.py").read_text()
+        self.assertNotIn("INSERT INTO titus.radio_verified_artifact_admissions_v1", source)
+        self.assertNotIn("INSERT INTO titus.radio_publication_receipts_v1", source)
+        self.assertIn("worker.check_claim", source)
+        self.assertIn("worker.check_committed", source)
+        self.assertIn("invoke(role,WRITTEN,params)", source)
+
+
+    def test_held_pdf_retry_repair_preserves_other_migration_bytes(self):
+        import hashlib
+        import json
+        old = (CANDIDATE.parent / "radio_online_release_candidate.sql").read_text()
+        new = (CANDIDATE.parent / "radio_online_release_written_retry_corrected_candidate.sql").read_text()
+        old_return = "'packageId',prior.package_id,'assetId',prior.asset_id,'alreadyExists',true);"
+        new_return = "'packageId',prior.package_id,'assetId',prior.asset_id,'exportReceiptSha256',prior.export_receipt_sha256,'alreadyExists',true);"
+        old_hash = " receipt_sha:=encode(sha256(convert_to(native_receipt::text,'UTF8')),'hex');" + chr(10) + " verify_receipt:=jsonb_build_object('contractVersion','titus_radio_written_artifact_verified_v1',"
+        new_hash = " -- The operational alreadyExists flag changes on retry; the custody receipt must not." + chr(10) + " receipt_sha:=encode(sha256(convert_to((native_receipt - 'alreadyExists')::text,'UTF8')),'hex');" + chr(10) + " verify_receipt:=jsonb_build_object('contractVersion','titus_radio_written_artifact_verified_v1',"
+        self.assertEqual(old.count(old_return), 1)
+        self.assertEqual(old.count(old_hash), 1)
+        self.assertEqual(new, old.replace(old_return,new_return).replace(old_hash,new_hash))
+        self.assertEqual(len(parse_sql(new)),len(parse_sql(old)))
+        original = dict(contractVersion="transcript_core_written_delivery_v1",packageId="fictional",assetId="fictional",exportReceiptSha256="a"*64,alreadyExists=False)
+        repeat = {**original, "alreadyExists":True}
+        def digest(r):
+            return hashlib.sha256(json.dumps(r,sort_keys=True).encode()).hexdigest()
+        self.assertNotEqual(digest(original),digest(repeat))
+        self.assertEqual(digest({k:v for k,v in original.items() if k!="alreadyExists"}),
+                         digest({k:v for k,v in repeat.items() if k!="alreadyExists"}))
+        self.assertIn("admission.verification_receipt_sha256 IS DISTINCT FROM",new)
+        self.assertIn("prior.export_receipt_sha256 IS DISTINCT FROM receipt_sha",new)
 
 
 if __name__ == "__main__":

@@ -2679,7 +2679,7 @@ BEGIN
    OR prior.object_id IS DISTINCT FROM p_object OR prior.object_version IS DISTINCT FROM p_object_version
   THEN RAISE EXCEPTION 'conflicting written export replay' USING ERRCODE='23505'; END IF;
   RETURN jsonb_build_object('contractVersion','transcript_core_written_delivery_v1',
-   'packageId',prior.package_id,'assetId',prior.asset_id,'alreadyExists',true);
+   'packageId',prior.package_id,'assetId',prior.asset_id,'exportReceiptSha256',prior.export_receipt_sha256,'alreadyExists',true);
  END IF;
 
  INSERT INTO transcript_core.assets(workspace_id,provenance_class,storage_bucket,storage_path,
@@ -2823,7 +2823,8 @@ BEGIN
  FOR SHARE OF a,x;
  IF NOT FOUND THEN RAISE EXCEPTION 'native written PDF asset correspondence required' USING ERRCODE='23514'; END IF;
 
- receipt_sha:=encode(sha256(convert_to(native_receipt::text,'UTF8')),'hex');
+ -- The operational alreadyExists flag changes on retry; the custody receipt must not.
+ receipt_sha:=encode(sha256(convert_to((native_receipt - 'alreadyExists')::text,'UTF8')),'hex');
  verify_receipt:=jsonb_build_object('contractVersion','titus_radio_written_artifact_verified_v1',
   'sourceBindingId',binding.binding_id,'writtenPackageId',package_id,'assetId',asset_id,
   'workId',p_work,'expressionId',p_expression,'manifestationId',p_manifestation,
