@@ -128,14 +128,25 @@ class RadioPublicationSourceContract(unittest.TestCase):
         self.assertNotIn("CREATE TABLE ledger.ledgers", self.sql)
         self.assertNotIn("CREATE TABLE reality.entities", self.sql)
 
-    def test_only_exact_numbered_release_migration_in_custody(self):
+    def test_retired_uninstalled_radio_migration_cannot_be_released(self):
         import hashlib
+        import json
+        record = json.loads((ROOT / "custody/radio-uninstalled-migration-disposition-v1.json").read_text())
+        self.assertEqual(record["originalVersion"], "20261214020139")
+        self.assertEqual(record["disposition"], "retired_uninstalled_do_not_release")
+        self.assertFalse((ROOT / record["originalMigrationPath"]).exists())
+        self.assertFalse((ROOT / record["originalValidationPath"]).exists())
+        def blob(p):
+            body = p.read_bytes()
+            return hashlib.sha1(b"blob "+str(len(body)).encode()+bytes([0])+body).hexdigest()
+        self.assertEqual(blob(ROOT / record["preservedOriginalCandidatePath"]), record["originalMigrationBlob"])
+        self.assertEqual(blob(ROOT / record["preservedOriginalPostconditionsPath"]), record["originalValidationBlob"])
+        self.assertEqual(blob(ROOT / record["replacementCandidatePath"]), record["replacementCandidateBlob"])
         files = list(ROOT.glob("supabase/migrations/*_radio_publication_circulation_v1.sql"))
-        self.assertEqual([f.name for f in files], ["20261214020139_shared_radio_publication_circulation_v1.sql"])
-        body = files[0].read_bytes()
-        self.assertEqual(hashlib.sha1(b"blob "+str(len(body)).encode()+bytes([0])+body).hexdigest(),
-                         "a998a24b2063e4fccc1c6c1c6f534402c3c74ba7")
-        self.assertIn("HELD Radio realization/circulation adapter", self.sql)
+        self.assertLessEqual(len(files), 1)
+        for f in files:
+            self.assertNotEqual(f.name[:14], record["originalVersion"])
+            self.assertEqual(blob(f), record["replacementCandidateBlob"])
 
     def test_signed_journey_import_and_loopback_boundary(self):
         import importlib.util
