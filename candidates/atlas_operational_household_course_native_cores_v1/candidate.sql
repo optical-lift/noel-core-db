@@ -62,7 +62,7 @@ begin
     'id',m.id,
     'displayName',m.display_name,
     'relationship',m.relationship,
-    'self',(m.user_id=v_user_id or m.household_role='principal'),
+    'self',coalesce((m.user_id=v_user_id or m.household_role='principal'),false),
     'active',m.active
   ) order by case when (m.user_id=v_user_id or m.household_role='principal') then 0 else 1 end,m.created_at,m.id),'[]'::jsonb)
     into v_members
