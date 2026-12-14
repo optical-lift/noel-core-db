@@ -244,7 +244,7 @@ test -s "$artifacts_dir/activation-signed.txt"
 phase="operational extension source integrity"
 python3 "$operations/verify_sources.py"
 phase="held exact operational authority and existing operation integration"
-for source in authority.sql existing_work_operations.sql existing_connection_operations.sql pilot_operations.sql; do
+for source in authority.sql existing_work_operations.sql existing_connection_operations.sql pilot_operations.sql allocation_guard.sql; do
  psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$operations/$source" >"$artifacts_dir/operations-$source.log" 2>&1
 done
 phase="operational structural postconditions"
