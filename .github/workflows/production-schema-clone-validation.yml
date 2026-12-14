@@ -897,6 +897,14 @@ jobs:
           if title != expected_title:
               raise SystemExit(f'issue title must be exactly: {expected_title}')
 
+          # Exact numbered completed publication; require the full held signed journey.
+          if version == '20261214210410':
+              expected = {'migration_version':'20261214210410','release_lane':'shared',
+                          'production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'ce0680c59b23047a79c2f4f9e4acf77fab8eb445'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-numbered completed publication authorization required')
+
           # Exact generated completed intake package; same signed witness as held acceptance.
           if version == '20261214185219':
               expected = {'migration_version':'20261214185219','release_lane':'shared',
@@ -972,7 +980,7 @@ jobs:
           supabase db lint --help >/dev/null
 
       - name: Install and verify Radio fictional media codec
-        if: steps.request.outputs.migration_version == '20261214034915' || steps.request.outputs.migration_version == 'held-radio-completed-intake' || steps.request.outputs.migration_version == 'held-radio-completed-publication' || steps.request.outputs.migration_version == '20261214185219'
+        if: steps.request.outputs.migration_version == '20261214034915' || steps.request.outputs.migration_version == 'held-radio-completed-intake' || steps.request.outputs.migration_version == 'held-radio-completed-publication' || steps.request.outputs.migration_version == '20261214210410' || steps.request.outputs.migration_version == '20261214185219'
         shell: bash
         run: |
           set -euo pipefail
@@ -1090,7 +1098,7 @@ jobs:
           fetch-depth: 1
 
       - name: Checkout immutable Radio native worker witness
-        if: steps.request.outputs.migration_version == '20261214034915' || steps.request.outputs.migration_version == 'held-radio-completed-intake' || steps.request.outputs.migration_version == 'held-radio-completed-publication' || steps.request.outputs.migration_version == '20261214185219'
+        if: steps.request.outputs.migration_version == '20261214034915' || steps.request.outputs.migration_version == 'held-radio-completed-intake' || steps.request.outputs.migration_version == 'held-radio-completed-publication' || steps.request.outputs.migration_version == '20261214210410' || steps.request.outputs.migration_version == '20261214185219'
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: 9a39d1539ce8643798396b32f81e391497bc38e9
@@ -1133,9 +1141,13 @@ jobs:
           RELEASE_LANE: ${{ steps.request.outputs.release_lane }}
         run: |
           set -euo pipefail
-          if [[ "$MIGRATION_VERSION" == "held-radio-completed-publication" ]]; then
+          if [[ "$MIGRATION_VERSION" == "held-radio-completed-publication" || "$MIGRATION_VERSION" == "20261214210410" ]]; then
             test "$RELEASE_LANE" = shared
-            test "$(git -C candidate rev-parse HEAD)" = b685d78171196395258e905e464bd5af0d5390d2
+            if [[ "$MIGRATION_VERSION" == "20261214210410" ]]; then
+              test "$(git -C candidate rev-parse HEAD)" = ce0680c59b23047a79c2f4f9e4acf77fab8eb445
+            else
+              test "$(git -C candidate rev-parse HEAD)" = b685d78171196395258e905e464bd5af0d5390d2
+            fi
             test "$(git -C radio-worker-proof rev-parse HEAD)" = 9a39d1539ce8643798396b32f81e391497bc38e9
             test "$(git hash-object candidate/candidates/radio_completed_intake_v1/candidate.sql)" = dc4e30e80b3ff1868f3aa9d47a30cc4c39f8bb70
             test "$(git hash-object candidate/candidates/radio_completed_intake_v1/postconditions.sql)" = cc56dabcb26e3a1f577a303bb2a3f3e5c9f7bd85
@@ -1153,6 +1165,21 @@ jobs:
             test "$(git hash-object candidate/scripts/verify-radio-completed-publication-signed.py)" = cfa6c82b235a4b31118051a55382feec3b5cb04c
             src="candidate/candidates/radio_completed_publication_v1/candidate.sql"
             post="candidate/candidates/radio_completed_publication_v1/postconditions.sql"
+            if [[ "$MIGRATION_VERSION" == "20261214210410" ]]; then
+              version="$MIGRATION_VERSION"
+              candidate_migration="candidate/supabase/migrations/${version}_shared_radio_completed_publication_v1.sql"
+              numbered_post="candidate/validation/migrations/${version}_shared_radio_completed_publication_v1.sql"
+              cmp "$src" "$candidate_migration"
+              cmp "$post" "$numbered_post"
+              test ! -e "candidate/validation/fixtures/${version}_shared_radio_completed_publication_v1.sql"
+              bash scripts/check-migration-release-lane.sh "$version" shared "$candidate_migration"
+              {
+                echo "path=$candidate_migration"
+                echo "actual_version=$version"
+                echo "validation_path=$numbered_post"
+              } >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
             scratch="$(mktemp -d "$RUNNER_TEMP/radio-completed-publication-clone.XXXXXX")"
             (cd "$scratch"; supabase init --force; supabase migration new shared_radio_completed_publication_clone_only_v1)
             mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_shared_radio_completed_publication_clone_only_v1.sql')

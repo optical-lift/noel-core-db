@@ -805,12 +805,16 @@ if [ "$version" = 20261214185219 ] || [[ "$(basename "$candidate_migration")" =~
 fi
 
 # Exact completed-original publication candidate on installed intake and Radio.
-if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_radio_completed_publication_clone_only_v1[.]sql$ ]]; then
+if [ "$version" = 20261214210410 ] || [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_radio_completed_publication_clone_only_v1[.]sql$ ]]; then
   phase="completed publication exact source and media preflight"
   completed_root="$repo_root/candidate"
   radio_worker_root="$repo_root/radio-worker-proof"
   completed_expected_head=b685d78171196395258e905e464bd5af0d5390d2
   completed_expected_name="${version}_shared_radio_completed_publication_clone_only_v1.sql"
+  if [ "$version" = 20261214210410 ]; then
+    completed_expected_head=ce0680c59b23047a79c2f4f9e4acf77fab8eb445
+    completed_expected_name="${version}_shared_radio_completed_publication_v1.sql"
+  fi
   if [ "$lane" != shared ] ||
      [ "$(basename "$candidate_migration")" != "$completed_expected_name" ] ||
      [ "$(git -C "$completed_root" rev-parse HEAD)" != "$completed_expected_head" ] ||

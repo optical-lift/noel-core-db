@@ -168,6 +168,25 @@ class StorageRestore(unittest.TestCase):
             result=subprocess.run([sys.executable,"-c",parser],env=env,capture_output=True,text=True)
             self.assertEqual(result.returncode,0,result.stderr)
             self.assertEqual(output.read_text(),"migration_version=held-radio-completed-publication\nrelease_lane=shared\ncandidate_sha="+fields["candidate_sha"]+"\n")
+            output.unlink()
+            numbered={"migration_version":"20261214210410","release_lane":"shared",
+                "production_target":"zirqkouammpwxlqfbsvf",
+                "candidate_sha":"ce0680c59b23047a79c2f4f9e4acf77fab8eb445"}
+            nenv={**env,"ISSUE_TITLE":"Production schema validation request: Shared 20261214210410",
+                "ISSUE_BODY":"\n".join(k+": "+v for k,v in numbered.items())}
+            for bad in ({"REQUEST_ACTOR":"unrelated"},
+                        {"ISSUE_BODY":nenv["ISSUE_BODY"].replace(numbered["candidate_sha"],"0"*40)},
+                        {"ISSUE_BODY":nenv["ISSUE_BODY"]+"\nextra: invalid"}):
+                result=subprocess.run([sys.executable,"-c",parser],env={**nenv,**bad},capture_output=True,text=True)
+                self.assertNotEqual(result.returncode,0)
+                self.assertFalse(output.exists())
+            result=subprocess.run([sys.executable,"-c",parser],env=nenv,capture_output=True,text=True)
+            self.assertEqual(result.returncode,0,result.stderr)
+            self.assertEqual(output.read_text(),"migration_version=20261214210410\nrelease_lane=shared\ncandidate_sha="+numbered["candidate_sha"]+"\n")
+        self.assertIn('if [ "$version" = 20261214210410 ] ||',HARNESS)
+        self.assertIn('completed_expected_head=ce0680c59b23047a79c2f4f9e4acf77fab8eb445',HARNESS)
+        self.assertIn('candidate_migration="candidate/supabase/migrations/${version}_shared_radio_completed_publication_v1.sql"',workflow)
+        self.assertIn('numbered_post="candidate/validation/migrations/${version}_shared_radio_completed_publication_v1.sql"',workflow)
         gate=HARNESS.index("REFUSE unpinned completed publication clone")
         startup=HARNESS.index('elif [ "$signed_radio_completed_intake_probe" = true ]; then')
         post=HARNESS.index('phase="candidate migration postconditions"')
