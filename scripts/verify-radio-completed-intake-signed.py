@@ -17,6 +17,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import uuid
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -46,6 +47,30 @@ STRUCTURE="transcript_core_callback_v1.private_verify_completed_media_structure_
 def blob(path):
     body=path.read_bytes()
     return hashlib.sha1(b"blob "+str(len(body)).encode()+bytes([0])+body).hexdigest()
+def recover_signed_upload(send, current_slot, verify_stored, pause):
+    """Only recover an ambiguous gateway timeout, never a denied write.
+
+    Signed exact-slot readback is mandatory before resending, and a stored
+    object must pass independent byte/version readback. Do not turn a failed
+    read into permission to resend. Three total attempts, all no-upsert.
+    """
+    for attempt in range(3):
+        result=send()
+        status,_=result
+        if 200<=status<300:
+            return
+        if status!=504:
+            raise AssertionError("signed original upload: local HTTP "+str(status))
+        print("Transient gateway timeout; reconciling exact signed upload slot",flush=True)
+        pause(2**attempt)
+        slot=current_slot()
+        if slot["stored"] is True:
+            verify_stored()
+            return
+        require(slot["stored"] is False,"explicit empty signed slot required")
+        if attempt==2:
+            raise AssertionError("signed upload gateway timeout persisted after three attempts")
+
 def make_package(directory):
     # Short fictional production with the actual 43-section/six-class shape.
     from struct import pack
@@ -189,7 +214,21 @@ def main():
             path="/storage/v1/object/"+BUCKET+"/"+native.urllib.parse.quote(permit["path"],safe="/")
             data=(directory/slot["name"]).read_bytes()
             native.denied(native.request(api,key,path,"POST",tokens["outsider"],data,slot["mimeType"],{"x-upsert":"false"}),"outsider upload")
-            native.ok(native.request(api,key,path,"POST",tokens["publisher-a"],data,slot["mimeType"],{"x-upsert":"false"}),"signed original upload")
+            print("Signed upload: "+slot["role"]+" ordinal="+str(slot["ordinal"])+" bytes="+str(slot["byteSize"]),flush=True)
+            def current_slot():
+                current=rpc("publisher-a","completed_intake_slot_self_api_v1",slotreq)
+                require(all(current[k]==permit[k] for k in ("intakeId","slotId","bucket","path","sha256","byteSize","mimeType")),
+                    "reconciled upload slot identity differs")
+                return current
+            def verify_stored():
+                before=storage.snapshot(tokens["publisher-a"],intake,slot["slotId"])
+                digest,count=storage.readback(tokens["publisher-a"],before)
+                require((digest,count)==(slot["sha256"],slot["byteSize"]) and
+                    storage.snapshot(tokens["publisher-a"],intake,slot["slotId"])==before,
+                    "ambiguous upload exact byte/version readback differs")
+            recover_signed_upload(
+                lambda:native.request(api,key,path,"POST",tokens["publisher-a"],data,slot["mimeType"],{"x-upsert":"false"}),
+                current_slot,verify_stored,time.sleep)
             native.denied(native.request(api,key,path,"POST",tokens["publisher-a"],data,slot["mimeType"],{"x-upsert":"true"}),"overwrite original")
             read_path=path.replace("/object/","/object/authenticated/",1)
             native.denied(native.request(api,key,read_path,token=tokens["listener"]),"listener private original")
