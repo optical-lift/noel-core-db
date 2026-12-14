@@ -75,6 +75,51 @@ class StorageRestore(unittest.TestCase):
             subprocess.run(["psql",SQL,"-X","-v","ON_ERROR_STOP=1","-c",
                 "DROP POLICY transcript_core_source_insert ON storage.objects; DROP POLICY transcript_core_asset_read ON storage.objects;"],check=True)
 
+    def test_completed_intake_exact_owner_request_and_local_api_config(self):
+        import sys
+        workflow=(ROOT/".github/workflows/production-schema-clone-validation.yml").read_text()
+        # Run the actual request parser, including negative envelopes.
+        start=workflow.index("          import os\n")
+        end=workflow.index("\n          PY",start)
+        parser="\n".join(line[10:] for line in workflow[start:end].splitlines())
+        fields={"diagnostic_scope":"shared_radio_completed_intake_clone_only_v1",
+            "release_lane":"shared","production_target":"zirqkouammpwxlqfbsvf",
+            "candidate_sha":"3da12754d96b6824e5c56093e568dba97547cc36",
+            "candidate_blob":"dc4e30e80b3ff1868f3aa9d47a30cc4c39f8bb70",
+            "postconditions_blob":"cc56dabcb26e3a1f577a303bb2a3f3e5c9f7bd85",
+            "signed_witness_blob":"6326faf090a48c268c2b0c0651085da3e8904944"}
+        with tempfile.TemporaryDirectory() as tmp:
+            output=Path(tmp)/"request"
+            env={**os.environ,"ISSUE_TITLE":"Production schema validation request: Shared Radio completed intake signed clone",
+                "ISSUE_BODY":"\n".join(k+": "+v for k,v in fields.items()),
+                "REQUEST_ACTOR":"fictional-owner","REPO_OWNER":"fictional-owner","GITHUB_OUTPUT":str(output)}
+            for bad in ({"REQUEST_ACTOR":"unrelated"},{"ISSUE_BODY":env["ISSUE_BODY"].replace(fields["candidate_blob"],"0"*40)},
+                        {"ISSUE_BODY":env["ISSUE_BODY"]+"\nextra: invalid"}):
+                result=subprocess.run([sys.executable,"-c",parser],env={**env,**bad},capture_output=True,text=True)
+                self.assertNotEqual(result.returncode,0)
+                self.assertFalse(output.exists())
+            result=subprocess.run([sys.executable,"-c",parser],env=env,capture_output=True,text=True)
+            self.assertEqual(result.returncode,0,result.stderr)
+            self.assertEqual(output.read_text(),"migration_version=held-radio-completed-intake\nrelease_lane=shared\ncandidate_sha="+fields["candidate_sha"]+"\n")
+            # Run the actual config transformation for old and new paths.
+            marker='python3 - "$project_dir/supabase/config.toml" "$local_database_port" "$version" "$signed_radio_completed_intake_probe" <<\'PY\'\n'
+            config_script=HARNESS.split(marker,1)[1].split("\nPY\n",1)[0]
+            config=Path(tmp)/"config.toml"
+            for enabled,expected in (("false","54321"),("true","55321")):
+                config.write_text('project_id = "fixture"\n[api]\nport = 54321\n[db]\nport = 54322\n')
+                result=subprocess.run([sys.executable,"-c",config_script,str(config),"38417","20261214000000",enabled],capture_output=True,text=True)
+                self.assertEqual(result.returncode,0,result.stderr)
+                self.assertIn("[api]\nport = "+expected,config.read_text())
+                self.assertIn("[db]\nport = 38417",config.read_text())
+        self.assertLess(workflow.index("Snapshot production user schemas read-only"),workflow.index("Checkout immutable candidate"))
+        gate=HARNESS.index("REFUSE unpinned completed intake clone")
+        startup=HARNESS.index('elif [ "$signed_radio_completed_intake_probe" = true ]; then')
+        post=HARNESS.index('phase="candidate migration postconditions"')
+        proof=HARNESS.index('phase="completed intake signed originals, private preview and media structure"')
+        lint=HARNESS.index('phase="candidate domain schema lint"')
+        self.assertEqual(sorted([gate,startup,post,proof,lint]),[gate,startup,post,proof,lint])
+        self.assertIn("externalAdmission=False,browserAcceptance=False,livePublication=False",HARNESS[proof:lint])
+
     def test_early_preflight_failure_retains_summary_and_cleans_runtime(self):
         finish=HARNESS.split("finish() {\n",1)[1].split("trap finish EXIT",1)[0]
         self.assertLess(HARNESS.index("trap finish EXIT"),HARNESS.index("REFUSE unpinned corrected Radio signed carrier"))
