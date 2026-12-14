@@ -38,12 +38,42 @@ class StorageRestore(unittest.TestCase):
                          [early,startup,restore,application,postconditions,foundation,artifacts,circulation,lint])
         self.assertIn('signed_radio_publication_probe=true',HARNESS[early:startup])
         self.assertIn('restore_released_native_storage_policies',HARNESS[restore:application])
+        self.assertIn('restore_radio_released_base_storage_policies',HARNESS[restore:application])
         self.assertNotIn('storage-api',HARNESS[startup:HARNESS.index('elif',startup+5)])
         self.assertIn('data["signedCirculationJourney"]=="PASS"',HARNESS[circulation:lint])
         self.assertIn('data["migrationVersion"]=="20261214034915"',HARNESS[circulation:lint])
         self.assertIn('data["livePublication"] is False',HARNESS[circulation:lint])
         self.assertIn('--worker-source-root "$radio_worker_root"',HARNESS[artifacts:circulation])
         self.assertNotIn('restore_released_native_storage_policies',HARNESS[foundation:lint])
+
+    @unittest.skipUnless(os.environ.get("RADIO_RESTORE_PG17")=="1","isolated PG17 CI only")
+    def test_base_permissive_policies_restore_from_exact_native_witness(self):
+        # Execute the actual clone restoration function, not a policy substitute.
+        helper = HARNESS.split("restore_radio_released_base_storage_policies() {\n",1)[1].split("\n}\n",1)[0]
+        script = "restore_radio_released_base_storage_policies() {\n"+helper+"\n}\nrestore_radio_released_base_storage_policies"
+        with tempfile.TemporaryDirectory() as tmp:
+            env={**os.environ,"radio_worker_root":str(ROOT/"radio-worker-proof"),
+                 "database_url":SQL,"local_database_port":"38417","artifacts_dir":tmp}
+            for bad in ({"local_database_port":"38418"},{"DATABASE_URL":"forbidden"}):
+                denied=subprocess.run(["bash","-euo","pipefail","-c",script],env={**env,**bad},capture_output=True,text=True)
+                self.assertEqual(denied.returncode,2,denied.stderr)
+            for _ in range(2):
+                run=subprocess.run(["bash","-euo","pipefail","-c",script],env=env,capture_output=True,text=True)
+                if run.returncode:
+                    self.fail(run.stderr+"\n"+(Path(tmp)/"radio-base-storage-policy-parity.log").read_text())
+            result=subprocess.check_output(["psql",SQL,"-XAt","-v","ON_ERROR_STOP=1","-c",
+                "SELECT count(*)=2 FROM pg_policies WHERE schemaname='storage' AND tablename='objects' "
+                "AND policyname IN ('transcript_core_source_insert','transcript_core_asset_read') "
+                "AND permissive='PERMISSIVE' AND roles=ARRAY['authenticated'::name];"],text=True).strip()
+            self.assertEqual(result,"t")
+            # The witness must reject a differing policy instead of replacing it.
+            subprocess.run(["psql",SQL,"-X","-v","ON_ERROR_STOP=1","-c",
+                "ALTER POLICY transcript_core_source_insert ON storage.objects WITH CHECK (false);"],check=True)
+            denied=subprocess.run(["bash","-euo","pipefail","-c",script],env=env,capture_output=True,text=True)
+            self.assertNotEqual(denied.returncode,0)
+            self.assertIn("Unexpected existing clone policy shape",(Path(tmp)/"radio-base-storage-policy-parity.log").read_text())
+            subprocess.run(["psql",SQL,"-X","-v","ON_ERROR_STOP=1","-c",
+                "DROP POLICY transcript_core_source_insert ON storage.objects; DROP POLICY transcript_core_asset_read ON storage.objects;"],check=True)
 
     def test_early_preflight_failure_retains_summary_and_cleans_runtime(self):
         finish=HARNESS.split("finish() {\n",1)[1].split("trap finish EXIT",1)[0]
