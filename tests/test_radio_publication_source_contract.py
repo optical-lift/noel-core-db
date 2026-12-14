@@ -74,6 +74,18 @@ class RadioPublicationSourceContract(unittest.TestCase):
     def test_clone_postconditions_parse(self):
         self.assertGreater(len(parse_sql(self.postconditions)), 0)
 
+    def test_first_online_release_postconditions_cover_exact_public_api_set(self):
+        post = (CANDIDATE.parent / "radio_online_release_postconditions.sql").read_text(encoding="utf-8")
+        self.assertGreater(len(parse_sql(post)), 0)
+        functions = re.findall(r"CREATE (?:OR REPLACE )?FUNCTION (public\.titus_[a-z0-9_]+)\((.*?)\)\s*RETURNS", self.sql, re.S | re.I)
+        expected = {name+"("+",".join(part.split()[1] for part in args.split(",") if part.strip())+")" for name,args in functions}
+        actual = set(re.findall(r"'(public\.titus_[a-z0-9_]+\([^']*\))'", post.split("DO $radio_online_release$",1)[1]))
+        self.assertEqual(expected, actual)
+        self.assertIn("array_agg(a.attname::text ORDER BY k.ord)",post)
+        self.assertIn("radio_published_private_artifact_read_v1",post)
+        self.assertIn("private_complete_and_admit_radio_audio_v1",post)
+        self.assertNotIn("radio_completed_production_intake",post)
+
     def test_canonical_candidate_is_exact_component_package(self):
         component_names = (
             "titus_account_context_candidate.sql",
