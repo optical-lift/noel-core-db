@@ -114,6 +114,7 @@ DECLARE
  completed_task uuid;
  linked_task_created jsonb;
  linked_task_id uuid;
+ fixture_organization_id uuid;
  test_household_id uuid:=gen_random_uuid();
  denied boolean:=false;
 BEGIN
@@ -228,10 +229,16 @@ BEGIN
    actor.user_id,actor.principal_id,task_text||' linked',current_date+5,source_key||':linked',NULL);
  linked_task_id:=(linked_task_created->'task'->>'id')::uuid;
  IF linked_task_id IS NULL THEN RAISE EXCEPTION 'Linked Task fixture creation failed'; END IF;
- -- Nullable-household Work avoids inventing a signed Household Person while
- -- still exercising the canonical Task source-link deletion guard.
- INSERT INTO atlas.work_items(id,title,source_object_type,source_object_id)
- VALUES(gen_random_uuid(),'Task lifecycle restriction witness',
+ -- Canonical Work requires exactly one Organization or Household custody.
+ -- Use an existing clone Organization so this witness does not invent a
+ -- signed Household Person merely to exercise the Task source-link guard.
+ SELECT o.id INTO fixture_organization_id
+ FROM atlas.organizations o WHERE o.status='active' ORDER BY o.id LIMIT 1;
+ IF fixture_organization_id IS NULL THEN
+   RAISE EXCEPTION 'Active Organization source for Work custody witness missing';
+ END IF;
+ INSERT INTO atlas.work_items(id,organization_id,title,source_object_type,source_object_id)
+ VALUES(gen_random_uuid(),fixture_organization_id,'Task lifecycle restriction witness',
         'personal_dated_task',linked_task_id);
  denied:=false;
  BEGIN
