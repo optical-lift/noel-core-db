@@ -156,5 +156,26 @@ class RadioPublicationSourceContract(unittest.TestCase):
                          "f9a00000-0000-4000-8000-000000000001")
 
 
+    def test_foundation_uses_canonical_recovery_and_distinct_fictional_actors(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("radio_foundation", ROOT / "scripts/prepare-radio-signed-fixture-foundation.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        sql, packet = mod.build_sql("C1-local-synthetic-not-for-production-2026!")
+        self.assertGreater(len(parse_sql(sql)), 20)
+        self.assertEqual(packet["contract"], "fictional_radio_fixture_foundation_v1")
+        self.assertEqual(len({v[k] for v in packet["actors"].values() for k in ("authUserId", "personId")}), 8)
+        self.assertEqual(len(set(packet["ledgers"].values())), 2)
+        self.assertEqual(len(packet["editions"]), 3)
+        self.assertEqual(sql.count("INSERT INTO wnph.recovery_cases"), 3)
+        self.assertEqual(sql.count("INSERT INTO wnph.rights_determinations"), 3)
+        for table in ("radio_verified_artifact_admissions_v1", "radio_distribution_rights_v1",
+                      "radio_stations_v1", "radio_subscriptions_v1", "radio_publication_receipts_v1"):
+            self.assertNotIn("INSERT INTO titus." + table, sql)
+        self.assertNotIn("request.jwt.claim", sql)
+        for edition in packet["editions"].values():
+            self.assertNotIn("artifactAdmissionId", edition)
+
+
 if __name__ == "__main__":
     unittest.main()
