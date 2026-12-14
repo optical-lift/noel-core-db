@@ -47,6 +47,13 @@ def main():
     work,other=prior.WORK,prior.OTHER_WORK
     allocation,other_allocation=assign(work),assign(other)
     estimate="record_own_ledger_work_estimate_self_api_v1"
+    read_estimate="read_own_ledger_work_estimate_self_api_v1"
+    read_payload=dict(p_work_item_id=work,p_ledger_id=prior.LEDGER,p_allocation_id=allocation)
+    status,empty=rpc(read_estimate,read_payload)
+    check(status==200 and empty.get("authoringState")=="editable" and empty.get("contractId") is None
+      and empty.get("expectedMinutes") is None and empty.get("readOnly") is True,"Exact empty estimate revision receipt")
+    status,denied=rpc(read_estimate,read_payload,worker)
+    check(status>=400,"Independent signed Person denied estimate revision read")
     day=(datetime.now(ZoneInfo("America/Chicago")).date()+timedelta(days=1)).isoformat()
     def fit(target): return rpc(prior.FIT,dict(p_service_date=day,p_work_item_id=target,p_duration_minutes=None))
     def snapshot():
@@ -66,6 +73,9 @@ def main():
     check(status==200 and receipt.get("ok") is True and receipt.get("workItemId")==work and receipt.get("allocationId")==allocation
       and receipt.get("expectedMinutes")==60 and receipt.get("noPlanMutation") is True,"Signed estimate receipt: "+prior.rpc_status(status,receipt))
     contract=str(uuid.UUID(receipt["contractId"]))
+    status,current=rpc(read_estimate,read_payload)
+    check(status==200 and current.get("authoringState")=="editable" and current.get("contractId")==contract
+      and current.get("expectedMinutes")==60,"Signed revision read recovers exact current estimate")
     status,replay=rpc(estimate,payload)
     check(status==200 and replay.get("idempotent") is True and replay.get("contractId")==contract,"Same-action retry")
     status,denied=rpc(estimate,{**payload,"p_minutes":61})
@@ -85,13 +95,15 @@ def main():
     sql(f"""insert into atlas.work_time_contracts(organization_id,work_item_id,due_on_date,source_kind)
       values('{prior.ORG}','{other}','{day}','owner_authored_date_only_deadline')""")
     other_id=sql(f"select id from atlas.work_time_contracts where work_item_id='{other}' and contract_state='active'")
+    status,external=rpc(read_estimate,{**read_payload,"p_work_item_id":other,"p_allocation_id":other_allocation})
+    check(status==200 and external.get("authoringState")=="source_owned" and external.get("contractId")==other_id,"Source-owned revision is not editable")
     status,packet=rpc(estimate,{**payload,"p_work_item_id":other,"p_allocation_id":other_allocation,
         "p_expected_contract_id":other_id,"p_action_id":str(uuid.uuid4())})
     check(status>=400,"External source-owned contract not amended")
     check(sql(f"""select count(*) from atlas.work_time_contracts where id='{other_id}' and
        contract_state='active' and due_on_date='{day}' and expected_duration_minutes is null""")=="1","Source deadline preserved")
     check(snapshot()==before,"No estimate write creates or alters date-only plans")
-    Path(args.output).write_text("PASS signed own Work estimate; disposable clone only\\n")
+    Path(args.output).write_text("PASS signed own Work estimate; disposable clone only\n")
     print("PASS signed own Work estimate; disposable clone only")
 
 if __name__=="__main__":
