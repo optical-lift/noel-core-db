@@ -887,12 +887,12 @@ if [ "$version" = 20261215025717 ] || [[ "$(basename "$candidate_migration")" =~
   personal_candidate_pin=9ad770c5628bfa4904da2c0bb32b3d35bf237940
   personal_post_pin=f2d4872647df558a14ed2ff75683316c9415e2a6
   if [ "$(basename "$candidate_migration")" = "${version}_shared_titus_ordinary_audio_clone_only_v1.sql" ]; then
-    test "$(git -C "$completed_root" rev-parse HEAD)" = 94002924a800d359a775e31d1f70ca53aaf11ff2
-    test "$(git hash-object "$completed_root/candidates/titus_radio_ordinary_personal_audio_v1/candidate.sql")" = b7bc83ceca29fa17edaf1e05f273e45bbd6c5ebe
-    test "$(git hash-object "$completed_root/candidates/titus_radio_ordinary_personal_audio_v1/postconditions.sql")" = 3a339e8679a34dbfb5569ccb7221fc47d729ece0
-    test "$(git hash-object "$completed_root/scripts/verify-titus-ordinary-personal-audio-signed.py")" = 9ec5f59c7c8be9a7bf48c8cc4641a1ca1fd108c7
-    personal_candidate_pin=b7bc83ceca29fa17edaf1e05f273e45bbd6c5ebe
-    personal_post_pin=3a339e8679a34dbfb5569ccb7221fc47d729ece0
+    test "$(git -C "$completed_root" rev-parse HEAD)" = 3e325f878bb40e6602d2b95d553487ce0d177bcf
+    test "$(git hash-object "$completed_root/candidates/titus_radio_ordinary_personal_audio_v1/candidate.sql")" = a6706db6afcd12dbeaad077a5420618bdd32b3f9
+    test "$(git hash-object "$completed_root/candidates/titus_radio_ordinary_personal_audio_v1/postconditions.sql")" = d9624bd2d70cabb32c0f8ad96ea45ad8795b40a8
+    test "$(git hash-object "$completed_root/scripts/verify-titus-ordinary-personal-audio-signed.py")" = e61c752cb4163523a57d35a95e20e94b77d67797
+    personal_candidate_pin=a6706db6afcd12dbeaad077a5420618bdd32b3f9
+    personal_post_pin=d9624bd2d70cabb32c0f8ad96ea45ad8795b40a8
     signed_titus_ordinary_audio_probe=true
   elif [ "$version" = 20261215025717 ]; then
     test "$(basename "$candidate_migration")" = "${version}_shared_titus_person_first_integrated_v1.sql"
@@ -3712,7 +3712,8 @@ import json,sys
 before,after=(json.load(open(p)) for p in sys.argv[1:])
 changed={"public.titus_radio_prepare_completed_intake_self_api_v1(uuid,uuid,text,jsonb)",
          "public.titus_radio_publication_workspace_self_api_v1(uuid)",
-         "titus.radio_publication_entitled_self_v1(uuid,text)"}
+         "titus.radio_publication_entitled_self_v1(uuid,text)",
+         "public.titus_radio_catalog_self_api_v1(uuid)"}
 assert {n for n in before if before[n]["body_hash"]!=after[n]["body_hash"]}==changed
 PY_ORDINARY_AUDIO_AUTHORITY
   fi

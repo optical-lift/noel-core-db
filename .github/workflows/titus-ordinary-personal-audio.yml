@@ -47,6 +47,23 @@ jobs:
           tree=ast.parse(path.read_text())
           fixture=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=="make_package")
           scope=dict(subprocess=subprocess,json=json,hashlib=hashlib)
+          denial=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=="require_signed_read_denial")
+          exec(compile(ast.Module(body=[denial],type_ignores=[]),str(path),"exec"),scope)
+          retry=scope["require_signed_read_denial"]
+          def run(events):
+              pauses=[]
+              seq=iter(events)
+              def send():
+                  e=next(seq)
+                  if isinstance(e,Exception): raise e
+                  return e
+              return retry(send,lambda body:"fixture only",pauses.append),pauses
+          assert run([TimeoutError(),(400,b"denied")])==(400,[1])
+          assert run([(504,b"gateway"),(403,b"denied")])==(403,[1])
+          for events,error in [([TimeoutError()]*3,TimeoutError), ([(504,b"gateway")]*3,AssertionError), ([(200,b"unexpected readable bytes")],AssertionError)]:
+              try: run(events)
+              except error: pass
+              else: raise AssertionError("Read denial must require explicit HTTP denial")
           exec(compile(ast.Module(body=[fixture],type_ignores=[]),str(path),"exec"),scope)
           with tempfile.TemporaryDirectory() as tmp:
               title,files=scope["make_package"](pathlib.Path(tmp))
