@@ -1,0 +1,31 @@
+name: Titus ordinary personal audio manifest proof
+on:
+  pull_request:
+    paths:
+      - 'candidates/titus_radio_ordinary_personal_audio_v1/**'
+      - 'scripts/test-titus-ordinary-personal-audio.py'
+      - '.github/workflows/titus-ordinary-personal-audio.yml'
+permissions:
+  contents: read
+jobs:
+  postgres-manifest:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fixture-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql://postgres:fixture-only@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 scripts/test-titus-ordinary-personal-audio.py
