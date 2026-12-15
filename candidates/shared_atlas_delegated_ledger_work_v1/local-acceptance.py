@@ -122,6 +122,18 @@ for name in ("worker", "outsider", "no-seat"):
            {"p_ledger_id": LEDGER_A}, sessions[name])
 denied("shared_atlas_ledger_work_enroll_self_v1",
        {"p_ledger_id": LEDGER_B}, sessions["owner"])
+def ledger_status():
+    result = ok("shared_atlas_ledger_work_status_self_v1", {}, sessions["owner"])
+    check(result["contractVersion"] == "atlas_ledger_work_status_v1", "Signed Ledger settings contract")
+    return {x["ledgerId"]: x for x in result["items"]}
+
+initial_status = ledger_status()
+check(initial_status[LEDGER_A]["state"] == "not_authorized"
+      and initial_status[LEDGER_A]["eligible"] and LEDGER_B not in initial_status,
+      "Signed settings disclose only current eligible Ledger before enrollment")
+for name in ("worker", "outsider", "no-seat"):
+    denied("shared_atlas_ledger_work_status_self_v1", {}, sessions[name])
+denied("shared_atlas_ledger_work_status_self_v1", {}, service=True)
 grant = ok("shared_atlas_ledger_work_enroll_self_v1",
            {"p_ledger_id": LEDGER_A}, sessions["owner"])["authorizationId"]
 check(ok("shared_atlas_ledger_work_enroll_self_v1",
@@ -129,6 +141,9 @@ check(ok("shared_atlas_ledger_work_enroll_self_v1",
       "Signed exact Ledger enrollment idempotency")
 check(sql("select count(*) from atlas.delegated_agent_credentials") == "1",
       "No Ledger-specific credential")
+check(ledger_status()[LEDGER_A]["state"] == "authorized"
+      and ledger_status()[LEDGER_A]["authorizationIds"] == [grant],
+      "Signed settings exact enrollment readback")
 print("PASS independently signed exact Ledger grant and cross-Ledger denial")
 
 ledgers = ok("shared_atlas_ledger_work_ledgers_service_v1",
@@ -142,6 +157,14 @@ check({x["personId"] for x in people["items"]} == {OWNER_PERSON, WORKER_PERSON},
 denied("shared_atlas_ledger_work_people_service_v1",
        {**base, "p_ledger_id": LEDGER_B,
         "p_limit": 100, "p_after_person_id": None}, service=True)
+p1 = ok("shared_atlas_ledger_work_people_service_v1",
+        {**base, "p_limit": 1, "p_after_person_id": None}, service=True)
+check(p1["hasMore"] and p1["nextPersonId"] == p1["items"][0]["personId"],
+      "First Person page has exact cursor")
+p2 = ok("shared_atlas_ledger_work_people_service_v1",
+        {**base, "p_limit": 1, "p_after_person_id": p1["nextPersonId"]}, service=True)
+check(not p2["hasMore"] and p2["nextPersonId"] is None
+      and p1["items"] + p2["items"] == people["items"], "Exact Person pagination")
 print("PASS delegated Ledger and Person discovery")
 
 def create(request_id=None, recipient=WORKER_PERSON, sentence="Fictional bartop delivery inquiry",
@@ -246,6 +269,15 @@ check(dated_read["planId"] == dated["planId"]
 check(ok("shared_atlas_ledger_work_create_service_v1",
          dated_request, service=True)["workItemId"] == dated["workItemId"],
       "Dated idempotent replay")
+w1 = ok("shared_atlas_ledger_work_list_service_v1",
+        {**base, "p_limit": 1, "p_after_work_item_id": None}, service=True)
+check(w1["hasMore"] and w1["nextAfterWorkItemId"] == w1["items"][0]["workItemId"],
+      "First Work page has exact cursor")
+w2 = ok("shared_atlas_ledger_work_list_service_v1",
+        {**base, "p_limit": 1, "p_after_work_item_id": w1["nextAfterWorkItemId"]}, service=True)
+check(not w2["hasMore"] and w2["nextAfterWorkItemId"] is None
+      and {x["workItemId"] for x in w1["items"]+w2["items"]} == {work_id, dated["workItemId"]},
+      "Exact Work pagination")
 print("PASS optional dated Work, original plan and retry")
 
 atlas_http = ROOT.parent / "atlas" / "tests" / "ledger-work-local-http.mjs"
@@ -278,6 +310,9 @@ ok("shared_atlas_ledger_work_revoke_self_v1",
 check([x["ledgerId"] for x in ok("shared_atlas_ledger_work_ledgers_service_v1",
                                  {"p_token_hash": digest}, service=True)["items"]]
       == [LEDGER_A], "Revoking B must preserve A")
+check(ledger_status()[LEDGER_A]["authorizationIds"] == [grant]
+      and ledger_status()[LEDGER_B]["state"] == "not_authorized",
+      "Signed settings preserve independent grant after revocation")
 print("PASS separate exact-Ledger grants, cross-Ledger read denial and revocation")
 
 sql("update ledger.seats set seat_state='paused' where id="
@@ -293,6 +328,11 @@ sql("update atlas.principal_ledger_authorities set status='ended',ended_at=now()
     "'e5200000-0000-4000-8000-000000000601'::uuid")
 denied("shared_atlas_ledger_work_people_service_v1",
        {**base, "p_limit": 100, "p_after_person_id": None}, service=True)
+lost = ledger_status()[LEDGER_A]
+check(lost["state"] == "unavailable" and not lost["eligible"]
+      and lost["ledgerName"] is None and lost["organizationId"] is None
+      and lost["authorizationIds"] == [grant],
+      "Lost governing authority hides Ledger details but preserves exact revocation reference")
 print("PASS live seat and exact governing root revocation")
 
 ok("shared_atlas_ledger_work_revoke_self_v1",
@@ -310,6 +350,7 @@ status_code, unavailable = rpc("shared_atlas_operational_connection_context_serv
 check(status_code == 200 and unavailable is None,
       "Revoked anchor credential must return the native null admission receipt")
 denied("shared_atlas_ledger_work_create_service_v1", create(), service=True)
+check(LEDGER_A not in ledger_status(), "Revoked and ineligible grant no longer disclosed")
 print("PASS grant revocation, anchor isolation and credential revocation")
 
 check(sql("select count(*) from atlas.task_entries") == "0",
