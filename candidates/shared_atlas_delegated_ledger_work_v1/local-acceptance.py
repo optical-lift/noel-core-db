@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Disposable PG17 and genuine local GoTrue acceptance for held Ledger Work."""
+import argparse
 import base64
 import hashlib
 import importlib.util
@@ -7,7 +8,7 @@ import json
 import os
 import re
 import subprocess
-import sys
+import tomllib
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -20,7 +21,22 @@ signed = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(signed)
 c1 = signed.c1
 
-DB = sys.argv[1] if len(sys.argv) == 2 else ""
+parser = argparse.ArgumentParser()
+parser.add_argument("db_url")
+parser.add_argument("--project-dir", required=True, type=Path,
+                    help="Exact disposable local Supabase project directory")
+parser.add_argument("--project-id", required=True,
+                    help="Expected project_id in that project's config.toml")
+args = parser.parse_args()
+DB = args.db_url
+PROJECT = args.project_dir.expanduser().resolve(strict=True)
+config = PROJECT / "supabase" / "config.toml"
+if not config.is_file():
+    raise SystemExit("Exact disposable Supabase config.toml missing")
+with config.open("rb") as stream:
+    project_id = tomllib.load(stream).get("project_id")
+if project_id != args.project_id:
+    raise SystemExit("Disposable Supabase project_id mismatch")
 if not re.fullmatch(r"postgresql://postgres:postgres@127[.]0[.]0[.]1:[0-9]+/postgres", DB):
     raise SystemExit("Refuse nonlocal database")
 if any(os.getenv(k) for k in (
@@ -29,17 +45,20 @@ if any(os.getenv(k) for k in (
 )):
     raise SystemExit("Hosted credential environment forbidden")
 local_status = subprocess.run(
-    ["supabase", "status", "-o", "env"], capture_output=True, text=True
+    ["supabase", "--workdir", str(PROJECT), "status", "-o", "env"],
+    cwd=PROJECT, capture_output=True, text=True
 )
 if local_status.returncode:
-    raise SystemExit("Local Supabase status unavailable: " + local_status.stderr[:250])
+    raise SystemExit("Local Supabase status unavailable for verified project " + project_id)
 status = dict(line.split("=", 1) for line in local_status.stdout.splitlines() if "=" in line)
 if status.get("DB_URL", "").strip('"') != DB:
     raise SystemExit("Local Supabase project mismatch")
-SERVICE = status.get("SERVICE_ROLE_KEY", "").strip('"')
-API, ANON = c1.local_status()
-if not SERVICE or not API.startswith("http://127.0.0.1:"):
+SERVICE = (status.get("SERVICE_ROLE_KEY") or status.get("SUPABASE_SERVICE_ROLE_KEY") or "").strip('"')
+API = status.get("API_URL", "").strip('"').rstrip("/")
+ANON = (status.get("ANON_KEY") or status.get("SUPABASE_ANON_KEY") or "").strip('"')
+if not SERVICE or not ANON or not re.fullmatch(r"http://127[.]0[.]0[.]1:[0-9]+", API):
     raise SystemExit("Local Auth/REST stack unavailable")
+print("PASS explicit disposable Supabase project and matching local database")
 
 def check(value, message):
     if not value:
@@ -294,6 +313,8 @@ print("PASS optional dated Work, original plan and retry")
 atlas_http = ROOT.parent / "atlas" / "tests" / "ledger-work-local-http.mjs"
 http_env = {**os.environ,
             "ATLAS_ACCEPT_API": API, "ATLAS_ACCEPT_DB": DB,
+            "ATLAS_ACCEPT_PROJECT_DIR": str(PROJECT),
+            "ATLAS_ACCEPT_PROJECT_ID": project_id,
             "ATLAS_ACCEPT_BEARER": raw_token, "ATLAS_ACCEPT_ORG": ORG,
             "ATLAS_ACCEPT_LEDGER": LEDGER_A,
             "ATLAS_ACCEPT_OWNER": OWNER_PERSON,
