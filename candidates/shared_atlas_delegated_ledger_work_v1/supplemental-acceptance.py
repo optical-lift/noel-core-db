@@ -30,6 +30,7 @@ p.add_argument("db_url")
 p.add_argument("--project-dir", required=True, type=Path)
 p.add_argument("--project-id", required=True)
 p.add_argument("--resume-sk101", action="store_true", help="Resume exact partially seeded fictional checkpoint before Ledger grants")
+p.add_argument("--restore-local-sk101-literals", action="store_true", help="Apply exact 15-pin local-only Course literal restoration to the seeded checkpoint")
 args = p.parse_args()
 project = args.project_dir.resolve(strict=True)
 check(args.project_id == "atlas-ledger-3835-acceptance","exact disposable acceptance project only")
@@ -177,8 +178,14 @@ else:
     srv("shared_atlas_operational_connection_issue_service_v1",{"p_authorization":anchor,"p_token_hash":digest})
     legacy_id=self_rpc("shared_private_atlas_carrier_enroll_standing_self_api_v1",{"p_course_id":course})["authorizationId"]
     srv("shared_private_atlas_carrier_issue_service_v1",{"p_authorization_id":legacy_id,"p_token_hash":legacy})
+if args.restore_local_sk101_literals:
+    check(args.resume_sk101,"local literal restoration requires the exact resume checkpoint")
+    subprocess.run(["psql",args.db_url,"-X","-v","ON_ERROR_STOP=1",
+                    "-c","SET atlas.local_sk101_coexistence='ledger-3835-seeded-disposable-v1'",
+                    "-f",str(Path(__file__).with_name("sk101-seeded-identity-local-only.sql"))],
+                   check=True)
 # This fixed source diagnostic distinguishes a sanitized local Course literal
-# from actual enrollment behavior. No function is rewritten by this fixture.
+# from actual enrollment behavior. Optional local restoration above accepts only exact pinned literal substitutions.
 pin=sql("""select md5(prosrc)||'|'||
  (position('2763f907-fdce-47d2-8308-3cd42c2d2e35' in prosrc)>0)::text||'|'||
  (position('11111111-1111-1111-1111-111111111111' in prosrc)>0)::text
