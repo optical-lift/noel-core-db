@@ -264,7 +264,7 @@ phase="completed local signed contractor Work journey (fictional evidence only)"
 
 # Independent extension, after the previously accepted complete signed journey.
 phase="held operational governor source and signed acceptance"
-for source in governor_readers.sql standing_choices.sql connection_management.sql; do
+for source in operational_authority_boundary.sql governor_readers.sql standing_choices.sql connection_management.sql; do
  psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$governor/$source" >"$artifacts_dir/governor-$source.log" 2>&1
 done
 python3 "$governor/signed_probe.py" --db-url "$database_url" --output "$artifacts_dir/governor-signed.txt" >"$artifacts_dir/governor-signed.log" 2>&1
