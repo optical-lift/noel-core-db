@@ -15,7 +15,7 @@ WITH targets(signature) AS (VALUES
  ('public.titus_radio_authorize_playback_self_api_v1(uuid)'),
  ('public.titus_radio_authorize_written_read_self_api_v1(uuid)'),
  ('public.titus_radio_bind_completed_production_self_api_v1(uuid,uuid,uuid,uuid,uuid)'),
- ('public.titus_radio_bind_transcript_source_self_api_v1(uuid,uuid,uuid,uuid,uuid,uuid,uuid)'),
+ ('public.titus_radio_bind_transcript_source_self_api_v1(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid)'),
  ('public.titus_radio_cancel_subscription_offer_self_api_v1(uuid,uuid)'),
  ('public.titus_radio_catalog_self_api_v1(uuid)'),
  ('public.titus_radio_completed_intake_slot_self_api_v1(uuid,uuid)'),

@@ -43,9 +43,9 @@ GRANT EXECUTE ON FUNCTION public.titus_radio_authorize_written_read_self_api_v1(
 CREATE FUNCTION public.titus_radio_bind_completed_production_self_api_v1(uuid,uuid,uuid,uuid,uuid) RETURNS text LANGUAGE sql SECURITY DEFINER AS $$ SELECT 'installed fixture'::text $$;
 REVOKE ALL ON FUNCTION public.titus_radio_bind_completed_production_self_api_v1(uuid,uuid,uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.titus_radio_bind_completed_production_self_api_v1(uuid,uuid,uuid,uuid,uuid) TO authenticated;
-CREATE FUNCTION public.titus_radio_bind_transcript_source_self_api_v1(uuid,uuid,uuid,uuid,uuid,uuid,uuid) RETURNS text LANGUAGE sql SECURITY DEFINER AS $$ SELECT 'installed fixture'::text $$;
-REVOKE ALL ON FUNCTION public.titus_radio_bind_transcript_source_self_api_v1(uuid,uuid,uuid,uuid,uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION public.titus_radio_bind_transcript_source_self_api_v1(uuid,uuid,uuid,uuid,uuid,uuid,uuid) TO authenticated;
+CREATE FUNCTION public.titus_radio_bind_transcript_source_self_api_v1(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid) RETURNS text LANGUAGE sql SECURITY DEFINER AS $$ SELECT 'installed fixture'::text $$;
+REVOKE ALL ON FUNCTION public.titus_radio_bind_transcript_source_self_api_v1(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.titus_radio_bind_transcript_source_self_api_v1(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid) TO authenticated;
 CREATE FUNCTION public.titus_radio_cancel_subscription_offer_self_api_v1(uuid,uuid) RETURNS text LANGUAGE sql SECURITY DEFINER AS $$ SELECT 'installed fixture'::text $$;
 REVOKE ALL ON FUNCTION public.titus_radio_cancel_subscription_offer_self_api_v1(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.titus_radio_cancel_subscription_offer_self_api_v1(uuid,uuid) TO authenticated;
