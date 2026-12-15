@@ -38,6 +38,7 @@ jobs:
       - name: Execute exact consent candidate and isolated lifecycle
         run: |
           set -euo pipefail
+          python3 -m py_compile candidates/atlas_person_push_assignment_consent_v1/validate_signed_assignment_consent.py
           psql -X -v ON_ERROR_STOP=1 -f validation/atlas-person-push-assignment-isolated-v1/base-schema.sql
           psql -X -v ON_ERROR_STOP=1 -f candidates/atlas_person_push_assignment_source_v1/candidate.sql
           psql -X -v ON_ERROR_STOP=1 -f validation/atlas-person-push-assignment-consent-isolated-v1/dependencies.sql
