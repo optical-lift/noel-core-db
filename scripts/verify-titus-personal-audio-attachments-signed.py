@@ -149,8 +149,8 @@ def main():
     require(blob(ROOT/"candidates/titus_radio_ordinary_personal_audio_v1/postconditions.sql")=="d9624bd2d70cabb32c0f8ad96ea45ad8795b40a8","exact ordinary postconditions required")
     require(blob(ROOT/"candidates/radio_completed_intake_v1/candidate.sql")==CANDIDATE,"exact completed intake source required")
     require(blob(ROOT/"candidates/radio_completed_publication_v1/candidate.sql")=="a45d80771e06f31152fc2f6f910c92442962bd14","exact completed publication candidate required")
-    require(blob(ROOT/"candidates/titus_radio_personal_audio_attachments_v1/candidate.sql")=="588f14b17ff61c00917df3ca9c78b14d3c0e6bf9","exact attachment intake source required")
-    require(blob(ROOT/"candidates/titus_radio_personal_audio_attachments_v1/postconditions.sql")=="e8504f5d3e775755215b15e06172907c051ee301","exact attachment postconditions required")
+    require(blob(ROOT/"candidates/titus_radio_personal_audio_attachments_v1/candidate.sql")=="a5aefd05cf1ededa6d68953f0683bb0f009e1e2c","exact attachment intake source required")
+    require(blob(ROOT/"candidates/titus_radio_personal_audio_attachments_v1/postconditions.sql")=="d9e8b84bdc159377866e242c8ec9f4221b4caa02","exact attachment postconditions required")
     root=a.worker_source_root.resolve()
     for name,pin in PINS.items():
         require(blob(root/NATIVE/name)==pin,"native witness pin mismatch")
@@ -406,6 +406,13 @@ def main():
         else:
             cmd("listener","authorize_written_read",pubreq,"42501")
         require(catalog("listener")=={pid},"accepted subscriber catalog")
+        def library(role):
+            return signed(role,"titus_radio_program_listening_library_self_api_v1",{"p_program_id":program})["recordings"]
+        recordings=library("listener")
+        require(len(recordings)==1 and recordings[0]["publicationId"]==pid and recordings[0]["positionSeconds"]==0,"authorized library")
+        require(recordings[0]["coverSlotId"]==next((f["slotId"] for f in receipt["slots"] if f["role"]=="cover_art"),None),"authorized cover slot")
+        require(recordings[0]["companionSlotId"]==next((f["slotId"] for f in receipt["slots"] if f["role"]=="companion_pdf"),None),"authorized companion slot")
+        require(library("outsider")==[] and library("publisher-b")==[],"no foreign listener library")
         scoped=cmd("listener","catalog",{"p_program_id":program})
         require({x["publicationId"] for x in scoped["publications"]}=={pid},"selected program catalog")
         collection=signed("listener","titus_place_collection_self_api_v1")
@@ -467,9 +474,11 @@ def main():
         reread=cmd("listener","listening_cursor",{**pubreq,"p_position_seconds":None})
         require(cursor["positionSeconds"]==reread["positionSeconds"]==5.125
             and cursor["isPlaybackEvidence"] is False and reread["isPlaybackEvidence"] is False,"resume cursor")
+        require(library("listener")[0]["positionSeconds"]==5.125,"own library resume position")
         cmd("outsider","listening_cursor",{**pubreq,"p_position_seconds":None},"42501")
         cmd("outsider","end_subscription",dict(p_subscription_id=sub,p_request_id=probe.uid()),"42501")
         cmd("listener","end_subscription",dict(p_subscription_id=sub,p_request_id=probe.uid()))
+        require(library("listener")==[],"ended subscription removes library access")
         denied("listener")
         for sid,path in permits.items():
             cmd("listener","completed_publication_asset",{**pubreq,"p_slot_id":sid},"42501")

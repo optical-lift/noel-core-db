@@ -288,9 +288,9 @@ BEGIN
  IF total>100 THEN RAISE EXCEPTION 'private production register exceeds bound' USING ERRCODE='54000'; END IF;
 
  SELECT count(*),coalesce(jsonb_agg(jsonb_build_object('publicationId',d.publication_id,'intakeId',d.intake_id,
-  'title',d.title,'publishedAt',d.published_at,'state',d.state) ORDER BY d.published_at DESC,d.publication_id),'[]'::jsonb)
+  'title',d.title,'publishedAt',d.published_at,'state',d.state,'artifactAdmissionId',d.artifact_admission_id) ORDER BY d.published_at DESC,d.publication_id),'[]'::jsonb)
  INTO total,publications FROM (
-  SELECT pr.publication_id,i.intake_id,i.title,pr.published_at,
+  SELECT pr.publication_id,i.intake_id,i.title,pr.published_at,pr.artifact_admission_id,
    CASE WHEN EXISTS(SELECT 1 FROM titus.radio_distribution_rights_v1 n WHERE n.supersedes_right_id=pr.right_id)
     THEN 'withdrawn'
     WHEN titus.radio_right_evidence_current_v1(pr.right_id,NULL,actor)
@@ -338,5 +338,36 @@ BEGIN
 END $program_workspace$;
 REVOKE ALL ON FUNCTION public.titus_radio_personal_program_workspace_self_api_v1(uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.titus_radio_personal_program_workspace_self_api_v1(uuid) TO authenticated;
+
+
+-- Project only the already-authorized catalog and this subscriber's own cursor.
+-- Owner management never receives a subscriber's listening history.
+CREATE FUNCTION public.titus_radio_program_listening_library_self_api_v1(p_program_id uuid)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path TO pg_catalog AS $listening_library$
+DECLARE actor uuid; catalog jsonb; rows jsonb;
+BEGIN
+ IF p_program_id IS NULL THEN RAISE EXCEPTION 'program required' USING ERRCODE='22023'; END IF;
+ actor:=atlas.current_person_for_private_course_v1();
+ IF actor IS NULL THEN RAISE EXCEPTION 'current Person required' USING ERRCODE='42501'; END IF;
+ catalog:=public.titus_radio_catalog_self_api_v1(p_program_id);
+ IF (catalog->>'personId')::uuid IS DISTINCT FROM actor THEN RAISE EXCEPTION 'current Person required' USING ERRCODE='42501'; END IF;
+ SELECT coalesce(jsonb_agg(f.value||jsonb_build_object(
+   'positionSeconds',coalesce(c.position_seconds,0),'lastPositionAt',c.updated_at,
+   'coverSlotId',m.cover_slot,'companionSlotId',m.companion_slot)
+   ORDER BY (f.value->>'publishedAt')::timestamptz DESC,f.value->>'publicationId'),'[]'::jsonb)
+ INTO rows FROM jsonb_array_elements(catalog->'publications') f(value)
+ LEFT JOIN titus.radio_listening_cursors_v1 c ON c.person_id=actor AND c.edition_id=(f.value->>'editionId')::uuid
+ LEFT JOIN LATERAL (
+  SELECT (array_agg(x.slot_id) FILTER(WHERE x.asset_role='cover_art' AND x.ordinal=1))[1] cover_slot,
+         (array_agg(x.slot_id) FILTER(WHERE x.asset_role='companion_pdf' AND x.ordinal=1))[1] companion_slot
+  FROM titus.radio_completed_publication_members_self_v1((f.value->>'publicationId')::uuid) x
+  WHERE f.value->>'artifactRole'='completed_production'
+ ) m ON true
+ WHERE (f.value->>'programId')::uuid=p_program_id;
+ RETURN jsonb_build_object('contractVersion','titus_radio_program_listening_library_v1',
+  'personId',actor,'programId',p_program_id,'recordings',rows);
+END $listening_library$;
+REVOKE ALL ON FUNCTION public.titus_radio_program_listening_library_self_api_v1(uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.titus_radio_program_listening_library_self_api_v1(uuid) TO authenticated;
 
 COMMIT;

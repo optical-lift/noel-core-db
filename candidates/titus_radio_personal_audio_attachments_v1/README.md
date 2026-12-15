@@ -5,3 +5,5 @@ Source-only candidate based on installed migration 20261215153947 (blob a6706db6
 Acceptance: run postconditions and existing signed ordinary lifecycle with no additions, plus each optional combination against independently fresh disposable fixtures; verify original bytes, preview, subscriber catalog and signed reads, absent PDF denial where applicable, unauthorized access, subscription termination and right revocation. Do not claim browser acceptance or release from source-only checks.
 
 Owner workspace extension: same signed personal program owner, read-only register of unissued account-wide private productions, program-specific publication receipts and invitation status. Existing private custody remains immutable. No owner access to subscriber listening cursors or fabricated permission. Signed witness now tests published/withdrawn and invited/subscribed status and denies other actors.
+
+Listener library uses the existing authorized catalog, exact entitled cover/PDF member coordinates, and only the current Person's listening cursor. No owner-facing subscriber tracking. The same signed witness checks membership, resume and termination.
