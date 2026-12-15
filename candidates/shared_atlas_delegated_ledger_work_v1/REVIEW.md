@@ -85,3 +85,39 @@ the native direct reassignment path only supports accepted intake originals.
 The held service preserves those bounds. They need explicit review before a
 numbered migration or release if a broader dated or reassignment contract is
 desired.
+
+
+## Final local admission and release composition
+
+Principal-supplied Moonwell receipts: on the reviewed sealed baseline, isolated
+`atlas-ledger-3835-acceptance` restored roles/schema and all 19 saved
+overlay/held/source-fixture steps. Main signed fixture passed at Noel
+`bf1933341ab34bc201c9d93affdb0d584bbb467e`, Atlas
+`6d26796222fdddfd3b33f766a8c431fa04350261`; previously accepted Atlas
+21/21 tests and build apply to unchanged product source. Supplemental
+acceptance passed at Noel `03dd1716805b826bd791604ba9b78dab882b366d`.
+Exact pinned local-only SK101 restoration repaired 11 functions and found
+4 already exact; standing enrollment body MD5
+`5b08df0c1e14b4c89338c2bbd2551a58`. All five active private capability
+families remained available with two independent exact Ledger grants and
+after one was revoked. Signed worker, authenticated and anon fabricated
+transaction-context/direct allocation writes were denied. Main fixture
+created no personal Task; supplemental fixture used separate fictional
+private records only. No production changes.
+
+Independent GitHub verification: database custody CI 49454805303;
+Atlas source regressions 49452759594, P0 universal Work 49452759519,
+production preflight 49452759687 all passed on those exact reviewed heads.
+Atlas PR #791 subsequently reported a merge conflict with main; reconcile
+without broadening scope, and verify the integrated result before release.
+
+`release_candidate_held.sql` composes the thirteen exact product SQL
+blobs at the supplemental accepted head in one outer transaction, removing
+only constituent top-level transaction markers and adding custody comments.
+Composition is newly prepared, not yet executed atomically or admitted as
+a numbered migration. The audit SQL, both Python fixtures and
+`sk101-seeded-identity-local-only.sql` are excluded. Never ship the local
+SK101 literal restoration in a migration. Protected release fixture and
+behavioral postconditions must be admitted separately before a generation
+request. No hosted install, deployment, real Work or grant authorization
+requested by this source-only composition.
