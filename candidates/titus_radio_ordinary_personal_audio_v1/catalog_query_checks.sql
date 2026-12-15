@@ -1,0 +1,57 @@
+-- Execute the exact corrected function against explicit synthetic decisions.
+-- Each failed scenario is isolated using transaction rollback.
+CREATE FUNCTION public.fixture_expect_catalog(expected int, label text, program uuid DEFAULT NULL) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE actual int;
+BEGIN
+ actual:=jsonb_array_length(public.titus_radio_catalog_self_api_v1(program)->'publications');
+ IF actual<>expected THEN RAISE EXCEPTION '%: expected %, got %',label,expected,actual; END IF;
+END $$;
+SELECT fixture_expect_catalog(1,'ordinary audio without PDF');
+SELECT fixture_expect_catalog(1,'selected program',fixture_id(6));
+SELECT fixture_expect_catalog(0,'different program',fixture_id(99));
+BEGIN;
+DELETE FROM titus.fixture_entitlement;
+SELECT fixture_expect_catalog(0,'no current stream entitlement');
+ROLLBACK;
+BEGIN;
+DELETE FROM titus.radio_subscriptions_v1;
+SELECT fixture_expect_catalog(0,'no accepted subscriber');
+ROLLBACK;
+BEGIN;
+INSERT INTO titus.radio_subscription_endings_v1 VALUES(fixture_id(14),now()-interval '1 second');
+SELECT fixture_expect_catalog(0,'ended subscription');
+ROLLBACK;
+BEGIN;
+UPDATE titus.fixture_right_evidence SET valid=false;
+SELECT fixture_expect_catalog(0,'withdrawn right evidence');
+ROLLBACK;
+BEGIN;
+INSERT INTO titus.radio_distribution_rights_v1 VALUES(fixture_id(15),now(),NULL,ARRAY[]::text[],fixture_id(11));
+SELECT fixture_expect_catalog(0,'superseded distribution right');
+ROLLBACK;
+BEGIN;
+UPDATE titus.radio_completed_publication_packages_v1 SET report_sha256='wrong';
+SELECT fixture_expect_catalog(0,'nonmatching current package proof');
+ROLLBACK;
+BEGIN;
+UPDATE titus.radio_completed_publication_packages_v1 SET producer_id=fixture_id(99);
+SELECT fixture_expect_catalog(0,'foreign producer proof');
+ROLLBACK;
+BEGIN;
+UPDATE titus.radio_completed_production_intakes_v1 SET original_manifest=original_manifest||'[{"role":"release_receipt"}]';
+SELECT fixture_expect_catalog(0,'legacy package without companion entitlement');
+INSERT INTO titus.fixture_entitlement VALUES(fixture_id(12),'private_read');
+SELECT fixture_expect_catalog(1,'legacy package with companion entitlement');
+ROLLBACK;
+BEGIN;
+INSERT INTO ledger.ledgers VALUES(fixture_id(16),'active',NULL);
+UPDATE titus.radio_publication_receipts_v1 SET ledger_id=fixture_id(16),publisher_responsibility_id=fixture_id(17);
+UPDATE titus.radio_stations_v1 SET ledger_id=fixture_id(16);
+UPDATE titus.radio_subscriptions_v1 SET ledger_id=fixture_id(16);
+UPDATE titus.radio_completed_production_intakes_v1 SET ledger_id=fixture_id(16);
+UPDATE titus.radio_completed_publication_packages_v1 SET ledger_id=fixture_id(16);
+SELECT fixture_expect_catalog(0,'institutional package without companion entitlement');
+INSERT INTO titus.fixture_entitlement VALUES(fixture_id(12),'private_read');
+SELECT fixture_expect_catalog(1,'institutional package with companion entitlement');
+ROLLBACK;
+SELECT fixture_expect_catalog(1,'original personal scenario preserved');
