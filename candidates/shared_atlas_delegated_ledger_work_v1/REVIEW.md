@@ -121,3 +121,9 @@ SK101 literal restoration in a migration. Protected release fixture and
 behavioral postconditions must be admitted separately before a generation
 request. No hosted install, deployment, real Work or grant authorization
 requested by this source-only composition.
+
+The principal directed a proportionate release process after both local
+acceptance tracks passed. Use the canonical generator with fixture_path: none
+and the read-only release_postconditions.sql installation smoke. The signed
+local tests are the functional acceptance; do not duplicate those tests in the
+protected clone. Retain the existing protected validation and production approval.
