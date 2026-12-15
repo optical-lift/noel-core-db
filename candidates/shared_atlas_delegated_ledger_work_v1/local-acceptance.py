@@ -114,6 +114,16 @@ check(sql("select count(*) from atlas.delegated_agent_credentials") == "1",
       "One reused operational credential")
 print("PASS exact existing carrier and operational anchor")
 
+private_before = ok("shared_atlas_operational_extensions_status_self_v2",
+                    {}, sessions["owner"])
+def check_private_isolation():
+    check(ok("shared_atlas_operational_extensions_status_self_v2",
+             {}, sessions["owner"]) == private_before,
+          "Ledger grants must not change any personal extension status")
+    check(ok("shared_atlas_operational_connection_context_service_v1",
+             {"p_token_hash": digest}, service=True)["state"] == "ready",
+          "Ledger grants must preserve the existing operational anchor")
+
 base = {"p_token_hash": digest, "p_organization_id": ORG, "p_ledger_id": LEDGER_A}
 denied("shared_atlas_ledger_work_people_service_v1",
        {**base, "p_limit": 100, "p_after_person_id": None}, service=True)
@@ -144,6 +154,7 @@ check(sql("select count(*) from atlas.delegated_agent_credentials") == "1",
 check(ledger_status()[LEDGER_A]["state"] == "authorized"
       and ledger_status()[LEDGER_A]["authorizationIds"] == [grant],
       "Signed settings exact enrollment readback")
+check_private_isolation()
 print("PASS independently signed exact Ledger grant and cross-Ledger denial")
 
 ledgers = ok("shared_atlas_ledger_work_ledgers_service_v1",
@@ -303,6 +314,7 @@ check(second != grant and
       {x["ledgerId"] for x in ok("shared_atlas_ledger_work_ledgers_service_v1",
                                 {"p_token_hash": digest}, service=True)["items"]}
       == {LEDGER_A, LEDGER_B}, "Independent grants in two exact Ledgers")
+check_private_isolation()
 denied("shared_atlas_ledger_work_read_service_v1",
        {**base, "p_ledger_id": LEDGER_B, "p_work_item_id": work_id}, service=True)
 ok("shared_atlas_ledger_work_revoke_self_v1",
@@ -313,6 +325,7 @@ check([x["ledgerId"] for x in ok("shared_atlas_ledger_work_ledgers_service_v1",
 check(ledger_status()[LEDGER_A]["authorizationIds"] == [grant]
       and ledger_status()[LEDGER_B]["state"] == "not_authorized",
       "Signed settings preserve independent grant after revocation")
+check_private_isolation()
 print("PASS separate exact-Ledger grants, cross-Ledger read denial and revocation")
 
 sql("update ledger.seats set seat_state='paused' where id="
@@ -343,6 +356,7 @@ denied("shared_atlas_ledger_work_create_service_v1", create(), service=True)
 check(ok("shared_atlas_operational_connection_context_service_v1",
          {"p_token_hash": digest}, service=True)["state"] == "ready",
       "Revoked Ledger grant must leave operational anchor intact")
+check_private_isolation()
 ok("shared_atlas_operational_connection_revoke_self_v1",
    {"p_authorization": anchor}, sessions["owner"])
 status_code, unavailable = rpc("shared_atlas_operational_connection_context_service_v1",
