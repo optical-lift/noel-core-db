@@ -24,6 +24,14 @@ def main():
  relation=sql(db,f"select id from reality.responsibility_relations where carrier_person_entity_id='{person}' and responsibility_key='institutional_pilot_operations' and scope->>'ledgerId'='{lid}' and relation_state='active'")
  check(bool(re.fullmatch(r"[0-9a-f-]{36}",relation)),"Exact prior fixture responsibility")
  root={"p_organization_id":org,"p_ledger_id":lid}
+ management="read_institutional_pilot_connection_management_self_api_v1"
+ m=yes(api,key,manager,management,root)
+ check(all(m.get(k) is True for k in ("canProposeConnection","canWithdrawConnection","canProposeStanding","canRevokeStanding")) and m.get("actorPersonId")==person and m.get("pendingInvitations")==[],"Exact sender authority")
+ for token in (worker,second,outsider):deny(api,key,token,management,root)
+ deny(api,key,manager,management,dict(root,p_ledger_id=str(uuid.uuid4())))
+ sql(db,f"update reality.responsibility_relations set permitted_operations=array_remove(permitted_operations,'ledger.connection.propose') where id='{relation}'")
+ check(yes(api,key,manager,management,root).get("canProposeConnection") is False,"Separate proposal gate")
+ sql(db,f"update reality.responsibility_relations set permitted_operations=array_append(permitted_operations,'ledger.connection.propose') where id='{relation}'")
  people="company_work_connected_person_choices_operational_self_api_v1"
  owner_people="company_work_connected_person_choices_owner_self_api_v1"
  read="company_work_accountability_native_ledger_self_api_v1"
