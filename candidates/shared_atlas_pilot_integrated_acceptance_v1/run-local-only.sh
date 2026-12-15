@@ -4,12 +4,24 @@
 # No numbered candidate, migration history mutation, or release path.
 set -euo pipefail
 umask 077
-[[ $# == 3 ]] || { echo 'Usage: run-local-only.sh SEALED_BASELINE APPROVED_MANIFEST_SHA256 PRIVATE_ARTIFACT_PARENT' >&2; exit 2; }
+[[ $# == 3 || $# == 5 ]] || { echo 'Usage: run-local-only.sh SEALED_BASELINE APPROVED_MANIFEST_SHA256 PRIVATE_ARTIFACT_PARENT [ATLAS_CHECKOUT ATLAS_COMMIT]' >&2; exit 2; }
 here="$(cd "$(dirname "$0")" && pwd)"
 repo_root="$(cd "$here/../.." && pwd)"
 bundle="$(cd "$1" && pwd)"
 pin="$2"
 parent="$(cd "$3" && pwd)"
+browser_mode=false
+if [[ $# == 5 ]]; then
+  atlas_root="$(cd "$4" && pwd)"
+  atlas_sha="$5"
+  [[ "$atlas_sha" =~ ^[a-f0-9]{40}$ ]]
+  [[ "$(git -C "$atlas_root" rev-parse HEAD)" == "$atlas_sha" ]]
+  git -C "$atlas_root" diff --quiet HEAD --
+  git -C "$atlas_root" ls-files --error-unmatch scripts/local-acceptance/run-browser.py scripts/local-acceptance/connected-work-journal.mjs tests/browser/pilot-governor-journey.mjs >/dev/null
+  [[ -n "${ATLAS_PLAYWRIGHT_PACKAGE_JSON:-}" && -f "$ATLAS_PLAYWRIGHT_PACKAGE_JSON" ]]
+  [[ -n "${PLAYWRIGHT_BROWSERS_PATH:-}" && -d "$PLAYWRIGHT_BROWSERS_PATH" ]]
+  browser_mode=true
+fi
 for name in NOEL_CORE_DATABASE_URL DATABASE_URL SUPABASE_DB_URL SUPABASE_ACCESS_TOKEN SUPABASE_SERVICE_ROLE_KEY SUPABASE_SECRET_KEY SUPABASE_URL SUPABASE_ANON_KEY SUPABASE_PUBLISHABLE_KEY PGHOST PGHOSTADDR PGPORT PGDATABASE PGUSER PGPASSWORD PGPASSFILE PGSERVICE PGSERVICEFILE PGOPTIONS DOCKER_HOST; do
   [[ -z "$(printenv "$name" || true)" ]] || { echo "Refusing inherited runtime setting: $name" >&2; exit 1; }
 done
@@ -270,3 +282,12 @@ done
 python3 "$governor/signed_probe.py" --db-url "$database_url" --output "$artifacts_dir/governor-signed.txt" >"$artifacts_dir/governor-signed.log" 2>&1
 test -s "$artifacts_dir/governor-signed.txt"
 phase="completed fictional signed governor and contractor Work journey"
+
+# Explicit combined mode only: the same isolated runtime, after all signed
+# database assertions and before the existing unconditional cleanup trap.
+if [[ "$browser_mode" == true ]]; then
+  phase="local signed prior Journal and two-Person positive browser journey"
+  python3 "$atlas_root/scripts/local-acceptance/run-browser.py" "$database_url" "$local_api_port" "$artifacts_dir" "$repo_root" "$(git -C "$repo_root" rev-parse HEAD)" "$atlas_sha"
+  test -s "$artifacts_dir/browser-acceptance.json"
+  phase="completed fictional signed governor and contractor Work journey and positive browser journey"
+fi
