@@ -27,6 +27,10 @@ PY
 python3 "$here/verify_sources.py" --parse
 operations="$repo_root/candidates/shared_atlas_pilot_operational_authority_v1"
 python3 "$operations/verify_sources.py"
+governor="$repo_root/candidates/shared_atlas_pilot_governor_encounter_v1"
+python3 "$governor/verify_sources.py"
+# Require the exact reviewed worktree, including the integrated verifier.
+git -C "$repo_root" diff --quiet HEAD -- "$here" "$operations" "$governor"
 fixture="$repo_root/validation/fixtures/20261023142430_shared_existing_person_new_auth_claim_v1.sql"
 # Read-only source identity, including exact existing fixture and local runner.
 git -C "$repo_root" diff --quiet HEAD -- "$fixture" "$here/signed_probe.py"
@@ -257,3 +261,12 @@ phase="genuine fictional signed contractor Work journey"
 python3 "$operations/signed_probe.py" --db-url "$database_url" --output "$artifacts_dir/operations-signed.txt" >"$artifacts_dir/operations-signed.log" 2>&1
 test -s "$artifacts_dir/operations-signed.txt"
 phase="completed local signed contractor Work journey (fictional evidence only)"
+
+# Independent extension, after the previously accepted complete signed journey.
+phase="held operational governor source and signed acceptance"
+for source in governor_readers.sql standing_choices.sql; do
+ psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$governor/$source" >"$artifacts_dir/governor-$source.log" 2>&1
+done
+python3 "$governor/signed_probe.py" --db-url "$database_url" --output "$artifacts_dir/governor-signed.txt" >"$artifacts_dir/governor-signed.log" 2>&1
+test -s "$artifacts_dir/governor-signed.txt"
+phase="completed fictional signed governor and contractor Work journey"
