@@ -36,7 +36,7 @@ declare v_person uuid:=atlas.current_person_id_v1();
 begin
   if auth.uid() is null or v_person is null then raise exception 'Sign in to your Atlas.' using errcode='42501'; end if;
   return v_person;
-end $f$;
+end; $f$;
 revoke all on function atlas.person_push_require_self_v1() from public,anon,authenticated,service_role;
 
 create function public.atlas_person_push_setup_self_v1()
@@ -47,7 +47,7 @@ begin
   return jsonb_build_object('contractVersion','atlas_person_push_test_v1','vapidPublicKey',v_key,
     'devices',coalesce((select jsonb_agg(jsonb_build_object('deviceId',d.id,'active',d.revoked_at is null) order by d.created_at)
       from atlas.person_push_devices_v1 d where d.person_id=v_person and d.auth_user_id=auth.uid()),'[]'::jsonb));
-end $f$;
+end; $f$;
 
 create function public.atlas_person_push_register_self_v1(p_endpoint text,p_p256dh text,p_auth_key text)
 returns jsonb language plpgsql security definer set search_path=pg_catalog as $f$
@@ -71,7 +71,7 @@ begin
   returning id into v_device;
   if v_device is null then raise exception 'Register a fresh subscription.' using errcode='42501'; end if;
   return jsonb_build_object('contractVersion','atlas_person_push_test_v1','deviceId',v_device,'active',true);
-end $f$;
+end; $f$;
 
 create function public.atlas_person_push_revoke_self_v1(p_device_id uuid)
 returns jsonb language plpgsql security definer set search_path=pg_catalog as $f$
@@ -83,7 +83,7 @@ begin
   update atlas.person_push_test_requests_v1 set state='cancelled',finished_at=now()
     where device_id=p_device_id and state='queued';
   return jsonb_build_object('contractVersion','atlas_person_push_test_v1','deviceId',p_device_id,'active',false);
-end $f$;
+end; $f$;
 
 create function public.atlas_person_push_test_self_v1(p_device_id uuid,p_request_id uuid)
 returns jsonb language plpgsql security definer set search_path=pg_catalog as $f$
@@ -105,7 +105,7 @@ begin
     if v_state is null then raise exception 'Request unavailable.' using errcode='42501'; end if;
   end if;
   return jsonb_build_object('contractVersion','atlas_person_push_test_v1','requestId',p_request_id,'state',v_state);
-end $f$;
+end; $f$;
 
 create function public.atlas_person_push_test_status_self_v1(p_request_id uuid)
 returns jsonb language plpgsql stable security definer set search_path=pg_catalog as $f$
@@ -116,7 +116,7 @@ begin
     into v_state from atlas.person_push_test_requests_v1 where id=p_request_id and person_id=v_person and auth_user_id=auth.uid();
   if not found then raise exception 'Request unavailable.' using errcode='42501'; end if;
   return jsonb_build_object('contractVersion','atlas_person_push_test_v1','requestId',p_request_id,'state',v_state);
-end $f$;
+end; $f$;
 
 -- Service carrier calls only after independent verification of the signed requesting account.
 -- No bulk claim, no legacy rows, no repeat of an ambiguous provider send.
@@ -140,7 +140,7 @@ begin
   update atlas.person_push_test_requests_v1 set state='claimed',lease_id=v_lease,lease_until=now()+interval '60 seconds' where id=v_req.id;
   return jsonb_build_object('requestId',v_req.id,'leaseId',v_lease,'endpoint',v_dev.endpoint,'p256dh',v_dev.p256dh,'auth',v_dev.auth_key,
     'vapidSubject',v_config.vapid_subject,'vapidPublicKey',v_config.vapid_public_key,'vapidPrivateKey',v_config.vapid_private_key);
-end $f$;
+end; $f$;
 
 create function public.atlas_person_push_test_finish_service_v1(p_request_id uuid,p_lease_id uuid,p_provider_status integer)
 returns boolean language plpgsql security definer set search_path=pg_catalog as $f$
@@ -156,7 +156,7 @@ begin
   if not found then return false; end if;
   if p_provider_status in (404,410) then update atlas.person_push_devices_v1 set revoked_at=coalesce(revoked_at,now()),updated_at=now() where id=v_device; end if;
   return true;
-end $f$;
+end; $f$;
 
 revoke all on function public.atlas_person_push_setup_self_v1(),public.atlas_person_push_register_self_v1(text,text,text),public.atlas_person_push_revoke_self_v1(uuid),public.atlas_person_push_test_self_v1(uuid,uuid),public.atlas_person_push_test_status_self_v1(uuid) from public,anon,authenticated,service_role;
 grant execute on function public.atlas_person_push_setup_self_v1(),public.atlas_person_push_register_self_v1(text,text,text),public.atlas_person_push_revoke_self_v1(uuid),public.atlas_person_push_test_self_v1(uuid,uuid),public.atlas_person_push_test_status_self_v1(uuid) to authenticated;
