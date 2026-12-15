@@ -1,0 +1,51 @@
+name: Atlas Person push isolated SQL contract
+
+on:
+  pull_request:
+    paths:
+      - "candidates/atlas_person_push_test_transport_v1/**"
+      - "validation/atlas-person-push-test-isolated-v1/**"
+      - "scripts/validate-atlas-person-push-test-signed-http.py"
+      - ".github/workflows/atlas-person-push-test-candidate.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  isolated-postgres:
+    name: Person push candidate isolated PG16
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: ephemeral-fixture-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: ephemeral-fixture-only
+      PGDATABASE: postgres
+    steps:
+      - name: Checkout candidate
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Execute exact candidate SQL, ACL and lifecycle
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile scripts/validate-atlas-person-push-test-signed-http.py
+          psql -X -v ON_ERROR_STOP=1 -f validation/atlas-person-push-test-isolated-v1/base-schema.sql
+          psql -X -v ON_ERROR_STOP=1 -f candidates/atlas_person_push_test_transport_v1/candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f candidates/atlas_person_push_test_transport_v1/postconditions.sql
+          psql -X -v ON_ERROR_STOP=1 -f validation/atlas-person-push-test-isolated-v1/lifecycle.sql
+          echo "PASS disposable PostgreSQL role fixture; not current-schema, signed GoTrue, provider, or release proof."
