@@ -139,7 +139,7 @@ begin
  v_minutes:=extract(hour from v_local)::integer*60+extract(minute from v_local)::integer;
  if v_minutes<v_window.start_minute or v_minutes>=v_window.end_minute then return null; end if;
  v_capacity:=atlas.principal_capacity_day_calculation_internal_v1(v_principal,v_day);
- if v_capacity is null or v_capacity->>'capacityKnown' not in ('true','false') then return null; end if;
+ if v_capacity is null or coalesce(v_capacity->>'capacityKnown','unknown') not in ('true','false') then return null; end if;
  if v_capacity->>'capacityKnown'='true' then
    if coalesce((v_capacity->>'availableElapsedMinutes')::integer,0)<=0 or
      v_capacity->>'startsAt' is null or v_capacity->>'endsAt' is null or

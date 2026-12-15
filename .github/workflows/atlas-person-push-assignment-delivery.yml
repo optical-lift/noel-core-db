@@ -1,0 +1,47 @@
+name: Atlas assignment notification delivery isolated contract
+on:
+  pull_request:
+    paths:
+      - "candidates/atlas_person_push_assignment_delivery_v1/**"
+      - "validation/atlas-person-push-assignment-delivery-isolated-v1/**"
+      - ".github/workflows/atlas-person-push-assignment-delivery.yml"
+permissions:
+  contents: read
+jobs:
+  isolated-postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: ephemeral-fixture-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: ephemeral-fixture-only
+      PGDATABASE: postgres
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Execute exact assignment opening and delivery candidate
+        run: |
+          set -euo pipefail
+          psql -X -v ON_ERROR_STOP=1 -f validation/atlas-person-push-assignment-isolated-v1/base-schema.sql
+          psql -X -v ON_ERROR_STOP=1 -f candidates/atlas_person_push_assignment_source_v1/candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f validation/atlas-person-push-assignment-consent-isolated-v1/dependencies.sql
+          psql -X -v ON_ERROR_STOP=1 -f candidates/atlas_person_push_assignment_consent_v1/candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f validation/atlas-person-push-assignment-delivery-isolated-v1/dependencies.sql
+          psql -X -v ON_ERROR_STOP=1 -f candidates/atlas_person_push_assignment_delivery_v1/candidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f candidates/atlas_person_push_assignment_delivery_v1/postconditions.sql
+          psql -X -v ON_ERROR_STOP=1 -f validation/atlas-person-push-assignment-delivery-isolated-v1/lifecycle.sql
+          echo "Isolated dependency fixtures, not genuine signed current-schema or provider proof."
