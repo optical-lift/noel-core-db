@@ -149,8 +149,8 @@ def main():
     require(blob(ROOT/"candidates/titus_radio_ordinary_personal_audio_v1/postconditions.sql")=="d9624bd2d70cabb32c0f8ad96ea45ad8795b40a8","exact ordinary postconditions required")
     require(blob(ROOT/"candidates/radio_completed_intake_v1/candidate.sql")==CANDIDATE,"exact completed intake source required")
     require(blob(ROOT/"candidates/radio_completed_publication_v1/candidate.sql")=="a45d80771e06f31152fc2f6f910c92442962bd14","exact completed publication candidate required")
-    require(blob(ROOT/"candidates/titus_radio_personal_audio_attachments_v1/candidate.sql")=="1a9ad20c6bae3b8f4f1aac0d259b2a11e8da58e0","exact attachment intake source required")
-    require(blob(ROOT/"candidates/titus_radio_personal_audio_attachments_v1/postconditions.sql")=="cff629f96e53228693b22293149db0bf6c4c0b28","exact attachment postconditions required")
+    require(blob(ROOT/"candidates/titus_radio_personal_audio_attachments_v1/candidate.sql")=="d536c0560c8fd3d7c5f1202401e5352655334c2e","exact attachment intake source required")
+    require(blob(ROOT/"candidates/titus_radio_personal_audio_attachments_v1/postconditions.sql")=="303b0d061ca20ac55933d6117b93ebb565483450","exact attachment postconditions required")
     root=a.worker_source_root.resolve()
     for name,pin in PINS.items():
         require(blob(root/NATIVE/name)==pin,"native witness pin mismatch")
@@ -503,13 +503,55 @@ def main():
         # A second exact program offer proves independent rights withdrawal.
         accept(subscribe(program))
         require(catalog("listener")=={pid},"independent station subscription")
+        # Exercise a genuinely new, independently verified media edition while the old
+        # publication remains entitled. A changed attachment is not an overwrite.
+        revised_manifest=[f for f in manifest if f["role"]!="cover_art"]
+        if len(revised_manifest)==len(manifest):
+            cover=directory/"revision-cover.png"
+            cover.write_bytes(base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aE1sAAAAASUVORK5CYII="))
+            revised_manifest.append(descriptor(cover,"cover_art","image/png"))
+        revision={"p_predecessor_intake_id":intake,"p_request_id":probe.uid(),"p_manifest":revised_manifest}
+        cmd("listener","prepare_personal_media_revision",revision,"42501")
+        cmd("publisher-b","prepare_personal_media_revision",revision,"42501")
+        cmd("publisher-a","prepare_personal_media_revision",{**revision,"p_manifest":manifest},"22023")
+        revised=cmd("publisher-a","prepare_personal_media_revision",revision)
+        require(revised==cmd("publisher-a","prepare_personal_media_revision",revision),"revision preparation replay")
+        next_intake=revised["intakeId"]
+        require(next_intake!=intake and revised["title"]==title and revised["publicationApproved"] is False,"private revised intake identity")
+        require(any(row["intakeId"]==next_intake and row["predecessorIntakeId"]==intake for row in register()["privateProductions"]),"revision recoverable in owner register")
+        for slot in revised["slots"]:
+            q={"p_intake_id":next_intake,"p_slot_id":slot["slotId"]}
+            permit=rpc("publisher-a","completed_intake_slot_self_api_v1",q)
+            path="/storage/v1/object/"+BUCKET+"/"+native.urllib.parse.quote(permit["path"],safe="/")
+            data=(directory/slot["name"]).read_bytes()
+            def revision_slot():
+                return rpc("publisher-a","completed_intake_slot_self_api_v1",q)
+            def revision_readback():
+                snapshot=storage.snapshot(tokens["publisher-a"],next_intake,slot["slotId"])
+                require(storage.readback(tokens["publisher-a"],snapshot)==(slot["sha256"],slot["byteSize"]),"revision bytes")
+            recover_signed_upload(lambda:native.request(api,key,path,"POST",tokens["publisher-a"],data,slot["mimeType"],{"x-upsert":"false"}),revision_slot,revision_readback,time.sleep)
+            verifier.verify_slot(tokens["publisher-a"],next_intake,slot["slotId"])
+        nr={"p_intake_id":next_intake}
+        declaration={**nr,"p_request_id":revised["requestId"],"p_confirm_original":True}
+        next_original=cmd("publisher-a","declare_personal_original",declaration)
+        require(next_original["workId"]==original["workId"] and next_original["editionId"]!=original["editionId"],"same Work new Edition")
+        next_admission=cmd("publisher-a","admit_completed_production",nr)
+        next_right=cmd("publisher-a","personal_right",{**nr,"p_operation":"admit","p_request_id":revised["requestId"],"p_revocation_reason":None})["rightId"]
+        nf={**fields,"p_work_id":next_original["workId"],"p_expression_id":next_original["expressionId"],"p_manifestation_id":next_original["editionId"],"p_artifact_admission_id":next_admission["admissionId"],"p_right_id":next_right}
+        cmd("publisher-a","stage_edition",{**nf,"p_request_id":probe.uid()})
+        require(catalog("listener")=={pid},"revision private until explicit publication")
+        next_pid=cmd("publisher-a","publish_edition",{**nf,"p_request_id":probe.uid()})["publicationId"]
+        require(catalog("listener")=={pid,next_pid},"both immutable publications remain until explicit withdrawal")
+        require(any(row["publicationId"]==next_pid and row["predecessorIntakeId"]==intake for row in register()["publications"]),"published revision provenance")
+        require(cmd("listener","authorize_playback",{"p_publication_id":next_pid})["artifactSha256"]==audio["sha256"],"revised exact audio authority")
         rights("revoke",right)
+        require(catalog("listener")=={next_pid},"withdrawing old edition leaves revised publication entitled")
         require(any(row["publicationId"]==pid and row["state"]=="withdrawn" for row in register()["publications"]),"withdrawal recorded in owner register")
         denied("listener")
         for sid,path in permits.items():
             cmd("listener","completed_publication_asset",{**pubreq,"p_slot_id":sid},"42501")
             check_storage("listener",path,False,expected[sid])
-        require(sql("select count(*) from titus.radio_publication_receipts_v1")=="1","one immutable fictional publication")
+        require(sql("select count(*) from titus.radio_publication_receipts_v1")=="2","two immutable fictional publication receipts")
     a.output.write_text(json.dumps(dict(signedPersonalRadioAttachments="PASS",attachments=a.attachments,verifiedOriginals=len(manifest),
         producerPreviewAssets=preview_count,listenerPresentationAssets=len(members),unifiedPlace=True,personalCourse=True,
         subscriptionEnding=True,rightRevocation=True,livePublication=False,browserAcceptance=False,

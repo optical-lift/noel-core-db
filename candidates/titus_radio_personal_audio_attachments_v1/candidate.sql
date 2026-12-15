@@ -321,6 +321,113 @@ END $change$;
 REVOKE ALL ON FUNCTION public.titus_radio_change_personal_presentation_self_api_v1(uuid,uuid,integer,uuid,text,text,text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.titus_radio_change_personal_presentation_self_api_v1(uuid,uuid,integer,uuid,text,text,text) TO authenticated;
 
+
+-- A media revision is a new immutable intake and Edition of the same Work.
+-- Root original uniqueness is retained; only an owner-bound predecessor can
+-- introduce a further declaration of that Work.
+CREATE TABLE titus.radio_personal_media_revision_intents_v1 (
+ intake_id uuid PRIMARY KEY REFERENCES titus.radio_completed_production_intakes_v1(intake_id),
+ predecessor_intake_id uuid NOT NULL REFERENCES titus.radio_personal_original_declarations_v1(intake_id),
+ person_id uuid NOT NULL REFERENCES titus.personal_accounts_v1(person_id),
+ created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ CHECK(intake_id<>predecessor_intake_id)
+);
+ALTER TABLE titus.radio_personal_media_revision_intents_v1 ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON titus.radio_personal_media_revision_intents_v1 FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER radio_personal_media_revision_immutable_v1 BEFORE UPDATE OR DELETE ON titus.radio_personal_media_revision_intents_v1
+ FOR EACH ROW EXECUTE FUNCTION titus.reject_radio_publication_mutation_v1();
+ALTER TABLE titus.radio_personal_original_declarations_v1
+ ADD COLUMN predecessor_intake_id uuid REFERENCES titus.radio_personal_original_declarations_v1(intake_id),
+ DROP CONSTRAINT radio_personal_original_declarations_v1_work_id_key;
+CREATE UNIQUE INDEX radio_personal_root_work_v1 ON titus.radio_personal_original_declarations_v1(work_id) WHERE predecessor_intake_id IS NULL;
+
+CREATE FUNCTION public.titus_radio_prepare_personal_media_revision_self_api_v1(p_predecessor_intake_id uuid,p_request_id uuid,p_manifest jsonb)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path TO pg_catalog AS $revision_prepare$
+DECLARE actor uuid; original titus.radio_completed_production_intakes_v1%ROWTYPE;
+ prior titus.radio_personal_media_revision_intents_v1%ROWTYPE; existing uuid; result jsonb; next_id uuid;
+ old_audio jsonb; new_audio jsonb;
+BEGIN
+ IF p_predecessor_intake_id IS NULL OR p_request_id IS NULL THEN RAISE EXCEPTION 'exact revision intent required' USING ERRCODE='22023'; END IF;
+ actor:=(titus.require_radio_completed_intake_self_v1(NULL)->>'personId')::uuid;
+ PERFORM 1 FROM reality.entities WHERE id=actor FOR UPDATE;
+ original:=titus.radio_completed_intake_current_self_v1(p_predecessor_intake_id);
+ IF original.ledger_id IS NOT NULL OR original.actor_id IS DISTINCT FROM actor OR NOT EXISTS(
+ SELECT 1 FROM titus.radio_personal_original_declarations_v1 d WHERE d.intake_id=original.intake_id AND d.person_id=actor)
+ THEN RAISE EXCEPTION 'owned declared personal original required' USING ERRCODE='42501'; END IF;
+ PERFORM titus.validate_radio_ordinary_personal_manifest_v1(original.original_manifest);
+ PERFORM titus.validate_radio_ordinary_personal_manifest_v1(p_manifest);
+ SELECT f INTO old_audio FROM jsonb_array_elements(original.original_manifest) f WHERE f->>'role'='continuous_audio';
+ SELECT f INTO new_audio FROM jsonb_array_elements(p_manifest) f WHERE f->>'role'='continuous_audio';
+ IF old_audio IS DISTINCT FROM new_audio OR
+  (SELECT jsonb_agg(f ORDER BY f->>'role') FROM jsonb_array_elements(original.original_manifest) f) =
+  (SELECT jsonb_agg(f ORDER BY f->>'role') FROM jsonb_array_elements(p_manifest) f)
+ THEN RAISE EXCEPTION 'revision must preserve the exact audio and change presentation files' USING ERRCODE='22023'; END IF;
+ SELECT i.intake_id INTO existing FROM titus.radio_completed_production_intakes_v1 i WHERE i.actor_id=actor AND i.request_id=p_request_id;
+ IF existing IS NOT NULL THEN
+  SELECT * INTO prior FROM titus.radio_personal_media_revision_intents_v1 WHERE intake_id=existing;
+  IF prior.predecessor_intake_id IS DISTINCT FROM p_predecessor_intake_id OR prior.person_id IS DISTINCT FROM actor
+  THEN RAISE EXCEPTION 'conflicting revision request' USING ERRCODE='23505'; END IF;
+ END IF;
+ result:=public.titus_radio_prepare_completed_intake_self_api_v1(NULL,p_request_id,original.title,p_manifest);
+ next_id:=(result->>'intakeId')::uuid;
+ IF existing IS NULL THEN
+  INSERT INTO titus.radio_personal_media_revision_intents_v1(intake_id,predecessor_intake_id,person_id)
+   VALUES(next_id,p_predecessor_intake_id,actor);
+ END IF;
+ RETURN result;
+END $revision_prepare$;
+REVOKE ALL ON FUNCTION public.titus_radio_prepare_personal_media_revision_self_api_v1(uuid,uuid,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.titus_radio_prepare_personal_media_revision_self_api_v1(uuid,uuid,jsonb) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.titus_radio_declare_personal_original_self_api_v1(p_intake_id uuid,p_request_id uuid,p_confirm_original boolean)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path TO pg_catalog AS $declare$
+DECLARE i titus.radio_completed_production_intakes_v1%ROWTYPE;
+ d titus.radio_personal_original_declarations_v1%ROWTYPE; digest text;
+ w uuid; e uuid; m uuid; binding jsonb;
+ predecessor uuid; prior_work uuid;
+BEGIN
+ IF p_intake_id IS NULL OR p_request_id IS NULL OR p_confirm_original IS DISTINCT FROM true
+ THEN RAISE EXCEPTION 'explicit original-work declaration required' USING ERRCODE='22023'; END IF;
+ PERFORM titus.require_completed_intake_session_v1();
+ i:=titus.radio_completed_intake_current_self_v1(p_intake_id);
+ IF i.ledger_id IS NOT NULL OR i.institution_id IS NOT NULL OR i.responsibility_id IS NOT NULL
+ THEN RAISE EXCEPTION 'personal original intake required' USING ERRCODE='42501'; END IF;
+ PERFORM 1 FROM titus.radio_completed_production_intakes_v1 WHERE intake_id=p_intake_id FOR UPDATE;
+ SELECT r.predecessor_intake_id,p.work_id INTO predecessor,prior_work
+ FROM titus.radio_personal_media_revision_intents_v1 r JOIN titus.radio_personal_original_declarations_v1 p
+ ON p.intake_id=r.predecessor_intake_id AND p.person_id=r.person_id
+ WHERE r.intake_id=p_intake_id AND r.person_id=i.actor_id;
+ IF EXISTS(SELECT 1 FROM titus.radio_personal_media_revision_intents_v1 r WHERE r.intake_id=p_intake_id) AND prior_work IS NULL
+ THEN RAISE EXCEPTION 'exact owned predecessor required' USING ERRCODE='42501'; END IF;
+ digest:=titus.radio_completed_package_digest_v1(p_intake_id);
+ IF digest IS NULL THEN RAISE EXCEPTION 'verified originals required' USING ERRCODE='23514'; END IF;
+ SELECT * INTO d FROM titus.radio_personal_original_declarations_v1 WHERE intake_id=p_intake_id;
+ IF d.intake_id IS NOT NULL THEN
+  IF d.person_id IS DISTINCT FROM i.actor_id OR d.request_id IS DISTINCT FROM p_request_id OR d.package_sha256 IS DISTINCT FROM digest
+  THEN RAISE EXCEPTION 'conflicting original declaration' USING ERRCODE='23505'; END IF;
+  w:=d.work_id; e:=d.expression_id; m:=d.manifestation_id;
+ ELSE
+  w:=coalesce(prior_work,gen_random_uuid()); e:=gen_random_uuid(); m:=gen_random_uuid();
+  IF predecessor IS NULL THEN
+   INSERT INTO wnph.historical_works(id,canonical_key,canonical_label,work_type,status)
+   VALUES(w,'titus-original:'||w::text,i.title,'original_production','established');
+  END IF;
+  INSERT INTO wnph.expressions(id,canonical_key,work_id,expression_type,status)
+   VALUES(e,'titus-expression:'||e::text,w,'completed_production','established');
+  INSERT INTO wnph.manifestations(id,canonical_key,format_statement,status)
+   VALUES(m,'titus-edition:'||m::text,'Completed digital production','established');
+  INSERT INTO wnph.expression_manifestations(expression_id,manifestation_id,relationship_type,status)
+   VALUES(e,m,'embodied_in','established');
+  INSERT INTO titus.radio_personal_original_declarations_v1(intake_id,person_id,work_id,expression_id,manifestation_id,package_sha256,request_id,predecessor_intake_id,declaration_text)
+   VALUES(p_intake_id,i.actor_id,w,e,m,digest,p_request_id,predecessor,'I created this original work and have authority to share this edition privately, including its included material.');
+ END IF;
+ binding:=public.titus_radio_bind_completed_production_self_api_v1(p_intake_id,w,e,m,p_request_id);
+ RETURN jsonb_build_object('contractVersion','titus_personal_original_declaration_v1','intakeId',p_intake_id,
+ 'personId',i.actor_id,'workId',w,'expressionId',e,'editionId',m,'bindingId',binding->>'bindingId',
+ 'packageSha256',digest,'alreadyExists',d.intake_id IS NOT NULL,'publicationApproved',false);
+END $declare$;
+REVOKE ALL ON FUNCTION public.titus_radio_declare_personal_original_self_api_v1(uuid,uuid,boolean) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.titus_radio_declare_personal_original_self_api_v1(uuid,uuid,boolean) TO authenticated;
 -- Owner-only register over existing originals, publications and invitation
 -- receipts. A private production is account-wide until actually published.
 -- No subscriber playback authority or new membership is conveyed.
@@ -337,10 +444,10 @@ BEGIN
  IF station IS NULL THEN RAISE EXCEPTION 'owned personal program required' USING ERRCODE='42501'; END IF;
 
  SELECT count(*),coalesce(jsonb_agg(jsonb_build_object('intakeId',d.intake_id,'title',d.title,
-  'createdAt',d.created_at,'totalFiles',d.total_files,'verifiedFiles',d.verified_files)
+  'createdAt',d.created_at,'totalFiles',d.total_files,'verifiedFiles',d.verified_files,'predecessorIntakeId',d.predecessor_intake_id)
   ORDER BY d.created_at DESC,d.intake_id),'[]'::jsonb)
  INTO total,drafts FROM (
-  SELECT i.intake_id,i.title,i.created_at,
+  SELECT i.intake_id,i.title,i.created_at,(SELECT predecessor_intake_id FROM titus.radio_personal_media_revision_intents_v1 ri WHERE ri.intake_id=i.intake_id) predecessor_intake_id,
    (SELECT count(*) FROM titus.radio_completed_production_intake_slots_v1 s WHERE s.intake_id=i.intake_id) total_files,
    (SELECT count(*) FROM titus.radio_completed_current_assets_v1 a WHERE a.intake_id=i.intake_id) verified_files
   FROM titus.radio_completed_production_intakes_v1 i
@@ -356,9 +463,11 @@ BEGIN
  IF total>100 THEN RAISE EXCEPTION 'private production register exceeds bound' USING ERRCODE='54000'; END IF;
 
  SELECT count(*),coalesce(jsonb_agg(jsonb_build_object('publicationId',d.publication_id,'intakeId',d.intake_id,
-  'title',d.title,'publishedAt',d.published_at,'state',d.state,'artifactAdmissionId',d.artifact_admission_id,'presentation',titus.radio_personal_presentation_v1(p_program_id,d.publication_id)) ORDER BY d.published_at DESC,d.publication_id),'[]'::jsonb)
+  'title',d.title,'publishedAt',d.published_at,'state',d.state,'artifactAdmissionId',d.artifact_admission_id,'predecessorIntakeId',d.predecessor_intake_id,'canReviseMedia',d.can_revise_media,'presentation',titus.radio_personal_presentation_v1(p_program_id,d.publication_id)) ORDER BY d.published_at DESC,d.publication_id),'[]'::jsonb)
  INTO total,publications FROM (
   SELECT pr.publication_id,i.intake_id,i.title,pr.published_at,pr.artifact_admission_id,
+   (SELECT predecessor_intake_id FROM titus.radio_personal_media_revision_intents_v1 ri WHERE ri.intake_id=i.intake_id) predecessor_intake_id,
+   titus.radio_ordinary_personal_manifest_supported_v1(i.original_manifest) can_revise_media,
    CASE WHEN EXISTS(SELECT 1 FROM titus.radio_distribution_rights_v1 n WHERE n.supersedes_right_id=pr.right_id)
     THEN 'withdrawn'
     WHEN titus.radio_right_evidence_current_v1(pr.right_id,NULL,actor)

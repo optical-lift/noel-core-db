@@ -48,3 +48,13 @@ BEGIN
  OR NOT has_function_privilege('authenticated','public.titus_radio_change_personal_presentation_self_api_v1(uuid,uuid,integer,uuid,text,text,text)','EXECUTE')
  THEN RAISE EXCEPTION 'presentation authority drift'; END IF;
 END $presentation_acl$;
+
+DO $revision_acl$
+BEGIN
+ IF has_table_privilege('authenticated','titus.radio_personal_media_revision_intents_v1','INSERT')
+ OR has_table_privilege('anon','titus.radio_personal_media_revision_intents_v1','SELECT')
+ OR has_function_privilege('anon','public.titus_radio_prepare_personal_media_revision_self_api_v1(uuid,uuid,jsonb)','EXECUTE')
+ OR has_function_privilege('service_role','public.titus_radio_prepare_personal_media_revision_self_api_v1(uuid,uuid,jsonb)','EXECUTE')
+ OR NOT has_function_privilege('authenticated','public.titus_radio_prepare_personal_media_revision_self_api_v1(uuid,uuid,jsonb)','EXECUTE')
+ THEN RAISE EXCEPTION 'media revision authority drift'; END IF;
+END $revision_acl$;
