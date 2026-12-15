@@ -4,6 +4,7 @@ on:
     paths:
       - 'candidates/titus_radio_ordinary_personal_audio_v1/**'
       - 'scripts/test-titus-ordinary-personal-audio.py'
+      - 'scripts/verify-titus-ordinary-personal-audio-signed.py'
       - '.github/workflows/titus-ordinary-personal-audio.yml'
 permissions:
   contents: read
@@ -29,3 +30,23 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 scripts/test-titus-ordinary-personal-audio.py
+      - name: Exercise actual ordinary MP3 witness fixture
+        run: |
+          python3 -m py_compile scripts/verify-titus-ordinary-personal-audio-signed.py
+          python3 - <<'PY'
+          import ast, pathlib, tempfile, subprocess, json, hashlib
+          # Execute only the exact fixture generator; no hosted or signed runtime.
+          path=pathlib.Path("scripts/verify-titus-ordinary-personal-audio-signed.py")
+          tree=ast.parse(path.read_text())
+          fixture=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=="make_package")
+          scope=dict(subprocess=subprocess,json=json,hashlib=hashlib)
+          exec(compile(ast.Module(body=[fixture],type_ignores=[]),str(path),"exec"),scope)
+          with tempfile.TemporaryDirectory() as tmp:
+              title,files=scope["make_package"](pathlib.Path(tmp))
+              assert len(files)==2 and files[0]["mimeType"]=="audio/mpeg"
+              for f in files:
+                  assert hashlib.sha256((pathlib.Path(tmp)/f["name"]).read_bytes()).hexdigest()==f["sha256"]
+              raw=json.loads((pathlib.Path(tmp)/files[1]["name"]).read_text())
+              assert raw==dict(contractVersion="titus_ordinary_audio_metadata_v1",title=title,continuousAudio=files[0]["name"])
+              subprocess.run(["ffmpeg","-v","error","-i",str(pathlib.Path(tmp)/files[0]["name"]),"-f","null","-"],check=True)
+          PY
