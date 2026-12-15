@@ -1,0 +1,30 @@
+{
+  "contractVersion": 1,
+  "classification": "merged_source_uninstalled_migration_retirement",
+  "disposition": "retired_uninstalled_do_not_release",
+  "productionProject": "zirqkouammpwxlqfbsvf",
+  "originalVersion": "20261215045111",
+  "originalName": "atlas_person_push_assignment_source_v1",
+  "originalMigrationPath": "supabase/migrations/20261215045111_atlas_person_push_assignment_source_v1.sql",
+  "originalValidationPath": "validation/migrations/20261215045111_atlas_person_push_assignment_source_v1.sql",
+  "originalMigrationBlob": "ed61afab3f119ac9e0a97f2f86bb1c4eef338f46",
+  "originalValidationBlob": "854557bbe541508907e247db62a9525df6f38f52",
+  "preservedOriginalCandidatePath": "candidates/atlas_person_push_assignment_source_v1/candidate.sql",
+  "preservedOriginalPostconditionsPath": "candidates/atlas_person_push_assignment_source_v1/postconditions.sql",
+  "originalGeneratedHead": "363d84f75d8a97bb54b4df52ebc9ddbca76a18ba",
+  "originalMergeCommit": "925cd8403cc480d6a0b208a54cc2b404ed60ea76",
+  "originalPullRequest": 3873,
+  "originalInstallationValidationRun": 49466394205,
+  "failedProductionReleaseRun": 49467153976,
+  "productionReadOnlyObservation": {
+    "matchingReceipts": 0,
+    "assignmentSourceFunctionPresent": false,
+    "observedDate": "2026-12-14 America/Chicago"
+  },
+  "reason": "Governed release requires an outer BEGIN/COMMIT for atomic schema and migration custody; releaser rejected package before psql. Do not release old version.",
+  "replacementCandidatePath": "candidates/atlas_person_push_assignment_source_v1/release_candidate.sql",
+  "replacementCandidateBlob": "ecbd1beee81706ea0e1378c48abfa0565ad237bb",
+  "replacementGeneration": "Fresh CLI-generated identity, exact previously accepted SQL body with only outer BEGIN/COMMIT; repeat protected installation validation and obtain exact-version authorization.",
+  "productionMutation": "none",
+  "historicalCustody": "Preserve original immutable Git source and accepted candidate/postconditions. Retire only uninstalled numbered copies."
+}
