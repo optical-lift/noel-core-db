@@ -345,7 +345,7 @@ CREATE FUNCTION public.titus_radio_prepare_personal_media_revision_self_api_v1(p
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path TO pg_catalog AS $revision_prepare$
 DECLARE actor uuid; original titus.radio_completed_production_intakes_v1%ROWTYPE;
  prior titus.radio_personal_media_revision_intents_v1%ROWTYPE; existing uuid; result jsonb; next_id uuid;
- old_audio jsonb; new_audio jsonb;
+ old_audio jsonb; new_audio jsonb; old_metadata jsonb; new_metadata jsonb;
 BEGIN
  IF p_predecessor_intake_id IS NULL OR p_request_id IS NULL THEN RAISE EXCEPTION 'exact revision intent required' USING ERRCODE='22023'; END IF;
  actor:=(titus.require_radio_completed_intake_self_v1(NULL)->>'personId')::uuid;
@@ -358,10 +358,12 @@ BEGIN
  PERFORM titus.validate_radio_ordinary_personal_manifest_v1(p_manifest);
  SELECT f INTO old_audio FROM jsonb_array_elements(original.original_manifest) f WHERE f->>'role'='continuous_audio';
  SELECT f INTO new_audio FROM jsonb_array_elements(p_manifest) f WHERE f->>'role'='continuous_audio';
- IF old_audio IS DISTINCT FROM new_audio OR
+ SELECT f INTO old_metadata FROM jsonb_array_elements(original.original_manifest) f WHERE f->>'role'='publication_metadata';
+ SELECT f INTO new_metadata FROM jsonb_array_elements(p_manifest) f WHERE f->>'role'='publication_metadata';
+ IF old_audio IS DISTINCT FROM new_audio OR old_metadata IS DISTINCT FROM new_metadata OR
   (SELECT jsonb_agg(f ORDER BY f->>'role') FROM jsonb_array_elements(original.original_manifest) f) =
   (SELECT jsonb_agg(f ORDER BY f->>'role') FROM jsonb_array_elements(p_manifest) f)
- THEN RAISE EXCEPTION 'revision must preserve the exact audio and change presentation files' USING ERRCODE='22023'; END IF;
+ THEN RAISE EXCEPTION 'revision must preserve the exact audio and metadata and change attachments' USING ERRCODE='22023'; END IF;
  SELECT i.intake_id INTO existing FROM titus.radio_completed_production_intakes_v1 i WHERE i.actor_id=actor AND i.request_id=p_request_id;
  IF existing IS NOT NULL THEN
   SELECT * INTO prior FROM titus.radio_personal_media_revision_intents_v1 WHERE intake_id=existing;

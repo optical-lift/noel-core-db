@@ -96,6 +96,11 @@ def require_signed_read_denial(send, diagnostic, pause):
             raise AssertionError("listener private original: service error persisted; denial not established")
         pause(2**attempt)
 
+def descriptor(path,role,mime):
+    raw=path.read_bytes()
+    return dict(name=path.name,role=role,mimeType=mime,ordinal=1,byteSize=len(raw),
+                sha256=hashlib.sha256(raw).hexdigest())
+
 def make_package(directory,attachments):
     # Real codec bytes, no manufactured external mastering or release evidence.
     title="Fictional ordinary personal Radio"
@@ -106,10 +111,6 @@ def make_package(directory,attachments):
     meta=directory/"titus-audio-metadata.json"
     meta.write_text(json.dumps(dict(contractVersion="titus_ordinary_audio_metadata_v1",
         title=title,continuousAudio=audio.name),separators=(",",":"),ensure_ascii=False))
-    def descriptor(path,role,mime):
-        raw=path.read_bytes()
-        return dict(name=path.name,role=role,mimeType=mime,ordinal=1,byteSize=len(raw),
-                    sha256=hashlib.sha256(raw).hexdigest())
     manifest=[descriptor(audio,"continuous_audio","audio/mpeg"),
               descriptor(meta,"publication_metadata","application/json")]
     if attachments in ("cover","both"):
@@ -149,7 +150,7 @@ def main():
     require(blob(ROOT/"candidates/titus_radio_ordinary_personal_audio_v1/postconditions.sql")=="d9624bd2d70cabb32c0f8ad96ea45ad8795b40a8","exact ordinary postconditions required")
     require(blob(ROOT/"candidates/radio_completed_intake_v1/candidate.sql")==CANDIDATE,"exact completed intake source required")
     require(blob(ROOT/"candidates/radio_completed_publication_v1/candidate.sql")=="a45d80771e06f31152fc2f6f910c92442962bd14","exact completed publication candidate required")
-    require(blob(ROOT/"candidates/titus_radio_personal_audio_attachments_v1/candidate.sql")=="d536c0560c8fd3d7c5f1202401e5352655334c2e","exact attachment intake source required")
+    require(blob(ROOT/"candidates/titus_radio_personal_audio_attachments_v1/candidate.sql")=="791d2e3d63d762e0dbb4194127b8160c8ddc8d3a","exact attachment intake source required")
     require(blob(ROOT/"candidates/titus_radio_personal_audio_attachments_v1/postconditions.sql")=="303b0d061ca20ac55933d6117b93ebb565483450","exact attachment postconditions required")
     root=a.worker_source_root.resolve()
     for name,pin in PINS.items():
@@ -514,6 +515,9 @@ def main():
         cmd("listener","prepare_personal_media_revision",revision,"42501")
         cmd("publisher-b","prepare_personal_media_revision",revision,"42501")
         cmd("publisher-a","prepare_personal_media_revision",{**revision,"p_manifest":manifest},"22023")
+        for role in ("continuous_audio","publication_metadata"):
+            altered=[{**f,"sha256":"f"*64} if f["role"]==role else f for f in revised_manifest]
+            cmd("publisher-a","prepare_personal_media_revision",{**revision,"p_manifest":altered},"22023")
         revised=cmd("publisher-a","prepare_personal_media_revision",revision)
         require(revised==cmd("publisher-a","prepare_personal_media_revision",revision),"revision preparation replay")
         next_intake=revised["intakeId"]
@@ -534,7 +538,7 @@ def main():
         nr={"p_intake_id":next_intake}
         declaration={**nr,"p_request_id":revised["requestId"],"p_confirm_original":True}
         next_original=cmd("publisher-a","declare_personal_original",declaration)
-        require(next_original["workId"]==original["workId"] and next_original["editionId"]!=original["editionId"],"same Work new Edition")
+        require(next_original["workId"]==edition["workId"] and next_original["editionId"]!=edition["manifestationId"],"same Work new Edition")
         next_admission=cmd("publisher-a","admit_completed_production",nr)
         next_right=cmd("publisher-a","personal_right",{**nr,"p_operation":"admit","p_request_id":revised["requestId"],"p_revocation_reason":None})["rightId"]
         nf={**fields,"p_work_id":next_original["workId"],"p_expression_id":next_original["expressionId"],"p_manifestation_id":next_original["editionId"],"p_artifact_admission_id":next_admission["admissionId"],"p_right_id":next_right}
