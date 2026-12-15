@@ -504,59 +504,97 @@ def main():
         # A second exact program offer proves independent rights withdrawal.
         accept(subscribe(program))
         require(catalog("listener")=={pid},"independent station subscription")
-        # Exercise a genuinely new, independently verified media edition while the old
-        # publication remains entitled. A changed attachment is not an overwrite.
-        revised_manifest=[f for f in manifest if f["role"]!="cover_art"]
-        if len(revised_manifest)==len(manifest):
-            cover=directory/"revision-cover.png"
-            cover.write_bytes(base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aE1sAAAAASUVORK5CYII="))
-            revised_manifest.append(descriptor(cover,"cover_art","image/png"))
-        revision={"p_predecessor_intake_id":intake,"p_request_id":probe.uid(),"p_manifest":revised_manifest}
-        cmd("listener","prepare_personal_media_revision",revision,"42501")
-        cmd("publisher-b","prepare_personal_media_revision",revision,"42501")
-        cmd("publisher-a","prepare_personal_media_revision",{**revision,"p_manifest":manifest},"22023")
-        for role in ("continuous_audio","publication_metadata"):
-            altered=[{**f,"sha256":"f"*64} if f["role"]==role else f for f in revised_manifest]
-            cmd("publisher-a","prepare_personal_media_revision",{**revision,"p_manifest":altered},"22023")
-        revised=cmd("publisher-a","prepare_personal_media_revision",revision)
-        require(revised==cmd("publisher-a","prepare_personal_media_revision",revision),"revision preparation replay")
-        next_intake=revised["intakeId"]
-        require(next_intake!=intake and revised["title"]==title and revised["publicationApproved"] is False,"private revised intake identity")
-        require(any(row["intakeId"]==next_intake and row["predecessorIntakeId"]==intake for row in register()["privateProductions"]),"revision recoverable in owner register")
-        for slot in revised["slots"]:
-            q={"p_intake_id":next_intake,"p_slot_id":slot["slotId"]}
-            permit=rpc("publisher-a","completed_intake_slot_self_api_v1",q)
-            path="/storage/v1/object/"+BUCKET+"/"+native.urllib.parse.quote(permit["path"],safe="/")
-            data=(directory/slot["name"]).read_bytes()
-            def revision_slot():
-                return rpc("publisher-a","completed_intake_slot_self_api_v1",q)
-            def revision_readback():
-                snapshot=storage.snapshot(tokens["publisher-a"],next_intake,slot["slotId"])
-                require(storage.readback(tokens["publisher-a"],snapshot)==(slot["sha256"],slot["byteSize"]),"revision bytes")
-            recover_signed_upload(lambda:native.request(api,key,path,"POST",tokens["publisher-a"],data,slot["mimeType"],{"x-upsert":"false"}),revision_slot,revision_readback,time.sleep)
-            verifier.verify_slot(tokens["publisher-a"],next_intake,slot["slotId"])
-        nr={"p_intake_id":next_intake}
-        declaration={**nr,"p_request_id":revised["requestId"],"p_confirm_original":True}
-        next_original=cmd("publisher-a","declare_personal_original",declaration)
-        require(next_original["workId"]==edition["workId"] and next_original["editionId"]!=edition["manifestationId"],"same Work new Edition")
-        next_admission=cmd("publisher-a","admit_completed_production",nr)
-        next_right=cmd("publisher-a","personal_right",{**nr,"p_operation":"admit","p_request_id":revised["requestId"],"p_revocation_reason":None})["rightId"]
-        nf={**fields,"p_work_id":next_original["workId"],"p_expression_id":next_original["expressionId"],"p_manifestation_id":next_original["editionId"],"p_artifact_admission_id":next_admission["admissionId"],"p_right_id":next_right}
-        cmd("publisher-a","stage_edition",{**nf,"p_request_id":probe.uid()})
-        require(catalog("listener")=={pid},"revision private until explicit publication")
-        next_pid=cmd("publisher-a","publish_edition",{**nf,"p_request_id":probe.uid()})["publicationId"]
-        require(catalog("listener")=={pid,next_pid},"both immutable publications remain until explicit withdrawal")
-        require(any(row["publicationId"]==next_pid and row["predecessorIntakeId"]==intake for row in register()["publications"]),"published revision provenance")
-        require(cmd("listener","authorize_playback",{"p_publication_id":next_pid})["artifactSha256"]==audio["sha256"],"revised exact audio authority")
-        rights("revoke",right)
-        require(catalog("listener")=={next_pid},"withdrawing old edition leaves revised publication entitled")
-        require(any(row["publicationId"]==pid and row["state"]=="withdrawn" for row in register()["publications"]),"withdrawal recorded in owner register")
-        denied("listener")
-        for sid,path in permits.items():
-            cmd("listener","completed_publication_asset",{**pubreq,"p_slot_id":sid},"42501")
-            check_storage("listener",path,False,expected[sid])
-        require(sql("select count(*) from titus.radio_publication_receipts_v1")=="2","two immutable fictional publication receipts")
-    a.output.write_text(json.dumps(dict(signedPersonalRadioAttachments="PASS",attachments=a.attachments,verifiedOriginals=len(manifest),
+        # One signed journey covers all four independent attachment compositions.
+        # Keep each immutable edition until the owner explicitly withdraws it.
+        require(a.attachments=="both","combined witness starts with both optional files")
+        initial_files={f["role"]:f for f in manifest}
+        prior_intake=intake; prior_pid=pid; prior_right=right
+        prior_edition=edition["manifestationId"]; prior_manifest=manifest
+        prior_slots=receipt["slots"]; prior_paths=permits
+        compositions=["both"]
+        for variant,extra_roles in (("pdf",["companion_pdf"]),("none",[]),("cover",["cover_art"])):
+            revised_manifest=[initial_files[r] for r in ["continuous_audio","publication_metadata"]+extra_roles]
+            revision={"p_predecessor_intake_id":prior_intake,"p_request_id":probe.uid(),"p_manifest":revised_manifest}
+            cmd("listener","prepare_personal_media_revision",revision,"42501")
+            cmd("publisher-b","prepare_personal_media_revision",revision,"42501")
+            cmd("publisher-a","prepare_personal_media_revision",{**revision,"p_manifest":prior_manifest},"22023")
+            for role in ("continuous_audio","publication_metadata"):
+                altered=[{**f,"sha256":"f"*64} if f["role"]==role else f for f in revised_manifest]
+                cmd("publisher-a","prepare_personal_media_revision",{**revision,"p_manifest":altered},"22023")
+            revised=cmd("publisher-a","prepare_personal_media_revision",revision)
+            require(revised==cmd("publisher-a","prepare_personal_media_revision",revision),"revision preparation replay")
+            next_intake=revised["intakeId"]
+            require(next_intake!=prior_intake and revised["title"]==title and revised["publicationApproved"] is False,"private revised intake identity")
+            require(any(row["intakeId"]==next_intake and row["predecessorIntakeId"]==prior_intake for row in register()["privateProductions"]),"revision recoverable in owner register")
+            next_paths={}
+            for slot in revised["slots"]:
+                q={"p_intake_id":next_intake,"p_slot_id":slot["slotId"]}
+                permit=rpc("publisher-a","completed_intake_slot_self_api_v1",q)
+                path="/storage/v1/object/"+BUCKET+"/"+native.urllib.parse.quote(permit["path"],safe="/")
+                data=(directory/slot["name"]).read_bytes()
+                def revision_slot():
+                    return rpc("publisher-a","completed_intake_slot_self_api_v1",q)
+                def revision_readback():
+                    snapshot=storage.snapshot(tokens["publisher-a"],next_intake,slot["slotId"])
+                    require(storage.readback(tokens["publisher-a"],snapshot)==(slot["sha256"],slot["byteSize"]),"revision bytes")
+                recover_signed_upload(lambda:native.request(api,key,path,"POST",tokens["publisher-a"],data,slot["mimeType"],{"x-upsert":"false"}),revision_slot,revision_readback,time.sleep)
+                verifier.verify_slot(tokens["publisher-a"],next_intake,slot["slotId"])
+                preview=rpc("publisher-a","completed_preview_asset_self_api_v1",q)
+                require(preview["sha256"]==slot["sha256"] and preview["publicationApproved"] is False,"revision preview")
+                rpc("listener","completed_preview_asset_self_api_v1",q,"42501")
+                check_storage("listener",permit["path"],False,slot)
+                next_paths[slot["slotId"]]=permit["path"]
+            nr={"p_intake_id":next_intake}
+            status=cmd("publisher-a","completed_intake_verified",nr)
+            require(status["allFilesVerified"] and len(status["verifiedSlots"])==len(revised_manifest),"revision exact verification")
+            declaration={**nr,"p_request_id":revised["requestId"],"p_confirm_original":True}
+            next_original=cmd("publisher-a","declare_personal_original",declaration)
+            require(next_original["workId"]==edition["workId"] and next_original["editionId"]!=prior_edition,"same Work new Edition")
+            next_admission=cmd("publisher-a","admit_completed_production",nr)
+            next_right=cmd("publisher-a","personal_right",{**nr,"p_operation":"admit","p_request_id":revised["requestId"],"p_revocation_reason":None})["rightId"]
+            nf={**fields,"p_work_id":next_original["workId"],"p_expression_id":next_original["expressionId"],"p_manifestation_id":next_original["editionId"],"p_artifact_admission_id":next_admission["admissionId"],"p_right_id":next_right}
+            cmd("publisher-a","stage_edition",{**nf,"p_request_id":probe.uid()})
+            require(catalog("listener")=={prior_pid},"revision private until explicit publication")
+            next_pid=cmd("publisher-a","publish_edition",{**nf,"p_request_id":probe.uid()})["publicationId"]
+            require(catalog("listener")=={prior_pid,next_pid},"both immutable publications remain until explicit withdrawal")
+            require(any(row["publicationId"]==next_pid and row["predecessorIntakeId"]==prior_intake for row in register()["publications"]),"published revision provenance")
+            next_req={"p_publication_id":next_pid}
+            require(cmd("listener","authorize_playback",next_req)["artifactSha256"]==audio["sha256"],"revised exact audio authority")
+            new_members=cmd("listener","completed_publication_members",next_req)["members"]
+            require({m["slotId"] for m in new_members}==set(next_paths),"exact revised presentation membership")
+            row=next(row for row in library("listener") if row["publicationId"]==next_pid)
+            require(row["coverSlotId"]==next((f["slotId"] for f in revised["slots"] if f["role"]=="cover_art"),None),"revised cover coordinate")
+            require(row["companionSlotId"]==next((f["slotId"] for f in revised["slots"] if f["role"]=="companion_pdf"),None),"revised companion coordinate")
+            if "companion_pdf" in extra_roles:
+                require(cmd("listener","authorize_written_read",next_req)["artifactSha256"]==initial_files["companion_pdf"]["sha256"],"revised PDF permit")
+            else:
+                cmd("listener","authorize_written_read",next_req,"42501")
+            for slot in revised["slots"]:
+                q={**next_req,"p_slot_id":slot["slotId"]}
+                permit=cmd("listener","completed_publication_asset",q)
+                require(permit["artifactSha256"]==slot["sha256"] and permit["storagePath"]==next_paths[slot["slotId"]],"revised signed member permit")
+                cmd("outsider","completed_publication_asset",q,"42501")
+                check_storage("listener",permit["storagePath"],True,slot)
+                check_storage("outsider",permit["storagePath"],False,slot)
+            revoke={"p_intake_id":prior_intake,"p_operation":"revoke","p_request_id":probe.uid(),"p_revocation_reason":"Fictional previous edition withdrawal"}
+            cmd("outsider","personal_right",revoke,"42501")
+            revoked=cmd("publisher-a","personal_right",revoke)
+            require(cmd("publisher-a","personal_right",revoke)["rightId"]==revoked["rightId"],"withdrawal replay")
+            require(catalog("listener")=={next_pid},"withdrawing old edition leaves revised publication entitled")
+            require(any(row["publicationId"]==prior_pid and row["state"]=="withdrawn" for row in register()["publications"]),"withdrawal recorded in owner register")
+            for name in ("authorize_playback","authorize_written_read","completed_publication_members"):
+                cmd("listener",name,{"p_publication_id":prior_pid},"42501")
+            for slot in prior_slots:
+                cmd("listener","completed_publication_asset",{"p_publication_id":prior_pid,"p_slot_id":slot["slotId"]},"42501")
+                check_storage("listener",prior_paths[slot["slotId"]],False,slot)
+            compositions.append(variant)
+            prior_intake=next_intake;prior_pid=next_pid;prior_right=next_right
+            prior_edition=next_original["editionId"];prior_manifest=revised_manifest
+            prior_slots=revised["slots"];prior_paths=next_paths
+        require(sql("select count(*) from titus.radio_publication_receipts_v1")=="4","four immutable fictional publication receipts")
+        require(sql("select count(distinct work_id) from titus.radio_personal_original_declarations_v1")=="1","one original Work")
+        require(sql("select count(*) from titus.radio_personal_media_revision_intents_v1")=="3","three exact predecessor intents")
+    a.output.write_text(json.dumps(dict(signedPersonalRadioAttachments="PASS",attachments=compositions,verifiedOriginals=len(manifest),mediaRevisions=3,
         producerPreviewAssets=preview_count,listenerPresentationAssets=len(members),unifiedPlace=True,personalCourse=True,
         subscriptionEnding=True,rightRevocation=True,livePublication=False,browserAcceptance=False,
         offlineAuthorization=False,playbackEvidence=False))+"\n")
