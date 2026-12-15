@@ -925,6 +925,13 @@ jobs:
           if title != expected_title:
               raise SystemExit(f'issue title must be exactly: {expected_title}')
 
+          # Exact numbered ordinary audio package; require full signed disposable lifecycle.
+          if version == '20261215153947':
+              expected = {'migration_version':'20261215153947','release_lane':'shared',
+                          'production_target':'zirqkouammpwxlqfbsvf','candidate_sha':'fe249efa243f441f926e0d5990722b3a112605f2'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-numbered ordinary audio validation required')
+
           # Exact numbered Person-first release package; require the same signed disposable lifecycle.
           if version == '20261215025717':
               expected = {'migration_version':'20261215025717','release_lane':'shared',
@@ -1016,7 +1023,7 @@ jobs:
           supabase db lint --help >/dev/null
 
       - name: Install and verify Radio fictional media codec
-        if: steps.request.outputs.migration_version == '20261214034915' || steps.request.outputs.migration_version == 'held-radio-completed-intake' || steps.request.outputs.migration_version == 'held-radio-completed-publication' || steps.request.outputs.migration_version == '20261214210410' || steps.request.outputs.migration_version == '20261214185219' || steps.request.outputs.migration_version == 'held-titus-person-first' || steps.request.outputs.migration_version == '20261215025717' || steps.request.outputs.migration_version == 'held-titus-ordinary-audio'
+        if: steps.request.outputs.migration_version == '20261214034915' || steps.request.outputs.migration_version == 'held-radio-completed-intake' || steps.request.outputs.migration_version == 'held-radio-completed-publication' || steps.request.outputs.migration_version == '20261214210410' || steps.request.outputs.migration_version == '20261214185219' || steps.request.outputs.migration_version == 'held-titus-person-first' || steps.request.outputs.migration_version == '20261215025717' || steps.request.outputs.migration_version == 'held-titus-ordinary-audio' || steps.request.outputs.migration_version == '20261215153947'
         shell: bash
         run: |
           set -euo pipefail
@@ -1063,8 +1070,10 @@ jobs:
             sk101_source_acl before
           fi
           # Exact held Titus source authority, catalog metadata only.
-          if [[ "$SK101_VERSION" == held-titus-person-first || "$SK101_VERSION" == 20261215025717 || "$SK101_VERSION" == held-titus-ordinary-audio ]]; then
-            if [[ "$SK101_VERSION" == held-titus-ordinary-audio ]]; then
+          if [[ "$SK101_VERSION" == held-titus-person-first || "$SK101_VERSION" == 20261215025717 || "$SK101_VERSION" == held-titus-ordinary-audio || "$SK101_VERSION" == 20261215153947 ]]; then
+            if [[ "$SK101_VERSION" == 20261215153947 ]]; then
+              [[ "$SK101_CANDIDATE" == fe249efa243f441f926e0d5990722b3a112605f2 ]]
+            elif [[ "$SK101_VERSION" == held-titus-ordinary-audio ]]; then
               [[ "$SK101_CANDIDATE" == 3e325f878bb40e6602d2b95d553487ce0d177bcf ]]
             elif [[ "$SK101_VERSION" == 20261215025717 ]]; then
               [[ "$SK101_CANDIDATE" == 0b5c14e3aee95315d00341d55c48fbd50cd76609 ]]
@@ -1122,7 +1131,7 @@ jobs:
           test -s "$RUNNER_TEMP/production-user-schema.sql"
           sha256sum "$RUNNER_TEMP/production-custom-roles.sql"
           sha256sum "$RUNNER_TEMP/production-user-schema.sql"
-          if [[ "$SK101_VERSION" == held-titus-person-first || "$SK101_VERSION" == 20261215025717 || "$SK101_VERSION" == held-titus-ordinary-audio ]]; then
+          if [[ "$SK101_VERSION" == held-titus-person-first || "$SK101_VERSION" == 20261215025717 || "$SK101_VERSION" == held-titus-ordinary-audio || "$SK101_VERSION" == 20261215153947 ]]; then
             titus_source_acl after
             cmp "$titus_acl_artifacts/titus-authority-source-before.json" "$titus_acl_artifacts/titus-authority-source-after.json"
           fi
@@ -1157,7 +1166,7 @@ jobs:
           fetch-depth: 1
 
       - name: Checkout immutable Radio native worker witness
-        if: steps.request.outputs.migration_version == '20261214034915' || steps.request.outputs.migration_version == 'held-radio-completed-intake' || steps.request.outputs.migration_version == 'held-radio-completed-publication' || steps.request.outputs.migration_version == '20261214210410' || steps.request.outputs.migration_version == '20261214185219' || steps.request.outputs.migration_version == 'held-titus-person-first' || steps.request.outputs.migration_version == '20261215025717' || steps.request.outputs.migration_version == 'held-titus-ordinary-audio'
+        if: steps.request.outputs.migration_version == '20261214034915' || steps.request.outputs.migration_version == 'held-radio-completed-intake' || steps.request.outputs.migration_version == 'held-radio-completed-publication' || steps.request.outputs.migration_version == '20261214210410' || steps.request.outputs.migration_version == '20261214185219' || steps.request.outputs.migration_version == 'held-titus-person-first' || steps.request.outputs.migration_version == '20261215025717' || steps.request.outputs.migration_version == 'held-titus-ordinary-audio' || steps.request.outputs.migration_version == '20261215153947'
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: 9a39d1539ce8643798396b32f81e391497bc38e9
@@ -1200,10 +1209,14 @@ jobs:
           RELEASE_LANE: ${{ steps.request.outputs.release_lane }}
         run: |
           set -euo pipefail
-          if [[ "$MIGRATION_VERSION" == "held-titus-person-first" || "$MIGRATION_VERSION" == "20261215025717" || "$MIGRATION_VERSION" == "held-titus-ordinary-audio" ]]; then
+          if [[ "$MIGRATION_VERSION" == "held-titus-person-first" || "$MIGRATION_VERSION" == "20261215025717" || "$MIGRATION_VERSION" == "held-titus-ordinary-audio" || "$MIGRATION_VERSION" == "20261215153947" ]]; then
             test "$RELEASE_LANE" = shared
-            if [[ "$MIGRATION_VERSION" == "held-titus-ordinary-audio" ]]; then
-              test "$(git -C candidate rev-parse HEAD)" = 3e325f878bb40e6602d2b95d553487ce0d177bcf
+            if [[ "$MIGRATION_VERSION" == "held-titus-ordinary-audio" || "$MIGRATION_VERSION" == "20261215153947" ]]; then
+              if [[ "$MIGRATION_VERSION" == "20261215153947" ]]; then
+                test "$(git -C candidate rev-parse HEAD)" = fe249efa243f441f926e0d5990722b3a112605f2
+              else
+                test "$(git -C candidate rev-parse HEAD)" = 3e325f878bb40e6602d2b95d553487ce0d177bcf
+              fi
               test "$(git hash-object candidate/candidates/titus_radio_ordinary_personal_audio_v1/candidate.sql)" = a6706db6afcd12dbeaad077a5420618bdd32b3f9
               test "$(git hash-object candidate/candidates/titus_radio_ordinary_personal_audio_v1/postconditions.sql)" = d9624bd2d70cabb32c0f8ad96ea45ad8795b40a8
               test "$(git hash-object candidate/scripts/verify-titus-ordinary-personal-audio-signed.py)" = e61c752cb4163523a57d35a95e20e94b77d67797
@@ -1238,6 +1251,21 @@ jobs:
               cmp candidate/candidates/titus_person_first_integrated_v1/candidate.sql "$candidate_migration"
               cmp candidate/candidates/titus_person_first_integrated_v1/postconditions.sql "$numbered_post"
               test ! -e "candidate/validation/fixtures/${version}_shared_titus_person_first_integrated_v1.sql"
+              bash scripts/check-migration-release-lane.sh "$version" shared "$candidate_migration"
+              {
+                echo "path=$candidate_migration"
+                echo "actual_version=$version"
+                echo "validation_path=$numbered_post"
+              } >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            if [[ "$MIGRATION_VERSION" == "20261215153947" ]]; then
+              version="$MIGRATION_VERSION"
+              candidate_migration="candidate/supabase/migrations/${version}_shared_titus_radio_ordinary_personal_audio_v1.sql"
+              numbered_post="candidate/validation/migrations/${version}_shared_titus_radio_ordinary_personal_audio_v1.sql"
+              cmp candidate/candidates/titus_radio_ordinary_personal_audio_v1/candidate.sql "$candidate_migration"
+              cmp candidate/candidates/titus_radio_ordinary_personal_audio_v1/postconditions.sql "$numbered_post"
+              test ! -e "candidate/validation/fixtures/${version}_shared_titus_radio_ordinary_personal_audio_v1.sql"
               bash scripts/check-migration-release-lane.sh "$version" shared "$candidate_migration"
               {
                 echo "path=$candidate_migration"
