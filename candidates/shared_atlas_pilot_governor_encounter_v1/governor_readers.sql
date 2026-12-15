@@ -22,11 +22,12 @@ BEGIN
   -- Build-1 root gate proves current auth session, canonical Person/Principal,
   -- current native seat, exact Organization participation and BOTH roots.
   -- No position title, employee seat or generic membership extends this grant.
-  v_pilot:=atlas.is_institutional_pilot_routing_internal_v1(p_organization_id,p_ledger_id);
+  v_pilot:=p_scope IS NOT DISTINCT FROM 'pilot_native_ledger';
   IF v_pilot THEN
-    IF p_scope IS DISTINCT FROM 'native_ledger' THEN
+    IF NOT atlas.is_institutional_pilot_routing_internal_v1(p_organization_id,p_ledger_id) THEN
       RAISE EXCEPTION 'Exact pilot Ledger accountability required' USING ERRCODE='42501';
     END IF;
+    p_scope:='native_ledger';
     v_actor_person_id:=atlas.pilot_or_legacy_work_operation_actor_internal_v1(p_organization_id,p_ledger_id,'work.read',false);
     -- This existing accountability view carries Result summaries. Do not
     -- expose them merely because the actor can read Work identity.
@@ -411,7 +412,7 @@ BEGIN
     ELSE '{}'::jsonb END;
 END
 $function$;
-CREATE OR REPLACE FUNCTION atlas.company_work_connected_person_choices_owner_self_api_v1(p_organization_id uuid, p_ledger_id uuid, p_limit integer DEFAULT 100, p_after_person_id uuid DEFAULT NULL::uuid)
+CREATE FUNCTION atlas.company_work_connected_person_choices_core_internal_v1(p_organization_id uuid, p_ledger_id uuid, p_limit integer, p_after_person_id uuid, p_pilot boolean)
  RETURNS jsonb
  LANGUAGE plpgsql
  STABLE SECURITY DEFINER
@@ -424,8 +425,11 @@ declare
   v_has_more boolean:=false;
   v_pilot boolean:=false;
 begin
-  v_pilot:=atlas.is_institutional_pilot_routing_internal_v1(p_organization_id,p_ledger_id);
+  v_pilot:=p_pilot IS TRUE;
   IF v_pilot THEN
+    IF NOT atlas.is_institutional_pilot_routing_internal_v1(p_organization_id,p_ledger_id) THEN
+      RAISE EXCEPTION 'Exact pilot Ledger required' USING ERRCODE='42501';
+    END IF;
     v_owner:=atlas.pilot_or_legacy_work_operation_actor_internal_v1(p_organization_id,p_ledger_id,'work.read',false);
   ELSE
     v_owner:=atlas.company_work_native_ledger_owner_self_v1(
@@ -478,4 +482,17 @@ begin
     ELSE '{}'::jsonb END;
 end
 $function$;
+REVOKE ALL ON FUNCTION atlas.company_work_connected_person_choices_core_internal_v1(uuid,uuid,integer,uuid,boolean) FROM PUBLIC,anon,authenticated,service_role;
+CREATE OR REPLACE FUNCTION atlas.company_work_connected_person_choices_owner_self_api_v1(p_organization_id uuid,p_ledger_id uuid,p_limit integer DEFAULT 100,p_after_person_id uuid DEFAULT NULL)
+RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=''
+AS $fn$
+ SELECT atlas.company_work_connected_person_choices_core_internal_v1(p_organization_id,p_ledger_id,p_limit,p_after_person_id,false);
+$fn$;
+CREATE FUNCTION public.company_work_connected_person_choices_operational_self_api_v1(p_organization_id uuid,p_ledger_id uuid,p_limit integer DEFAULT 100,p_after_person_id uuid DEFAULT NULL)
+RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=''
+AS $fn$
+ SELECT atlas.company_work_connected_person_choices_core_internal_v1(p_organization_id,p_ledger_id,p_limit,p_after_person_id,true);
+$fn$;
+REVOKE ALL ON FUNCTION public.company_work_connected_person_choices_operational_self_api_v1(uuid,uuid,integer,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.company_work_connected_person_choices_operational_self_api_v1(uuid,uuid,integer,uuid) TO authenticated;
 COMMIT;
