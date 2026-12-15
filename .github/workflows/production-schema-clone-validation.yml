@@ -1043,7 +1043,7 @@ jobs:
           # Exact held Titus source authority, catalog metadata only.
           if [[ "$SK101_VERSION" == held-titus-person-first ]]; then
             [[ "$SK101_CANDIDATE" == 6657188ba6be652ce13ce90de9d0e1497537898c ]]
-            [[ "$(git hash-object scripts/titus-person-first-authority-snapshot.sql)" == cc35fbdec1cf71dffb743705578e0027034c6262 ]]
+            [[ "$(git hash-object scripts/titus-person-first-authority-snapshot.sql)" == ac37d77b03716fa10328ee6551f412ede10dadaa ]]
             titus_acl_artifacts="$RUNNER_TEMP/production-schema-validation-artifacts"
             mkdir -p "$titus_acl_artifacts"
             titus_source_acl() {
