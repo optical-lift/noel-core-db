@@ -127,3 +127,6 @@ acceptance tracks passed. Use the canonical generator with fixture_path: none
 and the read-only release_postconditions.sql installation smoke. The signed
 local tests are the functional acceptance; do not duplicate those tests in the
 protected clone. Retain the existing protected validation and production approval.
+
+## Ordinary release correction
+Generated version 20261215040045 failed the existing universal Person authority gate because the new accountability projection copied historical membership lookups. Both new Ledger Work readers now resolve original allocation Persons through canonical Person or the exact institutional Person record only. A legacy-only allocation retains its allocation identity and has unresolved Person evidence. The signed native readers, authority, writers and other product source are unchanged. The corrected composition requires a newly generated version and ordinary protected validation. The completed local results describe the pre-correction reader; this limited change has not been locally executed. No repeat of the full local acceptance is requested.

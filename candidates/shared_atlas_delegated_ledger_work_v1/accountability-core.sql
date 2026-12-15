@@ -1,5 +1,7 @@
 -- Effective native source MD5 b5b1167703b6168af0c9b5126e494de1.
--- Private actor-bound copy; the signed native entrypoint remains unchanged.
+-- Private actor-bound projection; signed native entrypoint unchanged.
+-- Resolve Person only from original canonical or institutional Person evidence.
+-- Legacy-only allocation identities remain unresolved; no membership lookup.
 DO $pin$ BEGIN
  IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=
   'atlas.company_work_accountability_native_ledger_self_api_v1(uuid,uuid,text,integer,uuid)'::regprocedure)
@@ -57,18 +59,13 @@ BEGIN
            'establishmentBasisKind',wa.establishment_basis_kind,
            'assigneeMembershipId',wa.assignee_membership_id,
            'assigneeInstitutionalPersonRecordId',
-              coalesce(wa.assignee_institutional_person_record_id,
-                       om_assignee.institutional_person_record_id),
-           'assigneePersonId',coalesce(wa.assignee_canonical_person_id,ipr.person_id,om_assignee.person_id),
+              wa.assignee_institutional_person_record_id,
+           'assigneePersonId',coalesce(wa.assignee_canonical_person_id,ipr.person_id),
            'personProvenance',CASE
              WHEN wa.assignee_canonical_person_id IS NOT NULL
                THEN 'person_native_ledger_connection_receiver_uptake'
              WHEN wa.assignee_institutional_person_record_id IS NOT NULL
                THEN 'exact_allocation_institutional_person'
-             WHEN om_assignee.institutional_person_record_id IS NOT NULL
-               THEN 'active_allocation_to_membership_institutional_person'
-             WHEN om_assignee.person_id IS NOT NULL
-               THEN 'active_allocation_to_membership_person'
              ELSE 'no_source_person_resolution'
            END,
            'offeredResponsibilityCount',offers.offered_count
@@ -80,9 +77,8 @@ BEGIN
             'establishmentBasisKind',wa_hist.establishment_basis_kind,
             'assigneeMembershipId',wa_hist.assignee_membership_id,
             'assigneeInstitutionalPersonRecordId',
-               coalesce(wa_hist.assignee_institutional_person_record_id,
-                        om_hist.institutional_person_record_id),
-            'assigneePersonId',coalesce(wa_hist.assignee_canonical_person_id,ipr_hist.person_id,om_hist.person_id),
+               wa_hist.assignee_institutional_person_record_id,
+            'assigneePersonId',coalesce(wa_hist.assignee_canonical_person_id,ipr_hist.person_id),
             'allocatedAt',wa_hist.allocated_at,
             'completedAt',wa_hist.completed_at,
             'releasedAt',wa_hist.released_at,
@@ -206,12 +202,8 @@ BEGIN
         AND a.allocation_role='responsible' AND a.state='active'
       ORDER BY a.allocated_at DESC,a.id DESC LIMIT 1
     ) wa ON true
-    LEFT JOIN atlas.organization_memberships om_assignee
-      ON om_assignee.id=wa.assignee_membership_id
-     AND om_assignee.organization_id=w.organization_id
     LEFT JOIN atlas.institutional_person_records ipr
-      ON ipr.id=coalesce(wa.assignee_institutional_person_record_id,
-                         om_assignee.institutional_person_record_id)
+      ON ipr.id=wa.assignee_institutional_person_record_id
      AND ipr.organization_id=w.organization_id
     -- Preserve the latest non-active responsible allocation as provenance:
     -- never advertise completed or released responsibility as current.
@@ -225,12 +217,8 @@ BEGIN
         AND a.allocation_role='responsible' AND a.state IN ('completed','released')
       ORDER BY a.allocated_at DESC,a.id DESC LIMIT 1
     ) wa_hist ON true
-    LEFT JOIN atlas.organization_memberships om_hist
-      ON om_hist.id=wa_hist.assignee_membership_id
-     AND om_hist.organization_id=w.organization_id
     LEFT JOIN atlas.institutional_person_records ipr_hist
-      ON ipr_hist.id=coalesce(wa_hist.assignee_institutional_person_record_id,
-                            om_hist.institutional_person_record_id)
+      ON ipr_hist.id=wa_hist.assignee_institutional_person_record_id
      AND ipr_hist.organization_id=w.organization_id
     LEFT JOIN LATERAL (
       SELECT count(*)::integer AS offered_count
