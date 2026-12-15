@@ -50,6 +50,20 @@ jobs:
                       raise SystemExit(f'duplicate conflicting field: {key}')
                   fields[key] = value
 
+          if title == 'Production schema validation request: Shared Titus Person-first signed clone':
+              expected = {'diagnostic_scope':'shared_titus_person_first_clone_only_v1',
+                          'release_lane':'shared','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'6657188ba6be652ce13ce90de9d0e1497537898c',
+                          'candidate_blob':'9ad770c5628bfa4904da2c0bb32b3d35bf237940',
+                          'postconditions_blob':'f2d4872647df558a14ed2ff75683316c9415e2a6',
+                          'signed_witness_blob':'49c5a7a1cde16d9305462bf4ca2ac6b7c01832e9'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held Titus Person-first validation authorization required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-titus-person-first\nrelease_lane=shared\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
           if title == 'Production schema validation request: Shared Radio completed publication signed clone':
               expected = {'diagnostic_scope':'shared_radio_completed_publication_clone_only_v1',
                           'release_lane':'shared','production_target':'zirqkouammpwxlqfbsvf',
@@ -980,7 +994,7 @@ jobs:
           supabase db lint --help >/dev/null
 
       - name: Install and verify Radio fictional media codec
-        if: steps.request.outputs.migration_version == '20261214034915' || steps.request.outputs.migration_version == 'held-radio-completed-intake' || steps.request.outputs.migration_version == 'held-radio-completed-publication' || steps.request.outputs.migration_version == '20261214210410' || steps.request.outputs.migration_version == '20261214185219'
+        if: steps.request.outputs.migration_version == '20261214034915' || steps.request.outputs.migration_version == 'held-radio-completed-intake' || steps.request.outputs.migration_version == 'held-radio-completed-publication' || steps.request.outputs.migration_version == '20261214210410' || steps.request.outputs.migration_version == '20261214185219' || steps.request.outputs.migration_version == 'held-titus-person-first'
         shell: bash
         run: |
           set -euo pipefail
@@ -1098,7 +1112,7 @@ jobs:
           fetch-depth: 1
 
       - name: Checkout immutable Radio native worker witness
-        if: steps.request.outputs.migration_version == '20261214034915' || steps.request.outputs.migration_version == 'held-radio-completed-intake' || steps.request.outputs.migration_version == 'held-radio-completed-publication' || steps.request.outputs.migration_version == '20261214210410' || steps.request.outputs.migration_version == '20261214185219'
+        if: steps.request.outputs.migration_version == '20261214034915' || steps.request.outputs.migration_version == 'held-radio-completed-intake' || steps.request.outputs.migration_version == 'held-radio-completed-publication' || steps.request.outputs.migration_version == '20261214210410' || steps.request.outputs.migration_version == '20261214185219' || steps.request.outputs.migration_version == 'held-titus-person-first'
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: 9a39d1539ce8643798396b32f81e391497bc38e9
@@ -1141,6 +1155,46 @@ jobs:
           RELEASE_LANE: ${{ steps.request.outputs.release_lane }}
         run: |
           set -euo pipefail
+          if [[ "$MIGRATION_VERSION" == "held-titus-person-first" ]]; then
+            test "$RELEASE_LANE" = shared
+            test "$(git -C candidate rev-parse HEAD)" = 6657188ba6be652ce13ce90de9d0e1497537898c
+            test "$(git -C radio-worker-proof rev-parse HEAD)" = 9a39d1539ce8643798396b32f81e391497bc38e9
+            test "$(git hash-object candidate/candidates/radio_completed_intake_v1/candidate.sql)" = dc4e30e80b3ff1868f3aa9d47a30cc4c39f8bb70
+            test "$(git hash-object candidate/candidates/radio_completed_intake_v1/postconditions.sql)" = cc56dabcb26e3a1f577a303bb2a3f3e5c9f7bd85
+            test "$(git hash-object candidate/scripts/verify-radio-completed-intake-signed.py)" = 8b284d70777faa707f8d47f0932cf53bbc6b760e
+            test "$(git hash-object candidate/host/moonwell/completed_original_verifier.py)" = 4a865c191367f910ca93a37c8996a00742849a70
+            test "$(git hash-object candidate/host/moonwell/completed_media_verifier.py)" = 686df45cb1b975314e0daacc0de6abaff9883095
+            test "$(git hash-object candidate/host/moonwell/session_store.py)" = 4611afb9f0084473de984b699fb717c790a22dc7
+            test "$(git hash-object candidate/scripts/prepare-radio-signed-fixture-foundation.py)" = 0203cd7f1771228a95bab0ea2943dcc21a6e84ee
+            test "$(git hash-object candidate/scripts/prepare-radio-native-artifact-fixture.py)" = f9416744a57c227c6645c0a69133ba9677a2e7e9
+            test "$(git hash-object candidate/scripts/validate-radio-publication-signed-http.py)" = 31deb85b1a6faa7e3c87b1c9f2b3c4310cce16f5
+            test "$(git hash-object candidate/scripts/validate-atlas-c1-signed-http.py)" = 1b82e698705e473280f1fc55b0e762bce243effb
+            test "$(git hash-object candidate/candidates/radio_publication_circulation_v1/radio_online_release_written_retry_corrected_candidate.sql)" = 2bd472da68b0e2f12a3c543d1c6a44d69ef5beed
+            test "$(git hash-object candidate/candidates/radio_completed_publication_v1/candidate.sql)" = a45d80771e06f31152fc2f6f910c92442962bd14
+            test "$(git hash-object candidate/candidates/radio_completed_publication_v1/postconditions.sql)" = 0c51a762d0ddbe969368f19808d39b78b2ce5bd3
+            test "$(git hash-object candidate/scripts/verify-radio-completed-publication-signed.py)" = cfa6c82b235a4b31118051a55382feec3b5cb04c
+            test "$(git hash-object candidate/candidates/titus_person_first_integrated_v1/candidate.sql)" = 9ad770c5628bfa4904da2c0bb32b3d35bf237940
+            test "$(git hash-object candidate/candidates/titus_person_first_integrated_v1/postconditions.sql)" = f2d4872647df558a14ed2ff75683316c9415e2a6
+            test "$(git hash-object candidate/scripts/verify-titus-person-first-signed.py)" = 49c5a7a1cde16d9305462bf4ca2ac6b7c01832e9
+            python3 candidate/scripts/check-titus-person-first-assembly.py
+            scratch="$(mktemp -d "$RUNNER_TEMP/titus-person-first-clone.XXXXXX")"
+            (cd "$scratch"; supabase init --force; supabase migration new shared_titus_person_first_clone_only_v1)
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_shared_titus_person_first_clone_only_v1.sql')
+            test "${#scratch_files[@]}" = 1
+            candidate_migration="${scratch_files[0]}"
+            version="$(basename "$candidate_migration" | cut -d_ -f1)"
+            [[ "$version" =~ ^[0-9]{14}$ ]]
+            cp "candidate/candidates/titus_person_first_integrated_v1/candidate.sql" "$candidate_migration"
+            cmp "candidate/candidates/titus_person_first_integrated_v1/candidate.sql" "$candidate_migration"
+            bash scripts/check-migration-release-lane.sh "$version" shared "$candidate_migration"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$version"
+              echo "validation_path=candidate/candidates/titus_person_first_integrated_v1/postconditions.sql"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
           if [[ "$MIGRATION_VERSION" == "held-radio-completed-publication" || "$MIGRATION_VERSION" == "20261214210410" ]]; then
             test "$RELEASE_LANE" = shared
             if [[ "$MIGRATION_VERSION" == "20261214210410" ]]; then
