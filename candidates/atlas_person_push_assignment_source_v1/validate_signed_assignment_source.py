@@ -7,6 +7,8 @@ import argparse
 import importlib.util
 import json
 import re
+import subprocess
+import urllib.parse
 import uuid
 from pathlib import Path
 
@@ -30,6 +32,15 @@ def main():
  check(bool(re.fullmatch(r"postgres(ql)?://[^@]+@127[.]0[.]0[.]1:[0-9]+/postgres",args.db_url)),"Disposable localhost only")
  sql=lambda q:c1.sql(args.db_url,q)
  check(sql("select count(*) from atlas.task_entries where id::text like 'a6300000-%'")=="6","Existing fictional connected assignment fixture required")
+ # Tie the SQL and signed HTTP surfaces to the same explicitly running
+ # local CLI project before mutating even fictional fixtures.
+ status=subprocess.run(["supabase","status","-o","env"],capture_output=True,text=True,check=True)
+ values={k.strip():v.strip().strip('"') for line in status.stdout.splitlines() if "=" in line for k,v in [line.split("=",1)]}
+ def db_identity(url):
+  parsed=urllib.parse.urlparse(url)
+  check(parsed.scheme in ("postgres","postgresql") and parsed.hostname in ("127.0.0.1","localhost") and parsed.path=="/postgres" and not parsed.query and not parsed.fragment,"Local disposable database only")
+  return (parsed.port,parsed.username,parsed.password,parsed.path)
+ check(values.get("DB_URL") and db_identity(values["DB_URL"])==db_identity(args.db_url),"SQL and signed HTTP must use the same disposable CLI project")
  api,key=c1.local_status()
  base.setup_auth(args.db_url)
  tokens={}
@@ -68,8 +79,8 @@ def main():
  admit(first,1,1)
  for role in ("anon","authenticated","service_role"):
   check(sql(f"select has_function_privilege('{role}','atlas.person_push_assignment_source_internal_v1(uuid)','execute')::text")=="false","Private invoker ACL")
- code,_=rpc(x,read_rpc,{"p_task_id":TASK})
- check(code>=400,"Outsider original read denied")
+ code,denial=rpc(x,read_rpc,{"p_task_id":TASK})
+ check(code in (401,403) and isinstance(denial,dict) and denial.get("code")=="42501","Outsider original denied by source authority, not missing route")
  second=ok(o,change_rpc,change(1,PEER,[OWNER]))["assignmentEventId"]
  check(source(second) is None,"Participant edit does not create notification")
  admit(first,1,2)
