@@ -1,3 +1,4 @@
+begin;
 -- Held Atlas #789 source-only bridge. Not a send authorization or scheduler.
 -- Exact original assignment event in, minimal current source evidence out.
 -- Invoker only; no service, browser, delegated or public execution grant.
@@ -82,3 +83,4 @@ exception when no_data_found or too_many_rows or insufficient_privilege then
 end; $f$;
 revoke all on function atlas.person_push_assignment_source_internal_v1(uuid)
   from public, anon, authenticated, service_role;
+commit;
