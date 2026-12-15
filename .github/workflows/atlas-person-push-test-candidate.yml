@@ -6,6 +6,7 @@ on:
       - "candidates/atlas_person_push_test_transport_v1/**"
       - "validation/atlas-person-push-test-isolated-v1/**"
       - "scripts/validate-atlas-person-push-test-signed-http.py"
+      - "scripts/validate-production-schema-clone.sh"
       - ".github/workflows/atlas-person-push-test-candidate.yml"
 
 permissions:
@@ -44,6 +45,24 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m py_compile scripts/validate-atlas-person-push-test-signed-http.py
+          bash -n scripts/validate-production-schema-clone.sh
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          script=Path("scripts/validate-production-schema-clone.sh").read_text()
+          for marker in (
+              "signed_person_push_test_probe=false",
+              "_atlas_person_push_test_transport_v1[.]sql$",
+              "signed_person_push_test_probe=true",
+              "validate-atlas-person-push-test-signed-http.py",
+              "signed-person-push-test-summary.txt",
+          ):
+              assert marker in script, marker
+          fixture=Path("candidates/atlas_person_push_test_transport_v1/fixture.sql").read_text()
+          statements=[s.strip() for s in re.sub(r"--[^\n]*","",fixture).split(";") if s.strip()]
+          assert statements and all(re.match(r"(?i)^insert\s+into\s+",s) for s in statements)
+          print("PASS signed clone bridge source and data-only fictional fixture")
+          PY
           psql -X -v ON_ERROR_STOP=1 -f validation/atlas-person-push-test-isolated-v1/base-schema.sql
           psql -X -v ON_ERROR_STOP=1 -f candidates/atlas_person_push_test_transport_v1/candidate.sql
           psql -X -v ON_ERROR_STOP=1 -f candidates/atlas_person_push_test_transport_v1/postconditions.sql
