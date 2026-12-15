@@ -53,10 +53,10 @@ jobs:
           if title == 'Production schema validation request: Shared Titus combined Radio usability signed clone':
               expected = {'diagnostic_scope':'shared_titus_personal_audio_attachments_clone_only_v1',
                           'release_lane':'shared','production_target':'zirqkouammpwxlqfbsvf',
-                          'candidate_sha':'187299d23f29286a17da16cf2d897b6475c0cffc',
+                          'candidate_sha':'d2bfc379d26d11b8efdc667bf1e6ca59db699368',
                           'candidate_blob':'8a35644b603c1140471e5568c7c82c302fcfef89',
                           'postconditions_blob':'96c021fd9d18cf29cdff09bcb735aa363a3eceb1',
-                          'signed_witness_blob':'6f1d6eea6434cc8d010ae70689f08070ffc0e5a7'}
+                          'signed_witness_blob':'92b983ca4b0da5cfeedccf5ceb79467cc4a8be1b'}
               if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
                   raise SystemExit('Exact owner-held combined Radio validation authorization required')
               with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
@@ -1086,7 +1086,7 @@ jobs:
           # Exact held Titus source authority, catalog metadata only.
           if [[ "$SK101_VERSION" == held-titus-person-first || "$SK101_VERSION" == 20261215025717 || "$SK101_VERSION" == held-titus-ordinary-audio || "$SK101_VERSION" == 20261215153947 || "$SK101_VERSION" == held-titus-personal-audio-attachments ]]; then
             if [[ "$SK101_VERSION" == held-titus-personal-audio-attachments ]]; then
-              [[ "$SK101_CANDIDATE" == 187299d23f29286a17da16cf2d897b6475c0cffc ]]
+              [[ "$SK101_CANDIDATE" == d2bfc379d26d11b8efdc667bf1e6ca59db699368 ]]
             elif [[ "$SK101_VERSION" == 20261215153947 ]]; then
               [[ "$SK101_CANDIDATE" == fe249efa243f441f926e0d5990722b3a112605f2 ]]
             elif [[ "$SK101_VERSION" == held-titus-ordinary-audio ]]; then
@@ -1228,10 +1228,10 @@ jobs:
           if [[ "$MIGRATION_VERSION" == "held-titus-person-first" || "$MIGRATION_VERSION" == "20261215025717" || "$MIGRATION_VERSION" == "held-titus-ordinary-audio" || "$MIGRATION_VERSION" == "20261215153947" || "$MIGRATION_VERSION" == "held-titus-personal-audio-attachments" ]]; then
             test "$RELEASE_LANE" = shared
             if [[ "$MIGRATION_VERSION" == "held-titus-personal-audio-attachments" ]]; then
-              test "$(git -C candidate rev-parse HEAD)" = 187299d23f29286a17da16cf2d897b6475c0cffc
+              test "$(git -C candidate rev-parse HEAD)" = d2bfc379d26d11b8efdc667bf1e6ca59db699368
               test "$(git hash-object candidate/candidates/titus_radio_personal_audio_attachments_v1/candidate.sql)" = 8a35644b603c1140471e5568c7c82c302fcfef89
               test "$(git hash-object candidate/candidates/titus_radio_personal_audio_attachments_v1/postconditions.sql)" = 96c021fd9d18cf29cdff09bcb735aa363a3eceb1
-              test "$(git hash-object candidate/scripts/verify-titus-personal-audio-attachments-signed.py)" = 6f1d6eea6434cc8d010ae70689f08070ffc0e5a7
+              test "$(git hash-object candidate/scripts/verify-titus-personal-audio-attachments-signed.py)" = 92b983ca4b0da5cfeedccf5ceb79467cc4a8be1b
             elif [[ "$MIGRATION_VERSION" == "held-titus-ordinary-audio" || "$MIGRATION_VERSION" == "20261215153947" ]]; then
               if [[ "$MIGRATION_VERSION" == "20261215153947" ]]; then
                 test "$(git -C candidate rev-parse HEAD)" = fe249efa243f441f926e0d5990722b3a112605f2
