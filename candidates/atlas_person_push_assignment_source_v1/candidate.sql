@@ -5,6 +5,7 @@ create function atlas.person_push_assignment_source_internal_v1(p_assignment_eve
 returns jsonb language plpgsql stable security invoker set search_path = pg_catalog as $f$
 declare
   v_event atlas.personal_task_assignment_revisions_v1%rowtype;
+  v_current atlas.personal_task_assignment_revisions_v1%rowtype;
   v_task atlas.task_entries%rowtype;
   v_prior_person uuid;
   v_recipient_user uuid;
@@ -16,8 +17,18 @@ begin
   select * into v_event from atlas.personal_task_assignment_revisions_v1 r
   where r.id=p_assignment_event_id;
   if not found or v_event.revision<1 or v_event.primary_person_id=v_event.actor_person_id then return null; end if;
-  if exists(select 1 from atlas.personal_task_assignment_revisions_v1 r
-    where r.task_id=v_event.task_id and r.revision>v_event.revision) then return null; end if;
+  select * into v_current from atlas.personal_task_assignment_revisions_v1 r
+  where r.task_id=v_event.task_id order by r.revision desc limit 1;
+  if not found or v_current.revision<v_event.revision
+    or v_current.primary_person_id is distinct from v_event.primary_person_id
+    or exists(select 1 from atlas.personal_task_assignment_revisions_v1 r
+      where r.task_id=v_event.task_id and r.revision>v_event.revision
+        and r.primary_person_id is distinct from v_event.primary_person_id)
+    or (select count(*) from atlas.personal_task_assignment_revisions_v1 r
+      where r.task_id=v_event.task_id and r.revision between v_event.revision and v_current.revision)
+      <> v_current.revision-v_event.revision+1 then return null; end if;
+  -- A participant-only revision preserves the original assignment admission;
+  -- leaving and returning to this recipient ends the earlier responsibility.
   select * into v_task from atlas.task_entries t where t.id=v_event.task_id;
   if not found or v_task.status is distinct from 'open' or v_task.archived_at is not null
     or v_task.completed_at is not null then return null; end if;
@@ -49,14 +60,15 @@ begin
     or v_receipt->>'actorPersonId' is distinct from v_event.primary_person_id::text
     or v_receipt->>'ownerPersonId' is distinct from v_owner::text
     or v_receipt->>'primaryPersonId' is distinct from v_event.primary_person_id::text
-    or v_receipt->>'revision' is distinct from v_event.revision::text
+    or v_receipt->>'revision' is distinct from v_current.revision::text
     or v_receipt->>'assignedToSelf' is distinct from 'true'
     or v_receipt->>'archived' is distinct from 'false'
     or v_receipt->'task'->>'status' is distinct from 'open' then return null; end if;
   -- Evidence only: no task text, endpoint, delivery consent, time or receipt
   -- of display. An eventual claim must repeat this check before dispatch.
   return jsonb_build_object('contractVersion','atlas_person_push_assignment_source_v1',
-    'assignmentEventId',v_event.id,'taskId',v_task.id,'revision',v_event.revision,
+    'assignmentEventId',v_event.id,'taskId',v_task.id,'assignmentRevision',v_event.revision,
+    'currentRevision',v_current.revision,
     'recipientPersonId',v_event.primary_person_id,'recipientAuthUserId',v_recipient_user,
     'recordedAt',v_event.recorded_at,'amendmentRevision',v_task.amendment_revision,
     'deliveryAuthorized',false);
