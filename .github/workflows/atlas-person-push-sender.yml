@@ -6,6 +6,7 @@ on:
       - "candidates/atlas_person_push_test_transport_v1/dispatcher.ts"
       - "candidates/atlas_person_push_test_transport_v1/dispatcher_test.ts"
       - "candidates/atlas_person_push_test_transport_v1/index.ts"
+      - "candidates/atlas_person_push_test_transport_v1/deno.lock"
       - ".github/workflows/atlas-person-push-sender.yml"
 
 permissions:
@@ -27,14 +28,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if test -f deno.lock; then
-            deno check --lock=deno.lock --frozen index.ts dispatcher_test.ts
-          else
-            deno check --lock=deno.lock index.ts dispatcher_test.ts
-            echo ATLAS_PUBLIC_DEPENDENCY_LOCK_BEGIN
-            cat deno.lock
-            echo ATLAS_PUBLIC_DEPENDENCY_LOCK_END
-          fi
+          test -f deno.lock
+          deno check --lock=deno.lock --frozen index.ts dispatcher_test.ts
       - name: Execute fictional transport matrix without network or environment permissions
         working-directory: candidates/atlas_person_push_test_transport_v1
         run: deno test --lock=deno.lock --frozen --cached-only dispatcher_test.ts
