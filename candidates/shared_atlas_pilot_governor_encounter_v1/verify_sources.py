@@ -5,7 +5,7 @@ from pathlib import Path
 from pglast import parse_sql,parse_plpgsql
 HERE=Path(__file__).resolve().parent
 pins={
-  "governor_readers.sql": "fbad38022ec8c86940f2c1ab3ed81e1390abccce",
+  "governor_readers.sql": "5d0408b4c7a21c43ff1c20b3769d44d5d4484102",
   "standing_choices.sql": "718e3ffb10a5944d9b8ac7d797ec76a8d06fa001",
   "signed_probe.py": "26e78f9a5cfbe06f82b2ad8551064279e09acaf3"
 }
