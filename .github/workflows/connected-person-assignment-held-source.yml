@@ -23,7 +23,7 @@ jobs:
           from pathlib import Path
           from pglast import parse_sql
           root=Path("candidates/atlas_connected_person_assignment_operation_cores_v1")
-          for name in ("candidate.sql","extension_held.sql","release_candidate_held.sql"):
+          for name in ("candidate.sql","extension_held.sql","release_candidate_held.sql","release_fixture.sql","release_postconditions.sql"):
               statements=parse_sql((root/name).read_text())
               assert statements, name
               print(f"PASS outer SQL grammar: {name}, {len(statements)} statements")
