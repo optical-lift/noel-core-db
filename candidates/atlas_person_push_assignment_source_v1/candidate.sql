@@ -32,6 +32,11 @@ begin
   select * into v_task from atlas.task_entries t where t.id=v_event.task_id;
   if not found or v_task.status is distinct from 'open' or v_task.archived_at is not null
     or v_task.completed_at is not null then return null; end if;
+  -- A completed original must not resurrect its old assignment notification
+  -- merely because the same responsibility is later reopened.
+  if exists(select 1 from atlas.personal_task_shared_completion_events_v1 c
+    where c.task_id=v_event.task_id and c.after_status='done'
+      and c.assignment_revision>=v_event.revision) then return null; end if;
   v_owner:=atlas.personal_task_ready_person_v1(v_task.owner_user_id);
   if v_owner is null or v_owner is distinct from v_event.actor_person_id then return null; end if;
   if v_event.revision=1 then
