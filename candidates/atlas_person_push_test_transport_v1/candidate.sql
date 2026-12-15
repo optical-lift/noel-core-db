@@ -1,5 +1,7 @@
 -- Held Atlas #789: Person-owned iPhone device and explicit test transport.
 -- No legacy queue, trigger, cron, Task, or provider deployment changes.
+BEGIN;
+
 create table atlas.person_push_devices_v1 (
   id uuid primary key default gen_random_uuid(),
   person_id uuid not null references reality.entities(id) on delete restrict,
@@ -170,3 +172,5 @@ revoke all on function public.atlas_person_push_setup_self_v1(),public.atlas_per
 grant execute on function public.atlas_person_push_setup_self_v1(),public.atlas_person_push_register_self_v1(text,text,text),public.atlas_person_push_revoke_self_v1(uuid),public.atlas_person_push_test_self_v1(uuid,uuid),public.atlas_person_push_test_status_self_v1(uuid) to authenticated;
 revoke all on function public.atlas_person_push_test_claim_service_v1(uuid,uuid),public.atlas_person_push_test_finish_service_v1(uuid,uuid,integer) from public,anon,authenticated,service_role;
 grant execute on function public.atlas_person_push_test_claim_service_v1(uuid,uuid),public.atlas_person_push_test_finish_service_v1(uuid,uuid,integer) to service_role;
+
+COMMIT;
