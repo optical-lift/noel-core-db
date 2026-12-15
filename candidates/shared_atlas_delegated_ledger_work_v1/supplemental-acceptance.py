@@ -16,6 +16,10 @@ import tomllib
 import uuid
 from pathlib import Path
 
+def check(v,msg):
+    if not v:
+        raise AssertionError(msg)
+
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location(
     "local_auth", ROOT / "scripts/validate-atlas-c1-signed-http.py")
@@ -27,27 +31,24 @@ p.add_argument("--project-dir", required=True, type=Path)
 p.add_argument("--project-id", required=True)
 args = p.parse_args()
 project = args.project_dir.resolve(strict=True)
-assert args.project_id == "atlas-ledger-3835-acceptance"
-assert re.fullmatch(r"postgresql://postgres:postgres@127[.]0[.]0[.]1:[0-9]+/postgres", args.db_url)
-assert not any(os.getenv(k) for k in ("NOEL_CORE_DATABASE_URL", "DATABASE_URL", "SUPABASE_DB_URL",
-    "SUPABASE_ACCESS_TOKEN", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SECRET_KEY"))
+check(args.project_id == "atlas-ledger-3835-acceptance","exact disposable acceptance project only")
+check(re.fullmatch(r"postgresql://postgres:postgres@127[.]0[.]0[.]1:[0-9]+/postgres", args.db_url),"loopback database only")
+check(not any(os.getenv(k) for k in ("NOEL_CORE_DATABASE_URL", "DATABASE_URL", "SUPABASE_DB_URL",
+    "SUPABASE_ACCESS_TOKEN", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SECRET_KEY")),"hosted credential environment forbidden")
 with (project / "supabase/config.toml").open("rb") as f:
-    assert tomllib.load(f)["project_id"] == args.project_id
+    check(tomllib.load(f)["project_id"] == args.project_id,"exact project configuration")
 result = subprocess.run(["supabase", "--workdir", str(project), "status", "-o", "env"],
                         cwd=project, capture_output=True, text=True, check=True)
 env = dict(line.split("=",1) for line in result.stdout.splitlines() if "=" in line)
 get = lambda k: env.get(k,"").strip().strip('"')
-assert get("DB_URL") == args.db_url
+check(get("DB_URL") == args.db_url,"exact local database from selected project")
 api = get("API_URL").rstrip("/")
 anon = get("ANON_KEY") or get("SUPABASE_ANON_KEY")
 service = get("SERVICE_ROLE_KEY") or get("SUPABASE_SERVICE_ROLE_KEY")
-assert re.fullmatch(r"http://127[.]0[.]0[.]1:[0-9]+",api) and anon and service
+check(re.fullmatch(r"http://127[.]0[.]0[.]1:[0-9]+",api) and anon and service,"local Auth/REST only")
 sql = lambda q: auth.sql(args.db_url,q)
 uid = lambda: str(uuid.uuid4())
 quote = lambda s: "'" + str(s).replace("'","''") + "'"
-def check(v,msg):
-    if not v:
-        raise AssertionError(msg)
 def signed(name, params, token):
     code,v = auth.rpc(api,anon,name,params,token)
     check(code==200, f"{name}: HTTP {code}, SQL {v.get('code') if isinstance(v,dict) else 'nonobject'}")
@@ -56,9 +57,12 @@ def srv(name, params):
     code,v = auth.rpc(api,service,name,params,service)
     check(code==200, f"{name}: HTTP {code}, SQL {v.get('code') if isinstance(v,dict) else 'nonobject'}")
     return v
-def reject(name, params, token):
+def reject(name, params, token, service_only=False):
     code,v = auth.rpc(api,anon,name,params,token)
-    check(code>=400 and isinstance(v,dict) and v.get("code")=="42501",name+" must deny with 42501")
+    check(code>=400 and isinstance(v,dict) and
+          (v.get("code")=="42501" or (service_only and code==404 and v.get("code")=="PGRST202")),
+          name+" must deny by source or private RPC visibility")
+
 
 old_principal = "e5200000-0000-4000-8000-000000000111"
 worker_person = "e5200000-0000-4000-8000-000000000102"
@@ -150,11 +154,16 @@ for group in ("household_members","private_courses","personal_assignments"):
     self_rpc("shared_atlas_operational_extension_enroll_self_v1",{"p_group":group})
 base={"p_token_hash":digest}
 old={"p_token_hash":legacy}
+# A real fictional Task is created once via the private service, then reread
+# during both coexistence states; this is not a Ledger-to-Task duplication.
+task=srv("shared_atlas_personal_task_create_service_v1",{**base,"p_sentence":"Fictional private coexistence Task",
+    "p_due_date":None,"p_source_action_id":"supplemental:"+uid()})["task"]
+task_id=task["id"]
 def private_reads():
     status=self_rpc("shared_atlas_operational_extensions_status_self_v2",{})
     check(all(x["state"]=="authorized" for x in status["groups"]) and len(status["groups"])==3,"all private grants authorized")
     check(srv("shared_atlas_operational_connection_context_service_v1",base)["state"]=="ready","operational context")
-    check(isinstance(srv("shared_atlas_personal_task_search_service_v1",{**base,"p_limit":10})["items"],list),"Task search")
+    check(any(x["taskId"]==task_id for x in srv("shared_atlas_personal_task_search_service_v1",{**base,"p_limit":10})["items"]),"original Task actual search")
     check(isinstance(srv("shared_atlas_personal_assignment_people_service_v1",base)["items"],list),"personal assignment Person reader")
     check(isinstance(srv("shared_atlas_personal_assignment_sent_service_v1",{**base,"p_limit":10,"p_before_id":None})["items"],list),"sent personal assignments")
     h=srv("shared_atlas_household_members_read_service_v1",base)
@@ -179,9 +188,10 @@ created=srv("shared_atlas_ledger_work_create_service_v1",{**base,"p_organization
     "p_execution_date":None,"p_source_action_id":request,"p_details":None})
 work=created["workItemId"]
 allocation=created["allocationId"]
+check(sql("select has_function_privilege('authenticated','public.shared_atlas_ledger_work_reassign_service_v1(text,uuid,uuid,uuid,uuid,uuid,text,uuid)','EXECUTE')")=="f","signed role cannot invoke service writer")
 reject("shared_atlas_ledger_work_reassign_service_v1",{**base,"p_organization_id":org,"p_ledger_id":a,
     "p_work_item_id":work,"p_expected_allocation_id":allocation,"p_target_person_id":person,
-    "p_reason":"Unauthorized signed fixture attempt","p_source_action_id":uid()},worker)
+    "p_reason":"Unauthorized signed fixture attempt","p_source_action_id":uid()},worker,service_only=True)
 reject("work_focus_owner_reassign_direct_self_api_v1",{"p_organization_id":org,"p_ledger_id":a,
     "p_work_item_id":work,"p_expected_allocation_id":allocation,"p_target_person_id":person,
     "p_reason":"Unauthorized signed fixture attempt","p_source_action_id":uid()},worker)
