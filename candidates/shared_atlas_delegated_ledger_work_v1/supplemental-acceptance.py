@@ -29,6 +29,7 @@ p = argparse.ArgumentParser()
 p.add_argument("db_url")
 p.add_argument("--project-dir", required=True, type=Path)
 p.add_argument("--project-id", required=True)
+p.add_argument("--resume-sk101", action="store_true", help="Resume exact partially seeded fictional checkpoint before Ledger grants")
 args = p.parse_args()
 project = args.project_dir.resolve(strict=True)
 check(args.project_id == "atlas-ledger-3835-acceptance","exact disposable acceptance project only")
@@ -51,6 +52,12 @@ uid = lambda: str(uuid.uuid4())
 quote = lambda s: "'" + str(s).replace("'","''") + "'"
 def signed(name, params, token):
     code,v = auth.rpc(api,anon,name,params,token)
+    if code!=200 and name=="shared_sk101_standing_management_enroll_self_api_v1":
+        message=v.get("message","") if isinstance(v,dict) else ""
+        # Only print known fixed source diagnostics; never arbitrary SQL or credentials.
+        known={"exact management enrollment required","signed owner required","exact carrier required",
+               "current management enrollment differs","management enrollment unavailable","exact Course required"}
+        print("SK101 fixed diagnostic:",message if message in known else "other source diagnostic (inspect locally)",flush=True)
     check(code==200, f"{name}: HTTP {code}, SQL {v.get('code') if isinstance(v,dict) else 'nonobject'}")
     return v
 def srv(name, params):
@@ -73,16 +80,24 @@ principal = "f5b00000-0000-4000-8000-000000000201"
 course = "2763f907-fdce-47d2-8308-3cd42c2d2e35"
 email = "atlas-c1-course-owner@example.invalid"
 # Reject a non-disposable database, partial prior run or unrelated carrier.
-check(sql("select count(*) from auth.users")=="4","exact completed four-user fictional clone required")
+check(sql("select count(*) from auth.users")==("5" if args.resume_sk101 else "4"),"exact fictional checkpoint required")
 check(sql("select count(*) from auth.users where id::text like 'e5200000-0000-4000-8000-00000000000%'")=="4","fixture users required")
 check(sql("select count(*) from atlas.organizations where id="+quote(org)+" and stable_key='c1-validation-organization'")=="1","fixture organization required")
 check(sql("select count(*) from atlas.delegated_agent_carriers")=="1","exact fictional carrier only")
-check(sql("select count(*) from atlas.delegated_agent_carriers where stable_key='chatgpt_atlas_private' and metadata->>'ownerPrincipalId'="+quote(old_principal))=="1","original fictional carrier required")
-check(sql("select count(*) from atlas.delegated_agent_authorizations where authorization_state='active'")=="0","completed revoked-grant state required")
-check(sql("select count(*) from atlas.delegated_agent_credentials where credential_state='active'")=="0","completed revoked-credential state required")
-check(sql("select count(*) from atlas.task_entries")=="0","completed no-personal-Task fixture required")
-check(sql("select count(*) from reality.entities where id="+quote(person))=="0","SK101 fictional identity must be absent")
-check(sql("select count(*) from atlas.teaching_courses")=="0","no pre-existing courses")
+check(sql("select count(*) from atlas.delegated_agent_carriers where stable_key='chatgpt_atlas_private' and metadata->>'ownerPrincipalId'="+quote(principal if args.resume_sk101 else old_principal))=="1","exact fictional carrier required")
+if args.resume_sk101:
+    check(sql("select count(*) from auth.users where id="+quote(user)+" and email="+quote(email))=="1","exact supplemental user required")
+    check(sql("select count(*) from atlas.principals where id="+quote(principal)+" and person_id="+quote(person)+" and user_id="+quote(user)+" and status='active'")=="1","exact supplemental principal required")
+    check(sql("select count(*) from atlas.teaching_courses where id="+quote(course)+" and course_key='fixture-sk101' and created_by_person_entity_id="+quote(person))=="1","exact fictional SK101 row required")
+    check(sql("select count(*) from atlas.teaching_courses")=="1","no unrelated Courses")
+    check(sql("select count(*) from atlas.delegated_agent_authorizations where authorization_state='active' and (principal_id<>"+quote(principal)+" or allowed_command_keys&&ARRAY['ledger.work.create','personal.assignment.create','household.members.read','private.course.create'])")=="0","resume only before Ledger/private extension enrollment")
+    check(sql("select count(*) from atlas.delegated_agent_credentials where credential_state='active'")=="2","exact two existing fictional credentials required")
+else:
+    check(sql("select count(*) from atlas.delegated_agent_authorizations where authorization_state='active'")=="0","completed revoked-grant state required")
+    check(sql("select count(*) from atlas.delegated_agent_credentials where credential_state='active'")=="0","completed revoked-credential state required")
+    check(sql("select count(*) from reality.entities where id="+quote(person))=="0","SK101 fictional identity must be absent")
+    check(sql("select count(*) from atlas.teaching_courses")=="0","no pre-existing courses")
+check(sql("select count(*) from atlas.task_entries")=="0","no prior supplemental Task required")
 check(sql("select count(*) from atlas.agent_command_definitions where command_key like 'ledger.work.%'")=="6","held Ledger source installed")
 worker, claims = auth.sign_in(api,anon,"worker")
 check(claims.get("sub")==auth.WORKER and claims.get("session_id"),"genuine worker signed session")
@@ -90,63 +105,87 @@ check(sql("select count(*) from auth.sessions where id="+quote(str(uuid.UUID(cla
 # Establish only fictional source facts in this completed clone. The existing
 # carrier is reused, with its old revoked grant history intact; its owner is
 # changed only within this synthetic fixture so the exact SK101 guards run.
-sql(f"""
-BEGIN;
-INSERT INTO auth.users(id,aud,role,created_at,updated_at,is_anonymous,instance_id,email,
- encrypted_password,email_confirmed_at,confirmation_token,recovery_token,email_change,email_change_token_new,
- email_change_token_current,phone_change,phone_change_token,reauthentication_token,raw_app_meta_data,raw_user_meta_data)
- VALUES('{user}','authenticated','authenticated',now(),now(),false,'00000000-0000-0000-0000-000000000000','{email}',
- extensions.crypt('{auth.PASSWORD}',extensions.gen_salt('bf')),now(),'','','','','','','','','{{"provider":"email","providers":["email"]}}','{{}}');
-INSERT INTO auth.identities(id,provider_id,user_id,identity_data,provider,created_at,updated_at)
- VALUES(gen_random_uuid(),'{email}','{user}',jsonb_build_object('sub','{user}','email','{email}'),'email',now(),now());
-INSERT INTO reality.entities(id,stable_key,entity_kind,display_name,identity_state)
- VALUES('{person}','ledger-supplemental-course-owner','person','Fictional SK101 coexistence owner','canonical');
-INSERT INTO reality.auth_person_bindings(auth_user_id,person_entity_id,binding_state,binding_basis)
- VALUES('{user}','{person}','active','{{"cloneFixture":true}}');
-INSERT INTO atlas.people(id,display_name,status) VALUES('{person}','Fictional SK101 coexistence owner','active');
-INSERT INTO atlas.person_auth_credentials(person_id,credential_kind,auth_user_id,status,provenance)
- VALUES('{person}','supabase_auth_user','{user}','active','{{"cloneFixture":true}}');
-INSERT INTO atlas.principals(id,user_id,person_id,stable_key,name,status)
- VALUES('{principal}','{user}','{person}','ledger-supplemental-principal','Fictional SK101 coexistence owner','active');
-INSERT INTO personal.atlases(person_entity_id,atlas_state,native)
- SELECT '{person}','active',true WHERE NOT EXISTS(SELECT 1 FROM personal.atlases WHERE person_entity_id='{person}');
-INSERT INTO atlas.personal_atlas_access_grants(principal_id,grant_kind,basis)
- VALUES('{principal}','disposable_test','{{"cloneOnly":true}}');
-UPDATE atlas.principal_ledger_authorities SET status='ended',ended_at=now()
- WHERE principal_id='{old_principal}' AND ledger_id IN ('{a}','{b}') AND status='active';
-INSERT INTO ledger.seats(id,ledger_id,person_entity_id,seat_state,seat_basis)
- VALUES(gen_random_uuid(),'{a}','{person}','active','{{"cloneFixture":true}}'),
-       (gen_random_uuid(),'{b}','{person}','active','{{"cloneFixture":true}}');
-INSERT INTO atlas.principal_ledger_authorities(id,principal_id,ledger_id,authority_kind,status,basis)
- VALUES(gen_random_uuid(),'{principal}','{a}','root_governing','active','fictional_supplemental'),
-       (gen_random_uuid(),'{principal}','{b}','root_governing','active','fictional_supplemental');
-UPDATE atlas.delegated_agent_carriers SET metadata=jsonb_set(metadata,'{{ownerPrincipalId}}',to_jsonb('{principal}'::text))
- WHERE stable_key='chatgpt_atlas_private' AND metadata->>'ownerPrincipalId'='{old_principal}';
-INSERT INTO titus.course_authoring_access_grants(person_entity_id,grant_source_auth_user_id,grant_kind,grant_source_receipt,state,granted_at)
- VALUES('{person}','{user}','private_pilot','fictional-ledger-supplemental','active',now());
-INSERT INTO atlas.teaching_courses(id,course_key,name,status,created_by_person_entity_id,created_by_auth_user_id,create_request_id)
- VALUES('{course}','fixture-sk101','Fictional SK101','active','{person}','{user}',gen_random_uuid());
-INSERT INTO atlas.agent_command_definitions(command_key,command_version,label,scope_kind,execution_class,confirmation_requirement,handler_key,status,input_contract,target_contract)
- VALUES('teaching.course.authoring.save_draft',1,'Save private Course working draft','personal','commit','none','teaching.course.authoring.save_draft.v1','active','{{"contractVersion":"titus_course_authoring_proposal_v1","maxItems":12}}','{{"kind":"teaching_course"}}'),
- ('teaching.course.management.read',1,'Fixture read','personal','read','none','teaching.course.management.read.v1','active','{{}}','{{"kind":"teaching_course"}}'),
- ('teaching.course.management.write',1,'Fixture write','personal','commit','none','teaching.course.management.write.v1','active','{{}}','{{"kind":"teaching_course"}}')
- ON CONFLICT(command_key,command_version) DO NOTHING;
-INSERT INTO atlas.households(id,principal_id,stable_key,name)
- VALUES(gen_random_uuid(),'{principal}','fictional-ledger-supplemental-home','Fictional Supplemental Home');
-COMMIT;
-NOTIFY pgrst,'reload schema';
-""")
+if not args.resume_sk101:
+    sql(f"""
+    BEGIN;
+    INSERT INTO auth.users(id,aud,role,created_at,updated_at,is_anonymous,instance_id,email,
+     encrypted_password,email_confirmed_at,confirmation_token,recovery_token,email_change,email_change_token_new,
+     email_change_token_current,phone_change,phone_change_token,reauthentication_token,raw_app_meta_data,raw_user_meta_data)
+     VALUES('{user}','authenticated','authenticated',now(),now(),false,'00000000-0000-0000-0000-000000000000','{email}',
+     extensions.crypt('{auth.PASSWORD}',extensions.gen_salt('bf')),now(),'','','','','','','','','{{"provider":"email","providers":["email"]}}','{{}}');
+    INSERT INTO auth.identities(id,provider_id,user_id,identity_data,provider,created_at,updated_at)
+     VALUES(gen_random_uuid(),'{email}','{user}',jsonb_build_object('sub','{user}','email','{email}'),'email',now(),now());
+    INSERT INTO reality.entities(id,stable_key,entity_kind,display_name,identity_state)
+     VALUES('{person}','ledger-supplemental-course-owner','person','Fictional SK101 coexistence owner','canonical');
+    INSERT INTO reality.auth_person_bindings(auth_user_id,person_entity_id,binding_state,binding_basis)
+     VALUES('{user}','{person}','active','{{"cloneFixture":true}}');
+    INSERT INTO atlas.people(id,display_name,status) VALUES('{person}','Fictional SK101 coexistence owner','active');
+    INSERT INTO atlas.person_auth_credentials(person_id,credential_kind,auth_user_id,status,provenance)
+     VALUES('{person}','supabase_auth_user','{user}','active','{{"cloneFixture":true}}');
+    INSERT INTO atlas.principals(id,user_id,person_id,stable_key,name,status)
+     VALUES('{principal}','{user}','{person}','ledger-supplemental-principal','Fictional SK101 coexistence owner','active');
+    INSERT INTO personal.atlases(person_entity_id,atlas_state,native)
+     SELECT '{person}','active',true WHERE NOT EXISTS(SELECT 1 FROM personal.atlases WHERE person_entity_id='{person}');
+    INSERT INTO atlas.personal_atlas_access_grants(principal_id,grant_kind,basis)
+     VALUES('{principal}','disposable_test','{{"cloneOnly":true}}');
+    UPDATE atlas.principal_ledger_authorities SET status='ended',ended_at=now()
+     WHERE principal_id='{old_principal}' AND ledger_id IN ('{a}','{b}') AND status='active';
+    INSERT INTO ledger.seats(id,ledger_id,person_entity_id,seat_state,seat_basis)
+     VALUES(gen_random_uuid(),'{a}','{person}','active','{{"cloneFixture":true}}'),
+           (gen_random_uuid(),'{b}','{person}','active','{{"cloneFixture":true}}');
+    INSERT INTO atlas.principal_ledger_authorities(id,principal_id,ledger_id,authority_kind,status,basis)
+     VALUES(gen_random_uuid(),'{principal}','{a}','root_governing','active','fictional_supplemental'),
+           (gen_random_uuid(),'{principal}','{b}','root_governing','active','fictional_supplemental');
+    UPDATE atlas.delegated_agent_carriers SET metadata=jsonb_set(metadata,'{{ownerPrincipalId}}',to_jsonb('{principal}'::text))
+     WHERE stable_key='chatgpt_atlas_private' AND metadata->>'ownerPrincipalId'='{old_principal}';
+    INSERT INTO titus.course_authoring_access_grants(person_entity_id,grant_source_auth_user_id,grant_kind,grant_source_receipt,state,granted_at)
+     VALUES('{person}','{user}','private_pilot','fictional-ledger-supplemental','active',now());
+    INSERT INTO atlas.teaching_courses(id,course_key,name,status,created_by_person_entity_id,created_by_auth_user_id,create_request_id)
+     VALUES('{course}','fixture-sk101','Fictional SK101','active','{person}','{user}',gen_random_uuid());
+    INSERT INTO atlas.agent_command_definitions(command_key,command_version,label,scope_kind,execution_class,confirmation_requirement,handler_key,status,input_contract,target_contract)
+     VALUES('teaching.course.authoring.save_draft',1,'Save private Course working draft','personal','commit','none','teaching.course.authoring.save_draft.v1','active','{{"contractVersion":"titus_course_authoring_proposal_v1","maxItems":12}}','{{"kind":"teaching_course"}}'),
+     ('teaching.course.management.read',1,'Fixture read','personal','read','none','teaching.course.management.read.v1','active','{{}}','{{"kind":"teaching_course"}}'),
+     ('teaching.course.management.write',1,'Fixture write','personal','commit','none','teaching.course.management.write.v1','active','{{}}','{{"kind":"teaching_course"}}')
+     ON CONFLICT(command_key,command_version) DO NOTHING;
+    INSERT INTO atlas.households(id,principal_id,stable_key,name)
+     VALUES(gen_random_uuid(),'{principal}','fictional-ledger-supplemental-home','Fictional Supplemental Home');
+    COMMIT;
+    NOTIFY pgrst,'reload schema';
+    """)
 owner, owner_claims = auth.sign_in(api,anon,"course-owner")
 check(owner_claims.get("sub")==user and owner_claims.get("session_id"),"genuine supplemental owner")
 check(sql("select count(*) from auth.sessions where id="+quote(str(uuid.UUID(owner_claims["session_id"])))+" and user_id="+quote(user))=="1","owner session persisted")
 self_rpc=lambda n,v: signed(n,v,owner)
 def token_hash():
     return hashlib.sha256(base64.urlsafe_b64encode(os.urandom(32)).rstrip(b"=")).hexdigest()
-digest, legacy = token_hash(), token_hash()
-anchor=self_rpc("shared_atlas_operational_connection_enroll_self_v1",{})["authorizationId"]
-srv("shared_atlas_operational_connection_issue_service_v1",{"p_authorization":anchor,"p_token_hash":digest})
-legacy_id=self_rpc("shared_private_atlas_carrier_enroll_standing_self_api_v1",{"p_course_id":course})["authorizationId"]
-srv("shared_private_atlas_carrier_issue_service_v1",{"p_authorization_id":legacy_id,"p_token_hash":legacy})
+if args.resume_sk101:
+    # The previous execution issued these two fixture-only digests. Read only
+    # in process, never print or transfer them; no replacement credential.
+    def existing_credential(command):
+        row=sql("select a.id::text||':'||c.token_hash from atlas.delegated_agent_authorizations a "
+                "join atlas.delegated_agent_credentials c on c.authorization_id=a.id "
+                "where a.principal_id="+quote(principal)+" and a.authorization_state='active' "
+                "and c.credential_state='active' and "+quote(command)+"=any(a.allowed_command_keys)")
+        match=re.fullmatch(r"([0-9a-f-]{36}):([0-9a-f]{64})",row)
+        check(match is not None,"exact existing synthetic credential required")
+        return match.group(1),match.group(2)
+    anchor,digest=existing_credential("operational.context.discover")
+    legacy_id,legacy=existing_credential("teaching.course.authoring.save_draft")
+else:
+    digest, legacy = token_hash(), token_hash()
+    anchor=self_rpc("shared_atlas_operational_connection_enroll_self_v1",{})["authorizationId"]
+    srv("shared_atlas_operational_connection_issue_service_v1",{"p_authorization":anchor,"p_token_hash":digest})
+    legacy_id=self_rpc("shared_private_atlas_carrier_enroll_standing_self_api_v1",{"p_course_id":course})["authorizationId"]
+    srv("shared_private_atlas_carrier_issue_service_v1",{"p_authorization_id":legacy_id,"p_token_hash":legacy})
+# This fixed source diagnostic distinguishes a sanitized local Course literal
+# from actual enrollment behavior. No function is rewritten by this fixture.
+pin=sql("""select md5(prosrc)||'|'||
+ (position('2763f907-fdce-47d2-8308-3cd42c2d2e35' in prosrc)>0)::text||'|'||
+ (position('11111111-1111-1111-1111-111111111111' in prosrc)>0)::text
+ from pg_proc where oid='public.shared_sk101_standing_management_enroll_self_api_v1(uuid,text)'::regprocedure""")
+print("SK101 installed enrollment source MD5 | canonical literal | sanitized literal:",pin,flush=True)
+check(pin=="5b08df0c1e14b4c89338c2bbd2551a58|true|false",
+      "SK101 local source differs from previously reviewed installed enrollment; report pin before changing anything")
 commands=["teaching.course.management.read","teaching.course.management.write"]
 for command in commands:
     self_rpc("shared_sk101_standing_management_enroll_self_api_v1",{"p_course":course,"p_command":command})
