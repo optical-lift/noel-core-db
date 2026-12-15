@@ -22,7 +22,19 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.5.6
-      - name: Resolve pinned dependencies and type-check actual entrypoint
-        run: deno check --no-lock candidates/atlas_person_push_test_transport_v1/index.ts candidates/atlas_person_push_test_transport_v1/dispatcher_test.ts
+      - name: Resolve and verify exact dependency lock
+        working-directory: candidates/atlas_person_push_test_transport_v1
+        shell: bash
+        run: |
+          set -euo pipefail
+          if test -f deno.lock; then
+            deno check --lock=deno.lock --frozen index.ts dispatcher_test.ts
+          else
+            deno check --lock=deno.lock index.ts dispatcher_test.ts
+            echo ATLAS_PUBLIC_DEPENDENCY_LOCK_BEGIN
+            cat deno.lock
+            echo ATLAS_PUBLIC_DEPENDENCY_LOCK_END
+          fi
       - name: Execute fictional transport matrix without network or environment permissions
-        run: deno test --no-lock --cached-only candidates/atlas_person_push_test_transport_v1/dispatcher_test.ts
+        working-directory: candidates/atlas_person_push_test_transport_v1
+        run: deno test --lock=deno.lock --frozen --cached-only dispatcher_test.ts
