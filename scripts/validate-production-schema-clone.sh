@@ -880,14 +880,19 @@ if [ "$version" = 20261214185219 ] || [[ "$(basename "$candidate_migration")" =~
 fi
 
 # Exact completed-original publication candidate on installed intake and Radio.
-if [ "$version" = 20261215025717 ] || [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_(shared_titus_person_first_clone_only_v1|shared_titus_ordinary_audio_clone_only_v1)[.]sql$ ]]; then
+if [ "$version" = 20261215025717 ] || [ "$version" = 20261215153947 ] || [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_(shared_titus_person_first_clone_only_v1|shared_titus_ordinary_audio_clone_only_v1)[.]sql$ ]]; then
   phase="Person-first exact source and media preflight"
   completed_root="$repo_root/candidate"
   radio_worker_root="$repo_root/radio-worker-proof"
   personal_candidate_pin=9ad770c5628bfa4904da2c0bb32b3d35bf237940
   personal_post_pin=f2d4872647df558a14ed2ff75683316c9415e2a6
-  if [ "$(basename "$candidate_migration")" = "${version}_shared_titus_ordinary_audio_clone_only_v1.sql" ]; then
-    test "$(git -C "$completed_root" rev-parse HEAD)" = 3e325f878bb40e6602d2b95d553487ce0d177bcf
+  if [ "$version" = 20261215153947 ] || [ "$(basename "$candidate_migration")" = "${version}_shared_titus_ordinary_audio_clone_only_v1.sql" ]; then
+    if [ "$version" = 20261215153947 ]; then
+      test "$(basename "$candidate_migration")" = "${version}_shared_titus_radio_ordinary_personal_audio_v1.sql"
+      test "$(git -C "$completed_root" rev-parse HEAD)" = fe249efa243f441f926e0d5990722b3a112605f2
+    else
+      test "$(git -C "$completed_root" rev-parse HEAD)" = 3e325f878bb40e6602d2b95d553487ce0d177bcf
+    fi
     test "$(git hash-object "$completed_root/candidates/titus_radio_ordinary_personal_audio_v1/candidate.sql")" = a6706db6afcd12dbeaad077a5420618bdd32b3f9
     test "$(git hash-object "$completed_root/candidates/titus_radio_ordinary_personal_audio_v1/postconditions.sql")" = d9624bd2d70cabb32c0f8ad96ea45ad8795b40a8
     test "$(git hash-object "$completed_root/scripts/verify-titus-ordinary-personal-audio-signed.py")" = e61c752cb4163523a57d35a95e20e94b77d67797
