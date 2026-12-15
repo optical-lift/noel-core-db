@@ -12,7 +12,7 @@ WITH targets(signature) AS (VALUES
  position('authoring_grant_current_active_v1' in p.prosrc)>0 AS pilot_guard,
  has_function_privilege('anon',p.oid,'EXECUTE') AS anon_execute,
  has_function_privilege('authenticated',p.oid,'EXECUTE') AS authenticated_execute,
- has_function_privilege('service_role',p.oid,'EXECUTE') AS service_execute,
+ has_function_privilege('service_role',p.oid,'EXECUTE') AS service_role_execute,
  coalesce((SELECT jsonb_agg(jsonb_build_array(
  CASE WHEN a.grantee=0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END,
  pg_get_userbyid(a.grantor),a.privilege_type,a.is_grantable)
