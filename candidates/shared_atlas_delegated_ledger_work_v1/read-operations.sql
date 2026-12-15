@@ -127,6 +127,7 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='pg_catalog'
 AS $body$
 DECLARE actor record;w atlas.work_items%ROWTYPE;allocation atlas.work_allocations%ROWTYPE;
  plan atlas.work_execution_plans%ROWTYPE;intake atlas.ledger_work_intakes%ROWTYPE;
+ authored_instructions text; resolved_person uuid;
 BEGIN
  SELECT * INTO STRICT actor FROM atlas.operational_ledger_work_actor_service_v1(
   p_token_hash,'ledger.work.read',p_organization_id,p_ledger_id);
@@ -157,12 +158,41 @@ BEGIN
  AND p.organization_id=p_organization_id AND p.plan_state='active' ORDER BY p.id LIMIT 1;
  IF (SELECT count(*) FROM atlas.work_execution_plans p WHERE p.work_item_id=w.id
   AND p.plan_state='active')>1 THEN RAISE EXCEPTION 'Ambiguous original plan' USING ERRCODE='23514'; END IF;
+ -- Match the native accountability projection: the delegated reader does not
+ -- disclose raw instructions outside its existing authored-instructions gate.
+ IF w.created_by_user_id=actor.user_id AND w.household_id IS NULL
+ AND w.work_state='open'
+ AND w.result_contract_key='ordinary_company_work_worker_attestation_v1'
+ AND atlas.person_has_native_ledger_connection_v1(p_organization_id,p_ledger_id,actor.person_id)
+ AND NOT EXISTS(SELECT 1 FROM atlas.work_item_context_links c
+  WHERE c.organization_id=w.organization_id AND c.work_item_id=w.id
+  AND NOT (c.subject_domain='temporal' AND c.subject_kind='occurrence'))
+ AND ((w.source_object_type='ledger_connected_direct_task'
+   AND w.metadata->>'sourceContract'='ledger_connected_direct_assignment_v1'
+   AND w.metadata->>'createdByPersonId'=actor.person_id::text
+   AND w.metadata->>'nativeLedgerId'=p_ledger_id::text
+   AND w.metadata->>'sourceActionId' LIKE 'composer:%'
+   AND w.stable_key='ledger-direct:'||actor.user_id::text||':'||md5(w.metadata->>'sourceActionId'))
+  OR (w.source_object_type='ledger_work_intake' AND intake.id IS NOT NULL
+   AND intake.submitted_by_person_id=actor.person_id AND intake.source_action_id LIKE 'composer:%'))
+ THEN authored_instructions:=w.instructions; END IF;
+ IF allocation.id IS NOT NULL THEN
+  SELECT coalesce(a.assignee_canonical_person_id,ipr.person_id,om.person_id)
+   INTO resolved_person
+  FROM atlas.work_allocations a
+  LEFT JOIN atlas.organization_memberships om ON om.id=a.assignee_membership_id
+   AND om.organization_id=a.organization_id
+  LEFT JOIN atlas.institutional_person_records ipr
+   ON ipr.id=coalesce(a.assignee_institutional_person_record_id,om.institutional_person_record_id)
+   AND ipr.organization_id=a.organization_id
+  WHERE a.id=allocation.id AND a.organization_id=p_organization_id;
+ END IF;
  RETURN jsonb_build_object('ok',true,'contractVersion','atlas_ledger_work_read_v1',
   'organizationId',p_organization_id,'ledgerId',p_ledger_id,'workItemId',w.id,
-  'title',w.title,'instructions',w.instructions,'workState',w.work_state,
+  'title',w.title,'instructions',authored_instructions,'workState',w.work_state,
   'sourceObjectType',w.source_object_type,'resultContractKey',w.result_contract_key,
   'intakeId',intake.id,'reviewState',intake.review_state,
-  'allocationId',allocation.id,'responsiblePersonId',allocation.assignee_canonical_person_id,
+  'allocationId',allocation.id,'responsiblePersonId',resolved_person,
   'planId',plan.id,'executionDate',plan.planned_service_date,
   'oneCanonicalWorkIdentity',true);
 END
