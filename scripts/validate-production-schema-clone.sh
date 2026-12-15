@@ -3136,11 +3136,11 @@ phase="baseline domain schema lint"
 run_lint baseline
 
 if [ "$signed_titus_person_first_probe" = true ]; then
-  phase="Titus exact existing Course authority source versus clone parity"
+  phase="Titus exact installed Course and Radio authority source versus clone parity"
   [[ "$database_url" == "postgresql://postgres:postgres@127.0.0.1:${local_database_port}/postgres" ]]
   test -z "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}"
-  test "$(git hash-object "$repo_root/scripts/titus-person-first-authority-snapshot.sql")" = 0e51646de815ac68af3893319c070cad9179dbe5
-  test "$(git hash-object "$repo_root/scripts/compare-titus-person-first-authority.py")" = 425444741f958ff64d0b84c60cb04b18f9bccec1
+  test "$(git hash-object "$repo_root/scripts/titus-person-first-authority-snapshot.sql")" = cc35fbdec1cf71dffb743705578e0027034c6262
+  test "$(git hash-object "$repo_root/scripts/compare-titus-person-first-authority.py")" = b3d7370e75503301c54cba91665061947c201da9
   titus_authority_source="$artifacts_dir/titus-authority-source-before.json"
   cmp "$titus_authority_source" "$artifacts_dir/titus-authority-source-after.json"
   titus_authority_snapshot() {
@@ -3681,7 +3681,7 @@ ROLLBACK;
 SQL
 fi
 
-# Keep the exact integrated postconditions. Record individual Course authority facts before them.
+# Keep the exact integrated postconditions. Record the fixed installed operation authority facts before them.
 if [ "$signed_titus_person_first_probe" = true ]; then
   phase="Titus post-candidate authority readback"
   titus_authority_snapshot after-candidate
