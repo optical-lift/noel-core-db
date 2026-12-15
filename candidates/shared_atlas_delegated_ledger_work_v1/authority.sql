@@ -311,4 +311,79 @@ BEGIN
  THEN RAISE EXCEPTION 'Peer metadata or source drift'; END IF;
 END
 $peer_patch$;
+
+-- Signed settings discovery only. Never exposes other principals' grants or
+-- personnel. Lost root/seat/anchor does not hide a previously issued grant.
+CREATE FUNCTION public.shared_atlas_ledger_work_status_self_v1()
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='pg_catalog'
+AS $body$
+DECLARE u uuid:=atlas.require_private_carrier_signed_user_v1();
+ p atlas.principals%ROWTYPE; carrier atlas.delegated_agent_carriers%ROWTYPE;
+ anchors uuid[]; anchor uuid; lid uuid; ctx record; eligible boolean;
+ ids uuid[]; gid uuid; state text; lname text; oname text; org uuid;
+ items jsonb:='[]'::jsonb;
+BEGIN
+ SELECT * INTO STRICT p FROM atlas.principals WHERE user_id=u AND status='active';
+ SELECT * INTO STRICT carrier FROM atlas.delegated_agent_carriers c
+ WHERE c.stable_key='chatgpt_atlas_private' AND c.provider_key='openai'
+ AND c.carrier_kind='ai_agent' AND c.status='active'
+ AND c.metadata->>'ownerPrincipalId'=p.id::text
+ AND c.metadata->>'pluginId'='plugin_asdk_app_sites_4c5c75d7fb808191a0f80e42ba2ce6e1';
+ SELECT array_agg(a.id) INTO anchors FROM atlas.delegated_agent_authorizations a
+ WHERE a.carrier_id=carrier.id AND a.principal_id=p.id
+ AND atlas.operational_connection_anchor_current_v1(a.id);
+ IF cardinality(anchors)=1 THEN anchor:=anchors[1]; END IF;
+ FOR lid IN
+  SELECT s.ledger_id FROM ledger.seats s WHERE s.person_entity_id=p.person_id
+   AND s.seat_state='active' AND s.ended_at IS NULL
+  UNION
+  SELECT g.ledger_id FROM atlas.delegated_agent_authorizations g
+   WHERE g.carrier_id=carrier.id AND g.principal_id=p.id AND g.created_by_user_id=u
+   AND g.ledger_id IS NOT NULL AND g.authorization_state='active'
+   AND (g.ends_at IS NULL OR g.ends_at>now())
+   AND atlas.operational_ledger_work_peer_shape_v1(g)
+ LOOP
+  eligible:=false;lname:=NULL;oname:=NULL;org:=NULL;gid:=NULL;
+  BEGIN
+   SELECT * INTO STRICT ctx FROM atlas.operational_ledger_work_context_v1(u,p.id,lid);
+   SELECT l.name INTO STRICT lname FROM atlas.ledgers l WHERE l.id=lid AND l.status='active';
+   SELECT o.name INTO STRICT oname FROM atlas.organizations o
+    WHERE o.id=ctx.organization_id AND o.status='active';
+   eligible:=true;org:=ctx.organization_id;
+  EXCEPTION WHEN insufficient_privilege OR no_data_found OR too_many_rows THEN
+   eligible:=false;lname:=NULL;oname:=NULL;org:=NULL;
+  END;
+  SELECT array_agg(g.id ORDER BY g.id) INTO ids
+   FROM atlas.delegated_agent_authorizations g
+   WHERE g.carrier_id=carrier.id AND g.principal_id=p.id AND g.created_by_user_id=u
+   AND g.ledger_id=lid AND g.authorization_state='active'
+   AND (g.ends_at IS NULL OR g.ends_at>now())
+   AND atlas.operational_ledger_work_peer_shape_v1(g);
+  IF NOT eligible AND coalesce(cardinality(ids),0)=0 THEN CONTINUE; END IF;
+  IF coalesce(cardinality(ids),0)=0 THEN
+   state:=CASE WHEN eligible AND anchor IS NOT NULL AND NOT EXISTS(
+    SELECT 1 FROM atlas.delegated_agent_authorizations g
+    WHERE g.carrier_id=carrier.id AND g.principal_id=p.id AND g.ledger_id=lid
+    AND g.authorization_state='active' AND (g.ends_at IS NULL OR g.ends_at>now())
+    AND g.allowed_command_keys&&atlas.operational_ledger_work_commands_v1()
+   ) THEN 'not_authorized' ELSE 'unavailable' END;
+  ELSIF cardinality(ids)=1 THEN
+   gid:=ids[1];
+   state:=CASE WHEN eligible AND anchor IS NOT NULL AND
+    atlas.operational_ledger_work_grant_current_v1(gid,anchor)
+    THEN 'authorized' ELSE 'unavailable' END;
+  ELSE state:='unavailable'; END IF;
+  items:=items||jsonb_build_array(jsonb_build_object(
+   'ledgerId',lid,'ledgerName',lname,'organizationId',org,'organizationName',oname,
+   'eligible',eligible,'state',state,'authorizationIds',to_jsonb(coalesce(ids,ARRAY[]::uuid[]))));
+ END LOOP;
+ RETURN jsonb_build_object('contractVersion','atlas_ledger_work_status_v1',
+  'anchorId',anchor,'items',items);
+EXCEPTION WHEN no_data_found OR too_many_rows THEN
+ RAISE EXCEPTION 'Unique signed owner authority required' USING ERRCODE='42501';
+END
+$body$;
+REVOKE ALL ON FUNCTION public.shared_atlas_ledger_work_status_self_v1()
+ FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.shared_atlas_ledger_work_status_self_v1() TO authenticated;
 COMMIT;
