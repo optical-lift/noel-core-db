@@ -881,14 +881,19 @@ if [ "$version" = 20261214185219 ] || [[ "$(basename "$candidate_migration")" =~
 fi
 
 # Exact completed-original publication candidate on installed intake and Radio.
-if [ "$version" = 20261215025717 ] || [ "$version" = 20261215153947 ] || [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_(shared_titus_person_first_clone_only_v1|shared_titus_ordinary_audio_clone_only_v1|shared_titus_personal_audio_attachments_clone_only_v1)[.]sql$ ]]; then
+if [ "$version" = 20261215025717 ] || [ "$version" = 20261215153947 ] || [ "$version" = 20261215180052 ] || [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_(shared_titus_person_first_clone_only_v1|shared_titus_ordinary_audio_clone_only_v1|shared_titus_personal_audio_attachments_clone_only_v1)[.]sql$ ]]; then
   phase="Person-first exact source and media preflight"
   completed_root="$repo_root/candidate"
   radio_worker_root="$repo_root/radio-worker-proof"
   personal_candidate_pin=9ad770c5628bfa4904da2c0bb32b3d35bf237940
   personal_post_pin=f2d4872647df558a14ed2ff75683316c9415e2a6
-  if [ "$(basename "$candidate_migration")" = "${version}_shared_titus_personal_audio_attachments_clone_only_v1.sql" ]; then
-    test "$(git -C "$completed_root" rev-parse HEAD)" = d2bfc379d26d11b8efdc667bf1e6ca59db699368
+  if [ "$version" = 20261215180052 ] || [ "$(basename "$candidate_migration")" = "${version}_shared_titus_personal_audio_attachments_clone_only_v1.sql" ]; then
+    if [ "$version" = 20261215180052 ]; then
+      test "$(basename "$candidate_migration")" = "${version}_shared_titus_radio_personal_audio_attachments_v1.sql"
+      test "$(git -C "$completed_root" rev-parse HEAD)" = 830a7a320523d3ba29455b902ab8a90a2fc5f604
+    else
+      test "$(git -C "$completed_root" rev-parse HEAD)" = d2bfc379d26d11b8efdc667bf1e6ca59db699368
+    fi
     test "$(git hash-object "$completed_root/candidates/titus_radio_personal_audio_attachments_v1/candidate.sql")" = 8a35644b603c1140471e5568c7c82c302fcfef89
     test "$(git hash-object "$completed_root/candidates/titus_radio_personal_audio_attachments_v1/postconditions.sql")" = 96c021fd9d18cf29cdff09bcb735aa363a3eceb1
     test "$(git hash-object "$completed_root/scripts/verify-titus-personal-audio-attachments-signed.py")" = 92b983ca4b0da5cfeedccf5ceb79467cc4a8be1b
