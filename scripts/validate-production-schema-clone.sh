@@ -3136,6 +3136,24 @@ phase="baseline domain schema lint"
 run_lint baseline
 
 if [ "$signed_titus_person_first_probe" = true ]; then
+  phase="Titus exact existing Course authority source versus clone parity"
+  [[ "$database_url" == "postgresql://postgres:postgres@127.0.0.1:${local_database_port}/postgres" ]]
+  test -z "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}"
+  test "$(git hash-object "$repo_root/scripts/titus-person-first-authority-snapshot.sql")" = 0e51646de815ac68af3893319c070cad9179dbe5
+  test "$(git hash-object "$repo_root/scripts/compare-titus-person-first-authority.py")" = 425444741f958ff64d0b84c60cb04b18f9bccec1
+  titus_authority_source="$artifacts_dir/titus-authority-source-before.json"
+  cmp "$titus_authority_source" "$artifacts_dir/titus-authority-source-after.json"
+  titus_authority_snapshot() {
+    psql "$database_url" -X -qAt -v ON_ERROR_STOP=1 \
+      -f "$repo_root/scripts/titus-person-first-authority-snapshot.sql" >"$artifacts_dir/titus-authority-$1.json"
+  }
+  titus_authority_snapshot restored
+  python3 "$repo_root/scripts/compare-titus-person-first-authority.py" "$titus_authority_source" \
+    "$artifacts_dir/titus-authority-restored.json" before >"$artifacts_dir/titus-authority-local-repair.sql" 2>"$artifacts_dir/titus-authority-compare.log"
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$artifacts_dir/titus-authority-local-repair.sql" >"$artifacts_dir/titus-authority-local-repair.log" 2>&1
+  titus_authority_snapshot parity
+  python3 "$repo_root/scripts/compare-titus-person-first-authority.py" "$titus_authority_source" \
+    "$artifacts_dir/titus-authority-parity.json" parity >>"$artifacts_dir/titus-authority-compare.log" 2>&1
   restore_radio_completed_intake_storage_parity
   phase="restore exact released completed publication Storage read policies"
   released_publication="$repo_root/supabase/migrations/20261214210410_shared_radio_completed_publication_v1.sql"
@@ -3661,6 +3679,14 @@ WHERE p.oid IN ('public.neim_musician_self_read_v1()'::regprocedure,
 AND r.rolname IN ('anon','authenticated','service_role');
 ROLLBACK;
 SQL
+fi
+
+# Keep the exact integrated postconditions. Record individual Course authority facts before them.
+if [ "$signed_titus_person_first_probe" = true ]; then
+  phase="Titus post-candidate authority readback"
+  titus_authority_snapshot after-candidate
+  python3 "$repo_root/scripts/compare-titus-person-first-authority.py" "$titus_authority_source" \
+    "$artifacts_dir/titus-authority-after-candidate.json" post >"$artifacts_dir/titus-authority-post-check.log" 2>&1
 fi
 
 phase="candidate migration postconditions"
