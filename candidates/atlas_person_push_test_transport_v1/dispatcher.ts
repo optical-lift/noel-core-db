@@ -1,5 +1,4 @@
 // Held source candidate only. Do not deploy or connect to legacy cron.
-import webpush from "npm:web-push@3.6.7";
 import { createClient } from "npm:@supabase/supabase-js@2.57.4";
 
 const version = "atlas_person_push_test_v1";
@@ -12,7 +11,8 @@ function providerStatus(error: unknown): number | null {
   const n = (error as {statusCode?: unknown}).statusCode;
   return typeof n === "number" && Number.isInteger(n) && n >= 100 && n <= 599 ? n : null;
 }
-export function makeHandler(deps: {send: typeof webpush.sendNotification; fetch: typeof fetch; env: (key: string) => string | undefined}) {
+type Send = (subscription:{endpoint:string;keys:{p256dh:string;auth:string}},payload:string,options:{vapidDetails:{subject:string;publicKey:string;privateKey:string};TTL:number;urgency:"normal";timeout:number})=>Promise<unknown>;
+export function makeHandler(deps: {send: Send; fetch: typeof fetch; env: (key: string) => string | undefined}) {
 return async (request: Request): Promise<Response> => {
  try {
   if (request.method !== "POST") return failure(405);
@@ -81,4 +81,3 @@ return async (request: Request): Promise<Response> => {
 };
 }
 
-if (import.meta.main) Deno.serve(makeHandler({send:webpush.sendNotification.bind(webpush),fetch:globalThis.fetch.bind(globalThis),env:(key)=>Deno.env.get(key)}));
