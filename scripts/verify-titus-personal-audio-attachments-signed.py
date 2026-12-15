@@ -150,8 +150,8 @@ def main():
     require(blob(ROOT/"candidates/titus_radio_ordinary_personal_audio_v1/postconditions.sql")=="d9624bd2d70cabb32c0f8ad96ea45ad8795b40a8","exact ordinary postconditions required")
     require(blob(ROOT/"candidates/radio_completed_intake_v1/candidate.sql")==CANDIDATE,"exact completed intake source required")
     require(blob(ROOT/"candidates/radio_completed_publication_v1/candidate.sql")=="a45d80771e06f31152fc2f6f910c92442962bd14","exact completed publication candidate required")
-    require(blob(ROOT/"candidates/titus_radio_personal_audio_attachments_v1/candidate.sql")=="791d2e3d63d762e0dbb4194127b8160c8ddc8d3a","exact attachment intake source required")
-    require(blob(ROOT/"candidates/titus_radio_personal_audio_attachments_v1/postconditions.sql")=="303b0d061ca20ac55933d6117b93ebb565483450","exact attachment postconditions required")
+    require(blob(ROOT/"candidates/titus_radio_personal_audio_attachments_v1/candidate.sql")=="8a35644b603c1140471e5568c7c82c302fcfef89","exact attachment intake source required")
+    require(blob(ROOT/"candidates/titus_radio_personal_audio_attachments_v1/postconditions.sql")=="96c021fd9d18cf29cdff09bcb735aa363a3eceb1","exact attachment postconditions required")
     root=a.worker_source_root.resolve()
     for name,pin in PINS.items():
         require(blob(root/NATIVE/name)==pin,"native witness pin mismatch")

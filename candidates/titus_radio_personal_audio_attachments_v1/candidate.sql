@@ -1,4 +1,46 @@
 BEGIN;
+-- Refuse drift in the previously installed original declaration before modifying it.
+DO $declaration_preimage$
+BEGIN
+ IF (SELECT p.prosrc FROM pg_proc p WHERE p.oid='public.titus_radio_declare_personal_original_self_api_v1(uuid,uuid,boolean)'::regprocedure) IS DISTINCT FROM $expected_declaration_body$
+DECLARE i titus.radio_completed_production_intakes_v1%ROWTYPE;
+ d titus.radio_personal_original_declarations_v1%ROWTYPE; digest text;
+ w uuid; e uuid; m uuid; binding jsonb;
+BEGIN
+ IF p_intake_id IS NULL OR p_request_id IS NULL OR p_confirm_original IS DISTINCT FROM true
+ THEN RAISE EXCEPTION 'explicit original-work declaration required' USING ERRCODE='22023'; END IF;
+ PERFORM titus.require_completed_intake_session_v1();
+ i:=titus.radio_completed_intake_current_self_v1(p_intake_id);
+ IF i.ledger_id IS NOT NULL OR i.institution_id IS NOT NULL OR i.responsibility_id IS NOT NULL
+ THEN RAISE EXCEPTION 'personal original intake required' USING ERRCODE='42501'; END IF;
+ PERFORM 1 FROM titus.radio_completed_production_intakes_v1 WHERE intake_id=p_intake_id FOR UPDATE;
+ digest:=titus.radio_completed_package_digest_v1(p_intake_id);
+ IF digest IS NULL THEN RAISE EXCEPTION 'verified originals required' USING ERRCODE='23514'; END IF;
+ SELECT * INTO d FROM titus.radio_personal_original_declarations_v1 WHERE intake_id=p_intake_id;
+ IF d.intake_id IS NOT NULL THEN
+  IF d.person_id IS DISTINCT FROM i.actor_id OR d.request_id IS DISTINCT FROM p_request_id OR d.package_sha256 IS DISTINCT FROM digest
+  THEN RAISE EXCEPTION 'conflicting original declaration' USING ERRCODE='23505'; END IF;
+  w:=d.work_id; e:=d.expression_id; m:=d.manifestation_id;
+ ELSE
+  w:=gen_random_uuid(); e:=gen_random_uuid(); m:=gen_random_uuid();
+  INSERT INTO wnph.historical_works(id,canonical_key,canonical_label,work_type,status)
+   VALUES(w,'titus-original:'||w::text,i.title,'original_production','established');
+  INSERT INTO wnph.expressions(id,canonical_key,work_id,expression_type,status)
+   VALUES(e,'titus-expression:'||e::text,w,'completed_production','established');
+  INSERT INTO wnph.manifestations(id,canonical_key,format_statement,status)
+   VALUES(m,'titus-edition:'||m::text,'Completed digital production','established');
+  INSERT INTO wnph.expression_manifestations(expression_id,manifestation_id,relationship_type,status)
+   VALUES(e,m,'embodied_in','established');
+  INSERT INTO titus.radio_personal_original_declarations_v1(intake_id,person_id,work_id,expression_id,manifestation_id,package_sha256,request_id,declaration_text)
+   VALUES(p_intake_id,i.actor_id,w,e,m,digest,p_request_id,'I created this original work and have authority to share this edition privately, including its included material.');
+ END IF;
+ binding:=public.titus_radio_bind_completed_production_self_api_v1(p_intake_id,w,e,m,p_request_id);
+ RETURN jsonb_build_object('contractVersion','titus_personal_original_declaration_v1','intakeId',p_intake_id,
+ 'personId',i.actor_id,'workId',w,'expressionId',e,'editionId',m,'bindingId',binding->>'bindingId',
+ 'packageSha256',digest,'alreadyExists',d.intake_id IS NOT NULL,'publicationApproved',false);
+END $expected_declaration_body$
+ THEN RAISE EXCEPTION 'installed original declaration source differs from accepted Person-first baseline'; END IF;
+END $declaration_preimage$;
 -- Extend released personal-only exact manifest with independent optional cover and PDF.
 -- Existing signed custody, receipt, rights and institution rules unchanged.
 CREATE OR REPLACE FUNCTION titus.validate_radio_ordinary_personal_manifest_v1(p_manifest jsonb)

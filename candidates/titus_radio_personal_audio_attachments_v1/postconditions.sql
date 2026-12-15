@@ -58,3 +58,13 @@ BEGIN
  OR NOT has_function_privilege('authenticated','public.titus_radio_prepare_personal_media_revision_self_api_v1(uuid,uuid,jsonb)','EXECUTE')
  THEN RAISE EXCEPTION 'media revision authority drift'; END IF;
 END $revision_acl$;
+
+DO $revision_original_acl$
+BEGIN
+ IF has_function_privilege('anon','public.titus_radio_declare_personal_original_self_api_v1(uuid,uuid,boolean)','EXECUTE')
+ OR has_function_privilege('service_role','public.titus_radio_declare_personal_original_self_api_v1(uuid,uuid,boolean)','EXECUTE')
+ OR NOT has_function_privilege('authenticated','public.titus_radio_declare_personal_original_self_api_v1(uuid,uuid,boolean)','EXECUTE')
+ OR has_function_privilege('authenticated','titus.radio_personal_presentation_v1(uuid,uuid)','EXECUTE')
+ OR has_function_privilege('authenticated','titus.validate_radio_ordinary_personal_manifest_v1(jsonb)','EXECUTE')
+ THEN RAISE EXCEPTION 'original declaration or internal presentation authority drift'; END IF;
+END $revision_original_acl$;
