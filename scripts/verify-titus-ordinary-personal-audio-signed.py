@@ -78,7 +78,14 @@ def require_signed_read_denial(send, diagnostic, pause):
     successful read or unexpected response. Emit only sanitized diagnostics.
     """
     for attempt in range(3):
-        status,body=send()
+        try:
+            status,body=send()
+        except TimeoutError:
+            if attempt==2:
+                raise
+            print("Retrying identical signed GET after timeout",flush=True)
+            pause(2**attempt)
+            continue
         if status in (400,401,403,404):
             return status
         if status not in (500,502,503,504):
