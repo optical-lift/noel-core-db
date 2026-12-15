@@ -33,6 +33,7 @@ BEGIN
     -- expose them merely because the actor can read Work identity.
     PERFORM atlas.pilot_or_legacy_work_operation_actor_internal_v1(p_organization_id,p_ledger_id,'work.result.read',false);
   ELSE
+    IF atlas.is_institutional_pilot_routing_internal_v1(p_organization_id,p_ledger_id) THEN RAISE EXCEPTION 'Pilot requires exact operational read' USING ERRCODE='42501'; END IF;
     v_actor_person_id := atlas.company_work_native_ledger_owner_self_v1(
       p_organization_id, p_ledger_id
     );
@@ -432,6 +433,7 @@ begin
     END IF;
     v_owner:=atlas.pilot_or_legacy_work_operation_actor_internal_v1(p_organization_id,p_ledger_id,'work.read',false);
   ELSE
+    IF atlas.is_institutional_pilot_routing_internal_v1(p_organization_id,p_ledger_id) THEN RAISE EXCEPTION 'Pilot requires exact operational read' USING ERRCODE='42501'; END IF;
     v_owner:=atlas.company_work_native_ledger_owner_self_v1(
       p_organization_id,p_ledger_id);
   END IF;
