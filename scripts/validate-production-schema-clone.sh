@@ -374,6 +374,7 @@ signed_native_standing_work_probe=false
 signed_program_author_probe=false
 signed_universal_program_probe=false
 signed_program_author_notes_probe=false
+signed_person_push_test_probe=false
 signed_program_source_identity_probe=false
 signed_universal_original_work_probe=false
 signed_household_original_repair_probe=false
@@ -2332,6 +2333,16 @@ if [ "$lane" = "atlas" ] &&
   signed_program_author_notes_probe=true
 fi
 
+# Signed Person-owned push diagnostic: exact Atlas migration only.
+if [ "$lane" = "atlas" ] &&
+   [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_atlas_person_push_test_transport_v1[.]sql$ ]]; then
+  if [ -z "$candidate_fixture" ] || [ -z "$candidate_validation" ]; then
+    echo "Person push diagnostic signed proof requires fictional fixture and postconditions." >&2
+    exit 2
+  fi
+  signed_person_push_test_probe=true
+fi
+
 # Signed source identity proof on an isolated clone; never against production.
 if [ "$lane" = "atlas" ] &&
    [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_atlas_universal_program_source_identity_v1[.]sql$ ]]; then
@@ -2541,6 +2552,7 @@ while [ "$startup_attempt" -le "$startup_max_attempts" ]; do
        [ "$signed_program_author_probe" = true ] ||
        [ "$signed_universal_program_probe" = true ] ||
        [ "$signed_program_author_notes_probe" = true ] ||
+       [ "$signed_person_push_test_probe" = true ] ||
        [ "$signed_program_source_identity_probe" = true ] ||
        [ "$signed_household_lifecycle_probe" = true ] ||
        [ "$signed_household_renewal_initial_probe" = true ] ||
@@ -4530,6 +4542,15 @@ if [ "$signed_program_author_notes_probe" = true ]; then
     >"$artifacts_dir/signed-program-author-notes.log" 2>&1
 fi
 
+if [ "$signed_person_push_test_probe" = true ]; then
+  phase="genuine signed Person push diagnostic owner, outsider and receipt matrix"
+  python3 "$repo_root/scripts/validate-atlas-person-push-test-signed-http.py" \
+    --db-url "$database_url" \
+    --output "$artifacts_dir/signed-person-push-test-summary.txt" \
+    >"$artifacts_dir/signed-person-push-test.log" 2>&1
+  test "$(cat "$artifacts_dir/signed-person-push-test-summary.txt")" = 'PASS local signed Person push diagnostic authorization, replay, exclusive claim, receipt, revoke and legacy isolation; no actual push sent.'
+fi
+
 if [ "$signed_program_source_identity_probe" = true ]; then
   phase="signed local Program source identity/duplicate/fork/revocation matrix"
   python3 "$repo_root/scripts/validate-atlas-program-source-identity-signed-http.py" \
@@ -4967,6 +4988,9 @@ if [ "$signed_universal_program_probe" = true ]; then
 fi
 if [ "$signed_program_author_notes_probe" = true ]; then
   printf '\nSIGNED author Program margin notes: independent genuine GoTrue sessions, private source anchors, append-only note history, denied cross-owner/anonymous/unbound access and revoked entitlement verified in disposable clone.\n' >> "$artifacts_dir/summary.md"
+fi
+if [ "$signed_person_push_test_probe" = true ]; then
+  printf '\nSIGNED Person push diagnostic: separate genuine local GoTrue sessions, recipient isolation, exclusive claim, receipt, revoke and legacy invariance passed; no actual push sent.\n' >> "$artifacts_dir/summary.md"
 fi
 if [ "$signed_atlas_proper_inventory_probe" = true ]; then
   printf '\nSIGNED Atlas Proper discovery: real local operator, ordinary Principal, outsider, anonymous and revoked GoTrue sessions; no original source material or canonical mutation.\n' >> "$artifacts_dir/summary.md"
