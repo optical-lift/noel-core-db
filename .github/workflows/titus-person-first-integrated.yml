@@ -1,0 +1,41 @@
+name: Titus Person-first integrated source
+on:
+  pull_request:
+    paths:
+      - 'candidates/titus_person_first_integrated_v1/**'
+      - 'scripts/check-titus-person-first-assembly.py'
+      - 'scripts/verify-titus-person-first-signed.py'
+      - '.github/workflows/titus-person-first-integrated.yml'
+permissions:
+  contents: read
+jobs:
+  assembly:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fictional-test-only
+          POSTGRES_DB: titus_test
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify exact ordered SQL and compile signed witness
+        run: |
+          python3 scripts/check-titus-person-first-assembly.py
+          python3 -m py_compile scripts/verify-titus-person-first-signed.py
+      - name: Re-run every component behavior fixture on a fresh database
+        env:
+          PGPASSWORD: fictional-test-only
+        run: |
+          set -euo pipefail
+          for fixture in tests/test_radio_person_first_establishment.sql tests/test_titus_personal_human_authoring.sql tests/test_radio_personal_production_intake.sql tests/test_radio_personal_original_correspondence.sql tests/test_radio_personal_publication.sql tests/test_radio_personal_subscription_listener.sql tests/test_titus_signed_place_collection.sql; do
+            echo "Fixture: $fixture"
+            # Roles are cluster-wide and each fixture creates its own exact roles.
+            psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'DROP DATABASE IF EXISTS titus_test WITH (FORCE)' -c 'DROP ROLE IF EXISTS anon,authenticated,service_role' -c 'CREATE DATABASE titus_test'
+            psql -h 127.0.0.1 -U postgres -d titus_test -v ON_ERROR_STOP=1 -f "$fixture"
+          done
