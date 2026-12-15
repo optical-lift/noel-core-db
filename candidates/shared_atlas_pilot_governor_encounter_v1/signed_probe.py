@@ -38,6 +38,38 @@ def main():
  read_args=dict(root,p_scope="pilot_native_ledger",p_limit=100,p_after_work_item_id=None)
  people_args=dict(root,p_limit=100,p_after_person_id=None)
  standing="native_ledger_standing_scopes_self_api_v1"
+ # The private common resolver is independent of sponsor status. The public
+ # pilot admission adapter must still reject every nonsponsor, even one
+ # with an explicitly established fictional relation of its own.
+ worker_person=sql(db,f"select person_entity_id from reality.auth_person_bindings where auth_user_id='{wc['sub']}' and binding_state='active' and retired_at is null")
+ check(bool(re.fullmatch(r"[0-9a-f-]{36}",worker_person)) and worker_person!=person,"Distinct fictional connected Person")
+ def common(actor,op,scope_expr=None,organization=org,ledger=lid):
+  scope_expr=scope_expr or f"(select scope from reality.responsibility_relations where id='{relation}')"
+  return sql(db,f"select coalesce(atlas.native_ledger_operation_relation_internal_v1('{organization}','{ledger}','{actor}','{op}','institutional_pilot_operations',{scope_expr})::text,'')")
+ for op in ("ledger.connection.propose","ledger.connection.withdraw","work.standing.propose","work.standing.revoke","work.create","work.assign","work.read","work.comment.read","work.comment.write","work.result.read"):
+  check(common(person,op)==relation,"Common resolver lost exact existing operation: "+op)
+  check(sql(db,f"select atlas.pilot_operation_relation_internal_v1('{org}','{lid}','{person}','{op}')")==relation,"Pilot adapter lost exact operation: "+op)
+ check(common(person,"work.read","'{}'::jsonb")=="","Missing exact route scope")
+ check(common(person,"work.read",f"(select scope||jsonb_build_object('boundaryKey','wrong') from reality.responsibility_relations where id='{relation}')")=="","Wrong boundary")
+ check(common(person,"work.read",organization=str(uuid.uuid4()))=="","Wrong routing organization")
+ check(common(person,"work.read",ledger=str(uuid.uuid4()))=="","Wrong Ledger")
+ check(common(person,"finance.purchase")=="","Unlisted operation")
+ check(common(worker_person,"work.read")=="","Seat alone is not authority")
+ other=str(uuid.uuid4())
+ sql(db,f"""insert into reality.responsibility_relations(id,carrier_person_entity_id,responsibility_key,title,jurisdiction_kind,jurisdiction_entity_id,permitted_operations,scope,establishment_kind,establishment_basis)
+ select '{other}','{worker_person}',responsibility_key,'Fictional independent operational responsibility',jurisdiction_kind,jurisdiction_entity_id,array['work.read'],scope,'clone_fixture',jsonb_build_object('fixtureOnly',true)
+ from reality.responsibility_relations where id='{relation}'""")
+ try:
+  check(common(worker_person,"work.read")==other,"Universal resolver must recognize independently established relation")
+  check(common(worker_person,"work.assign")=="","Independent read is not assignment")
+  check(sql(db,f"select coalesce(atlas.pilot_operation_relation_internal_v1('{org}','{lid}','{worker_person}','work.read')::text,'')")=="","Pilot admission must still deny nonsponsor")
+  deny(api,key,worker,people,people_args)
+  deny(api,key,worker,read,read_args)
+  deny(api,key,worker,management,root)
+  sql(db,f"update reality.responsibility_relations set relation_state='paused' where id='{other}'")
+  check(common(worker_person,"work.read")=="","Paused independent relation")
+ finally:
+  sql(db,f"delete from reality.responsibility_relations where id='{other}'")
  rows=yes(api,key,manager,people,people_args)
  check(rows.get("authorityKind")=="institutional_pilot_operational_read" and rows.get("standingAssignmentPermitted") is True and rows.get("viewerPersonId")==person,"Exact operational roster")
  check(len(rows["items"])==3,"Only three fictional pilot participants")
