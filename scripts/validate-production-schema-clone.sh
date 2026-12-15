@@ -879,13 +879,18 @@ if [ "$version" = 20261214185219 ] || [[ "$(basename "$candidate_migration")" =~
 fi
 
 # Exact completed-original publication candidate on installed intake and Radio.
-if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_titus_person_first_clone_only_v1[.]sql$ ]]; then
+if [ "$version" = 20261215025717 ] || [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_titus_person_first_clone_only_v1[.]sql$ ]]; then
   phase="Person-first exact source and media preflight"
   completed_root="$repo_root/candidate"
   radio_worker_root="$repo_root/radio-worker-proof"
+  if [ "$version" = 20261215025717 ]; then
+    test "$(basename "$candidate_migration")" = "${version}_shared_titus_person_first_integrated_v1.sql"
+    test "$(git -C "$completed_root" rev-parse HEAD)" = 0b5c14e3aee95315d00341d55c48fbd50cd76609
+  else
+    test "$(basename "$candidate_migration")" = "${version}_shared_titus_person_first_clone_only_v1.sql"
+    test "$(git -C "$completed_root" rev-parse HEAD)" = 6657188ba6be652ce13ce90de9d0e1497537898c
+  fi
   if [ "$lane" != shared ] ||
-     [ "$(basename "$candidate_migration")" != "${version}_shared_titus_person_first_clone_only_v1.sql" ] ||
-     [ "$(git -C "$completed_root" rev-parse HEAD)" != "6657188ba6be652ce13ce90de9d0e1497537898c" ] ||
      [ "$(git -C "$radio_worker_root" rev-parse HEAD)" != 9a39d1539ce8643798396b32f81e391497bc38e9 ] ||
      [ -n "$candidate_fixture" ] || [ -z "$candidate_validation" ] ||
      [ "$(git hash-object "$candidate_migration")" != 9ad770c5628bfa4904da2c0bb32b3d35bf237940 ] ||
