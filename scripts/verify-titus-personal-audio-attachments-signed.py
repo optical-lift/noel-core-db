@@ -149,8 +149,8 @@ def main():
     require(blob(ROOT/"candidates/titus_radio_ordinary_personal_audio_v1/postconditions.sql")=="d9624bd2d70cabb32c0f8ad96ea45ad8795b40a8","exact ordinary postconditions required")
     require(blob(ROOT/"candidates/radio_completed_intake_v1/candidate.sql")==CANDIDATE,"exact completed intake source required")
     require(blob(ROOT/"candidates/radio_completed_publication_v1/candidate.sql")=="a45d80771e06f31152fc2f6f910c92442962bd14","exact completed publication candidate required")
-    require(blob(ROOT/"candidates/titus_radio_personal_audio_attachments_v1/candidate.sql")=="fe8b98834ec6803757c3e97ce26750e4d524869c","exact attachment intake source required")
-    require(blob(ROOT/"candidates/titus_radio_personal_audio_attachments_v1/postconditions.sql")=="bc113b363d1ca6a2533954515cd86f18ad1e4b49","exact attachment postconditions required")
+    require(blob(ROOT/"candidates/titus_radio_personal_audio_attachments_v1/candidate.sql")=="588f14b17ff61c00917df3ca9c78b14d3c0e6bf9","exact attachment intake source required")
+    require(blob(ROOT/"candidates/titus_radio_personal_audio_attachments_v1/postconditions.sql")=="e8504f5d3e775755215b15e06172907c051ee301","exact attachment postconditions required")
     root=a.worker_source_root.resolve()
     for name,pin in PINS.items():
         require(blob(root/NATIVE/name)==pin,"native witness pin mismatch")
@@ -362,6 +362,15 @@ def main():
         publication_request={**fields,"p_request_id":probe.uid()}
         published=cmd("publisher-a","publish_edition",publication_request)
         pid=published["publicationId"]
+        def register(role="publisher-a",state=None):
+            return signed(role,"titus_radio_personal_program_workspace_self_api_v1",{"p_program_id":program},state)
+        owner_register=register()
+        require(owner_register["personId"]==owner and owner_register["programId"]==program,"exact owned program register")
+        require(any(row["publicationId"]==pid and row["state"]=="published" for row in owner_register["publications"]),"published recording in owner register")
+        require(all(row["intakeId"]!=intake for row in owner_register["privateProductions"]),"published production not mislabeled draft")
+        register("listener","42501")
+        register("publisher-b","42501")
+        register("outsider","42501")
         replay=cmd("publisher-a","publish_edition",publication_request)
         require(published["published"] is True and replay["publicationId"]==pid
             and replay["alreadyPublished"] is True,"explicit publication replay")
@@ -381,7 +390,9 @@ def main():
             return cmd("listener","accept_subscription",dict(p_offer_id=offer,p_request_id=probe.uid()))["subscriptionId"]
         offer=subscribe(program)
         denied("listener")
+        require(any(row["offerId"]==offer and row["state"]=="invited" for row in register()["invitations"]),"pending invitation register")
         sub=accept(offer)
+        require(any(row["offerId"]==offer and row["state"]=="subscribed" for row in register()["invitations"]),"accepted subscription register")
         # Establish the stream independently of catalog and reject absent companion.
         # A readable MP3 must not disappear merely because no PDF exists.
         primary=cmd("listener","authorize_playback",pubreq)
@@ -468,6 +479,7 @@ def main():
         accept(subscribe(program))
         require(catalog("listener")=={pid},"independent station subscription")
         rights("revoke",right)
+        require(any(row["publicationId"]==pid and row["state"]=="withdrawn" for row in register()["publications"]),"withdrawal recorded in owner register")
         denied("listener")
         for sid,path in permits.items():
             cmd("listener","completed_publication_asset",{**pubreq,"p_slot_id":sid},"42501")

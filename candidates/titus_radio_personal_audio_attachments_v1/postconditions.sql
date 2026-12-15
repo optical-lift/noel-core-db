@@ -21,3 +21,11 @@ BEGIN
  OR NOT has_function_privilege('authenticated','public.titus_radio_prepare_completed_intake_self_api_v1(uuid,uuid,text,jsonb)','EXECUTE')
  THEN RAISE EXCEPTION 'personal package authority drift'; END IF;
 END $check$;
+
+DO $workspace_acl$
+BEGIN
+ IF has_function_privilege('anon','public.titus_radio_personal_program_workspace_self_api_v1(uuid)','EXECUTE')
+ OR has_function_privilege('service_role','public.titus_radio_personal_program_workspace_self_api_v1(uuid)','EXECUTE')
+ OR NOT has_function_privilege('authenticated','public.titus_radio_personal_program_workspace_self_api_v1(uuid)','EXECUTE')
+ THEN RAISE EXCEPTION 'personal workspace authority drift'; END IF;
+END $workspace_acl$;

@@ -252,4 +252,91 @@ BEGIN
  RETURN jsonb_build_object('contractVersion','titus_radio_catalog_v1','personId',actor,'publications',rows);
 END $catalog$;
 
+
+-- Owner-only register over existing originals, publications and invitation
+-- receipts. A private production is account-wide until actually published.
+-- No subscriber playback authority or new membership is conveyed.
+CREATE FUNCTION public.titus_radio_personal_program_workspace_self_api_v1(p_program_id uuid)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path TO pg_catalog AS $program_workspace$
+DECLARE actor uuid; station uuid; at_time timestamptz:=clock_timestamp();
+ drafts jsonb; publications jsonb; subscribers jsonb; total bigint;
+BEGIN
+ actor:=(titus.require_radio_completed_intake_self_v1(NULL)->>'personId')::uuid;
+ SELECT st.station_id INTO station FROM titus.radio_programs_v1 p
+ JOIN titus.radio_stations_v1 st ON st.station_id=p.station_id
+ WHERE p.program_id=p_program_id AND st.ledger_id IS NULL AND st.owner_person_id=actor
+ AND p.established_at<=at_time AND p.retired_at IS NULL AND st.established_at<=at_time AND st.retired_at IS NULL;
+ IF station IS NULL THEN RAISE EXCEPTION 'owned personal program required' USING ERRCODE='42501'; END IF;
+
+ SELECT count(*),coalesce(jsonb_agg(jsonb_build_object('intakeId',d.intake_id,'title',d.title,
+  'createdAt',d.created_at,'totalFiles',d.total_files,'verifiedFiles',d.verified_files)
+  ORDER BY d.created_at DESC,d.intake_id),'[]'::jsonb)
+ INTO total,drafts FROM (
+  SELECT i.intake_id,i.title,i.created_at,
+   (SELECT count(*) FROM titus.radio_completed_production_intake_slots_v1 s WHERE s.intake_id=i.intake_id) total_files,
+   (SELECT count(*) FROM titus.radio_completed_current_assets_v1 a WHERE a.intake_id=i.intake_id) verified_files
+  FROM titus.radio_completed_production_intakes_v1 i
+  WHERE i.ledger_id IS NULL AND i.institution_id IS NULL AND i.responsibility_id IS NULL
+   AND i.actor_id=actor AND i.auth_user_id=auth.uid()
+   AND EXISTS(SELECT 1 FROM transcript_core.workspace_memberships m WHERE m.workspace_id=i.workspace_id
+    AND m.user_id=auth.uid() AND m.role IN ('owner','editor'))
+   AND NOT EXISTS(SELECT 1 FROM titus.radio_completed_production_bindings_v1 b
+    JOIN titus.radio_verified_artifact_admissions_v1 a ON a.completed_binding_id=b.binding_id
+    JOIN titus.radio_publication_receipts_v1 pr ON pr.artifact_admission_id=a.admission_id WHERE b.intake_id=i.intake_id)
+  ORDER BY i.created_at DESC,i.intake_id LIMIT 101
+ ) d;
+ IF total>100 THEN RAISE EXCEPTION 'private production register exceeds bound' USING ERRCODE='54000'; END IF;
+
+ SELECT count(*),coalesce(jsonb_agg(jsonb_build_object('publicationId',d.publication_id,'intakeId',d.intake_id,
+  'title',d.title,'publishedAt',d.published_at,'state',d.state) ORDER BY d.published_at DESC,d.publication_id),'[]'::jsonb)
+ INTO total,publications FROM (
+  SELECT pr.publication_id,i.intake_id,i.title,pr.published_at,
+   CASE WHEN EXISTS(SELECT 1 FROM titus.radio_distribution_rights_v1 n WHERE n.supersedes_right_id=pr.right_id)
+    THEN 'withdrawn'
+    WHEN titus.radio_right_evidence_current_v1(pr.right_id,NULL,actor)
+     AND EXISTS(SELECT 1 FROM titus.radio_distribution_rights_v1 rr WHERE rr.right_id=pr.right_id
+       AND rr.valid_from<=at_time AND (rr.valid_until IS NULL OR rr.valid_until>at_time)
+       AND rr.permitted_operations @> ARRAY['private_catalog','private_stream','private_read']::text[])
+     AND EXISTS(SELECT 1 FROM titus.radio_completed_publication_packages_v1 cp
+       WHERE cp.binding_id=b.binding_id AND cp.ledger_id IS NULL AND cp.producer_id=actor
+       AND cp.work_id=pr.work_id AND cp.expression_id=pr.expression_id AND cp.manifestation_id=pr.manifestation_id
+       AND cp.asset_id=a.asset_id AND cp.artifact_sha256=a.artifact_sha256 AND cp.byte_size=a.byte_size
+       AND cp.package_sha256=a.completed_package_sha256 AND cp.report_sha256=a.verification_receipt_sha256)
+    THEN 'published' ELSE 'unavailable' END state
+  FROM titus.radio_publication_receipts_v1 pr
+  JOIN titus.radio_verified_artifact_admissions_v1 a ON a.admission_id=pr.artifact_admission_id AND a.artifact_role='completed_production'
+  JOIN titus.radio_completed_production_bindings_v1 b ON b.binding_id=a.completed_binding_id
+  JOIN titus.radio_completed_production_intakes_v1 i ON i.intake_id=b.intake_id AND i.actor_id=actor AND i.auth_user_id=auth.uid()
+  WHERE pr.program_id=p_program_id AND pr.ledger_id IS NULL AND pr.publisher_person_id=actor AND pr.published_at<=at_time
+  ORDER BY pr.published_at DESC,pr.publication_id LIMIT 101
+ ) d;
+ IF total>100 THEN RAISE EXCEPTION 'publication register exceeds bound' USING ERRCODE='54000'; END IF;
+
+ SELECT count(*),coalesce(jsonb_agg(jsonb_build_object('offerId',d.offer_id,'name',d.name,
+  'state',d.state,'offeredAt',d.offered_at) ORDER BY d.offered_at DESC,d.offer_id),'[]'::jsonb)
+ INTO total,subscribers FROM (
+  SELECT o.offer_id,coalesce(nullif(btrim(e.display_name),''),'Unnamed Person') name,o.offered_at,
+   CASE WHEN c.offer_id IS NOT NULL THEN 'cancelled'
+    WHEN ac.offer_id IS NULL THEN 'invited'
+    WHEN sub.subscription_id IS NOT NULL AND sub.accepted_at<=at_time
+     AND (sub.valid_until IS NULL OR sub.valid_until>at_time)
+     AND NOT EXISTS(SELECT 1 FROM titus.radio_subscription_endings_v1 ending WHERE ending.subscription_id=sub.subscription_id AND ending.ended_at<=at_time)
+    THEN 'subscribed' ELSE 'ended' END state
+  FROM titus.radio_subscription_offers_v1 o
+  JOIN reality.entities e ON e.id=o.recipient_id
+  LEFT JOIN titus.radio_subscription_offer_cancellations_v1 c ON c.offer_id=o.offer_id
+  LEFT JOIN titus.radio_subscription_acceptances_v1 ac ON ac.offer_id=o.offer_id AND ac.recipient_id=o.recipient_id
+  LEFT JOIN titus.radio_subscriptions_v1 sub ON sub.subscription_id=ac.subscription_id AND sub.person_id=o.recipient_id
+   AND sub.issuer_person_id=actor AND sub.station_id=station AND sub.program_id=p_program_id AND sub.ledger_id IS NULL
+  WHERE o.ledger_id IS NULL AND o.issuer_id=actor AND o.station_id=station AND o.program_id=p_program_id AND o.offered_at<=at_time
+  ORDER BY o.offered_at DESC,o.offer_id LIMIT 101
+ ) d;
+ IF total>100 THEN RAISE EXCEPTION 'invitation register exceeds bound' USING ERRCODE='54000'; END IF;
+
+ RETURN jsonb_build_object('contractVersion','titus_radio_personal_program_workspace_v1','personId',actor,
+  'programId',p_program_id,'privateProductions',drafts,'publications',publications,'invitations',subscribers);
+END $program_workspace$;
+REVOKE ALL ON FUNCTION public.titus_radio_personal_program_workspace_self_api_v1(uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.titus_radio_personal_program_workspace_self_api_v1(uuid) TO authenticated;
+
 COMMIT;
