@@ -114,8 +114,8 @@ def main():
     a=p.parse_args()
     require(not any(os.getenv(k) for k in probe.HOSTED),"hosted credentials forbidden")
     require(re.fullmatch(r"postgresql://postgres:postgres@127[.]0[.]0[.]1:[0-9]+/postgres",a.db_url),"local database required")
-    require(blob(ROOT/"candidates/titus_radio_ordinary_personal_audio_v1/candidate.sql")=="b7bc83ceca29fa17edaf1e05f273e45bbd6c5ebe","exact ordinary intake source required")
-    require(blob(ROOT/"candidates/titus_radio_ordinary_personal_audio_v1/postconditions.sql")=="3a339e8679a34dbfb5569ccb7221fc47d729ece0","exact ordinary postconditions required")
+    require(blob(ROOT/"candidates/titus_radio_ordinary_personal_audio_v1/candidate.sql")=="a6706db6afcd12dbeaad077a5420618bdd32b3f9","exact ordinary intake source required")
+    require(blob(ROOT/"candidates/titus_radio_ordinary_personal_audio_v1/postconditions.sql")=="d9624bd2d70cabb32c0f8ad96ea45ad8795b40a8","exact ordinary postconditions required")
     require(blob(ROOT/"candidates/radio_completed_intake_v1/candidate.sql")==CANDIDATE,"exact completed intake source required")
     require(blob(ROOT/"candidates/radio_completed_publication_v1/candidate.sql")=="a45d80771e06f31152fc2f6f910c92442962bd14","exact completed publication candidate required")
     root=a.worker_source_root.resolve()
@@ -349,7 +349,16 @@ def main():
         offer=subscribe(program)
         denied("listener")
         sub=accept(offer)
+        # Establish the stream independently of catalog and reject absent companion.
+        # A readable MP3 must not disappear merely because no PDF exists.
+        primary=cmd("listener","authorize_playback",pubreq)
+        audio=next(f for f in receipt["slots"] if f["role"]=="continuous_audio")
+        require(primary["artifactSha256"]==audio["sha256"] and primary["mimeType"]=="audio/mpeg",
+                "accepted subscriber exact ordinary stream permit")
+        cmd("listener","authorize_written_read",pubreq,"42501")
         require(catalog("listener")=={pid},"accepted subscriber catalog")
+        scoped=cmd("listener","catalog",{"p_program_id":program})
+        require({x["publicationId"] for x in scoped["publications"]}=={pid},"selected program catalog")
         collection=signed("listener","titus_place_collection_self_api_v1")
         require(len(collection["places"])==1,"one shared originating Place")
         cover=collection["places"][0]

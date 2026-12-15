@@ -309,4 +309,74 @@ BEGIN
   );
  RETURN result;
 END $entitled$;
+-- Audio-only personal intake has no written companion. Retain the existing
+-- stream entitlement and all subscriber/right predicates, and preserve the
+-- full package's read entitlement gate. Never grant an absent written asset.
+CREATE OR REPLACE FUNCTION public.titus_radio_catalog_self_api_v1(p_program_id uuid DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path TO pg_catalog AS $catalog$
+DECLARE actor uuid; rows jsonb; total bigint; at_time timestamptz:=clock_timestamp();
+BEGIN
+ actor:=atlas.current_person_for_private_course_v1();
+ IF actor IS NULL THEN RAISE EXCEPTION 'current Person required' USING ERRCODE='42501'; END IF;
+ SELECT count(*),coalesce(jsonb_agg(jsonb_build_object(
+  'publicationId',x.publication_id,'programId',x.program_id,'title',x.title,
+  'editionId',x.manifestation_id,'artifactRole',x.artifact_role,'publishedAt',x.published_at) ORDER BY x.published_at DESC,x.publication_id),'[]'::jsonb)
+ INTO total,rows FROM (
+  SELECT pr.publication_id,pr.program_id,w.canonical_label AS title,pr.manifestation_id,pr.published_at,a.artifact_role
+  FROM titus.radio_publication_receipts_v1 pr
+  JOIN wnph.historical_works w ON w.id=pr.work_id
+  JOIN titus.radio_programs_v1 p ON p.program_id=pr.program_id AND p.retired_at IS NULL AND p.established_at<=at_time
+  JOIN titus.radio_stations_v1 st ON st.station_id=p.station_id AND st.ledger_id IS NOT DISTINCT FROM pr.ledger_id
+    AND st.retired_at IS NULL AND st.established_at<=at_time
+  LEFT JOIN ledger.ledgers l ON l.id=pr.ledger_id AND l.ledger_state='active' AND l.retired_at IS NULL
+  JOIN wnph.manifestations m ON m.id=pr.manifestation_id AND m.status='established'
+  JOIN titus.radio_verified_artifact_admissions_v1 a ON a.admission_id=pr.artifact_admission_id
+   AND a.work_id=pr.work_id AND a.expression_id=pr.expression_id AND a.manifestation_id=pr.manifestation_id
+   AND a.artifact_sha256=a.readback_sha256
+  JOIN transcript_core.assets asset ON asset.id=a.asset_id
+   AND asset.content_hash=a.artifact_sha256 AND asset.byte_size=a.byte_size
+  JOIN titus.radio_distribution_rights_v1 r ON r.right_id=pr.right_id
+   AND r.valid_from<=at_time AND (r.valid_until IS NULL OR r.valid_until>at_time)
+   AND 'private_catalog'=ANY(r.permitted_operations)
+  WHERE ((asset.storage_bucket='transcript-core-generated-renders' AND
+     ((a.artifact_role='listening_mp3' AND asset.mime_type='audio/mpeg' AND 'private_stream'=ANY(r.permitted_operations))
+       OR (a.artifact_role='written_pdf' AND asset.mime_type='application/pdf' AND 'private_read'=ANY(r.permitted_operations))))
+   OR (a.artifact_role='completed_production' AND asset.storage_bucket='transcript-core-completed-productions'
+      AND titus.radio_publication_entitled_self_v1(pr.publication_id,'private_stream') IS NOT NULL
+      AND (titus.radio_publication_entitled_self_v1(pr.publication_id,'private_read') IS NOT NULL
+       OR (pr.ledger_id IS NULL AND EXISTS(
+        SELECT 1 FROM titus.radio_completed_publication_packages_v1 cp
+        JOIN titus.radio_completed_production_intakes_v1 i ON i.intake_id=cp.intake_id
+        WHERE cp.binding_id=a.completed_binding_id AND cp.ledger_id IS NULL
+         AND cp.producer_id=pr.publisher_person_id AND cp.work_id=a.work_id
+         AND cp.expression_id=a.expression_id AND cp.manifestation_id=a.manifestation_id
+         AND cp.asset_id=a.asset_id AND cp.artifact_sha256=a.artifact_sha256
+         AND cp.byte_size=a.byte_size AND cp.package_sha256=a.completed_package_sha256
+         AND cp.report_sha256=a.verification_receipt_sha256
+         AND i.ledger_id IS NULL AND jsonb_array_length(i.original_manifest)=2
+       )))))
+   AND ((pr.ledger_id IS NOT NULL AND l.id IS NOT NULL) OR (pr.ledger_id IS NULL AND st.owner_person_id=pr.publisher_person_id AND pr.publisher_responsibility_id IS NULL))
+   AND titus.radio_right_evidence_current_v1(pr.right_id,pr.ledger_id,pr.publisher_person_id)
+   AND (p_program_id IS NULL OR pr.program_id=p_program_id)
+   AND NOT EXISTS(SELECT 1 FROM titus.radio_distribution_rights_v1 n WHERE n.supersedes_right_id=r.right_id)
+   AND EXISTS(SELECT 1 FROM titus.radio_subscriptions_v1 s
+    LEFT JOIN titus.library_memberships_v1 mb ON mb.membership_id=s.membership_id
+      AND mb.ledger_id=s.ledger_id AND mb.person_id=actor
+    WHERE s.person_id=actor AND s.ledger_id IS NOT DISTINCT FROM pr.ledger_id AND s.station_id=st.station_id
+      AND (pr.ledger_id IS NOT NULL OR (s.issuer_person_id=st.owner_person_id AND s.membership_id IS NULL AND s.program_id IS NOT NULL))
+      AND (s.program_id IS NULL OR s.program_id=pr.program_id)
+      AND s.accepted_at<=at_time AND (s.valid_until IS NULL OR s.valid_until>at_time)
+      AND NOT EXISTS(SELECT 1 FROM titus.radio_subscription_endings_v1 se
+        WHERE se.subscription_id=s.subscription_id AND se.ended_at<=at_time)
+      AND (s.membership_id IS NULL OR (mb.membership_id IS NOT NULL AND mb.accepted_at<=at_time
+       AND (mb.valid_until IS NULL OR mb.valid_until>at_time)
+       AND NOT EXISTS(SELECT 1 FROM titus.library_membership_endings_v1 me
+        WHERE me.membership_id=mb.membership_id AND me.ended_at<=at_time)))
+   )
+  ORDER BY pr.published_at DESC,pr.publication_id LIMIT 101
+ ) x;
+ IF total>100 THEN RAISE EXCEPTION 'Radio catalog exceeds response bound' USING ERRCODE='54000'; END IF;
+ RETURN jsonb_build_object('contractVersion','titus_radio_catalog_v1','personId',actor,'publications',rows);
+END $catalog$;
+
 COMMIT;
