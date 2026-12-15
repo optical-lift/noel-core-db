@@ -539,14 +539,26 @@ def main():
                     require(storage.readback(tokens["publisher-a"],snapshot)==(slot["sha256"],slot["byteSize"]),"revision bytes")
                 recover_signed_upload(lambda:native.request(api,key,path,"POST",tokens["publisher-a"],data,slot["mimeType"],{"x-upsert":"false"}),revision_slot,revision_readback,time.sleep)
                 verifier.verify_slot(tokens["publisher-a"],next_intake,slot["slotId"])
-                preview=rpc("publisher-a","completed_preview_asset_self_api_v1",q)
-                require(preview["sha256"]==slot["sha256"] and preview["publicationApproved"] is False,"revision preview")
                 rpc("listener","completed_preview_asset_self_api_v1",q,"42501")
                 check_storage("listener",permit["path"],False,slot)
                 next_paths[slot["slotId"]]=permit["path"]
+                if len(next_paths)<len(revised["slots"]):
+                    # A partial intake must remain ineligible even for its owner.
+                    rpc("publisher-a","completed_preview_asset_self_api_v1",q,"42501")
             nr={"p_intake_id":next_intake}
             status=cmd("publisher-a","completed_intake_verified",nr)
             require(status["allFilesVerified"] and len(status["verifiedSlots"])==len(revised_manifest),"revision exact verification")
+            for slot in revised["slots"]:
+                q={**nr,"p_slot_id":slot["slotId"]}
+                preview=rpc("publisher-a","completed_preview_asset_self_api_v1",q)
+                require(preview["sha256"]==slot["sha256"] and preview["byteSize"]==slot["byteSize"]
+                    and preview["path"]==next_paths[slot["slotId"]] and preview["publicationApproved"] is False,"revision preview")
+                path="/storage/v1/object/authenticated/"+BUCKET+"/"+native.urllib.parse.quote(preview["path"],safe="/")
+                count=min(128,slot["byteSize"])
+                code,body=http.call(path,token=tokens["publisher-a"],byte_range=f"bytes=0-{count-1}")
+                require(code==206 and body==(directory/slot["name"]).read_bytes()[:count],"exact revised private preview range")
+                rpc("listener","completed_preview_asset_self_api_v1",q,"42501")
+            print("PASS complete independently verified revision preview: "+variant,flush=True)
             declaration={**nr,"p_request_id":revised["requestId"],"p_confirm_original":True}
             next_original=cmd("publisher-a","declare_personal_original",declaration)
             require(next_original["workId"]==edition["workId"] and next_original["editionId"]!=prior_edition,"same Work new Edition")
