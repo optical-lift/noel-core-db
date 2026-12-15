@@ -253,6 +253,74 @@ BEGIN
 END $catalog$;
 
 
+
+-- Append-only editorial presentation settings; not WEM, custody or entitlement.
+CREATE TABLE titus.radio_personal_presentation_revisions_v1 (
+ revision_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ program_id uuid NOT NULL REFERENCES titus.radio_programs_v1(program_id),
+ publication_id uuid REFERENCES titus.radio_publication_receipts_v1(publication_id),
+ person_id uuid NOT NULL REFERENCES titus.personal_accounts_v1(person_id),
+ revision integer NOT NULL CHECK(revision>0),
+ request_id uuid NOT NULL,
+ display_title text,
+ description text NOT NULL CHECK(length(description)<=2000),
+ recording_order text,
+ recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ UNIQUE(person_id,request_id),
+ CHECK((publication_id IS NULL AND display_title IS NULL AND recording_order IN ('newest','oldest') AND recording_order IS NOT NULL)
+ OR (publication_id IS NOT NULL AND display_title IS NOT NULL AND length(display_title) BETWEEN 1 AND 240 AND recording_order IS NULL))
+);
+CREATE UNIQUE INDEX radio_program_presentation_revision_v1 ON titus.radio_personal_presentation_revisions_v1(program_id,revision) WHERE publication_id IS NULL;
+CREATE UNIQUE INDEX radio_publication_presentation_revision_v1 ON titus.radio_personal_presentation_revisions_v1(publication_id,revision) WHERE publication_id IS NOT NULL;
+ALTER TABLE titus.radio_personal_presentation_revisions_v1 ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON titus.radio_personal_presentation_revisions_v1 FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER radio_personal_presentation_immutable_v1 BEFORE UPDATE OR DELETE ON titus.radio_personal_presentation_revisions_v1
+ FOR EACH ROW EXECUTE FUNCTION titus.reject_radio_publication_mutation_v1();
+
+CREATE FUNCTION titus.radio_personal_presentation_v1(p_program_id uuid,p_publication_id uuid)
+RETURNS jsonb LANGUAGE sql STABLE SET search_path TO pg_catalog AS $presentation$
+ SELECT coalesce((SELECT jsonb_build_object('revision',r.revision,'displayTitle',r.display_title,'description',r.description,'recordingOrder',r.recording_order)
+ FROM titus.radio_personal_presentation_revisions_v1 r WHERE r.program_id=p_program_id AND r.publication_id IS NOT DISTINCT FROM p_publication_id
+ ORDER BY r.revision DESC LIMIT 1),jsonb_build_object('revision',0,'displayTitle',NULL,'description','','recordingOrder',CASE WHEN p_publication_id IS NULL THEN 'newest' ELSE NULL END))
+$presentation$;
+REVOKE ALL ON FUNCTION titus.radio_personal_presentation_v1(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE FUNCTION public.titus_radio_change_personal_presentation_self_api_v1(p_program_id uuid,p_publication_id uuid,p_expected_revision integer,p_request_id uuid,p_display_title text,p_description text,p_recording_order text)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path TO pg_catalog AS $change$
+DECLARE actor uuid; station uuid; current_revision integer; prior titus.radio_personal_presentation_revisions_v1%ROWTYPE;
+BEGIN
+ IF p_program_id IS NULL OR p_request_id IS NULL OR p_expected_revision IS NULL OR p_expected_revision<0
+ OR p_description IS NULL OR length(p_description)>2000 OR p_description~'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]'
+ OR (p_publication_id IS NULL AND (p_display_title IS NOT NULL OR p_recording_order IS NULL OR p_recording_order NOT IN ('newest','oldest')))
+ OR (p_publication_id IS NOT NULL AND (p_display_title IS NULL OR length(p_display_title) NOT BETWEEN 1 AND 240 OR p_display_title<>btrim(p_display_title)
+ OR p_display_title~'[[:cntrl:]]' OR p_recording_order IS NOT NULL))
+ THEN RAISE EXCEPTION 'exact presentation change required' USING ERRCODE='22023'; END IF;
+ actor:=(titus.require_radio_completed_intake_self_v1(NULL)->>'personId')::uuid;
+ SELECT st.station_id INTO station FROM titus.radio_programs_v1 p JOIN titus.radio_stations_v1 st ON st.station_id=p.station_id
+ WHERE p.program_id=p_program_id AND st.ledger_id IS NULL AND st.owner_person_id=actor AND p.retired_at IS NULL AND st.retired_at IS NULL
+ AND p.established_at<=clock_timestamp() AND st.established_at<=clock_timestamp() FOR UPDATE OF p;
+ IF station IS NULL THEN RAISE EXCEPTION 'owned program required' USING ERRCODE='42501'; END IF;
+ IF p_publication_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM titus.radio_publication_receipts_v1 pr
+  WHERE pr.publication_id=p_publication_id AND pr.program_id=p_program_id AND pr.ledger_id IS NULL AND pr.publisher_person_id=actor)
+ THEN RAISE EXCEPTION 'owned publication required' USING ERRCODE='42501'; END IF;
+ SELECT * INTO prior FROM titus.radio_personal_presentation_revisions_v1 WHERE person_id=actor AND request_id=p_request_id;
+ IF prior.revision_id IS NOT NULL THEN
+  IF (prior.program_id,prior.publication_id,prior.revision,prior.display_title,prior.description,prior.recording_order)
+   IS DISTINCT FROM (p_program_id,p_publication_id,p_expected_revision+1,p_display_title,p_description,p_recording_order)
+  THEN RAISE EXCEPTION 'conflicting presentation retry' USING ERRCODE='23505'; END IF;
+  RETURN jsonb_build_object('contractVersion','titus_radio_personal_presentation_change_v1','programId',p_program_id,'publicationId',p_publication_id,
+    'presentation',jsonb_build_object('revision',prior.revision,'displayTitle',prior.display_title,'description',prior.description,'recordingOrder',prior.recording_order));
+ END IF;
+ current_revision:=(titus.radio_personal_presentation_v1(p_program_id,p_publication_id)->>'revision')::integer;
+ IF current_revision<>p_expected_revision THEN RAISE EXCEPTION 'presentation changed; reload before editing' USING ERRCODE='23505'; END IF;
+ INSERT INTO titus.radio_personal_presentation_revisions_v1(program_id,publication_id,person_id,revision,request_id,display_title,description,recording_order)
+ VALUES(p_program_id,p_publication_id,actor,current_revision+1,p_request_id,p_display_title,p_description,p_recording_order);
+ RETURN jsonb_build_object('contractVersion','titus_radio_personal_presentation_change_v1','programId',p_program_id,'publicationId',p_publication_id,
+ 'presentation',titus.radio_personal_presentation_v1(p_program_id,p_publication_id));
+END $change$;
+REVOKE ALL ON FUNCTION public.titus_radio_change_personal_presentation_self_api_v1(uuid,uuid,integer,uuid,text,text,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.titus_radio_change_personal_presentation_self_api_v1(uuid,uuid,integer,uuid,text,text,text) TO authenticated;
+
 -- Owner-only register over existing originals, publications and invitation
 -- receipts. A private production is account-wide until actually published.
 -- No subscriber playback authority or new membership is conveyed.
@@ -288,7 +356,7 @@ BEGIN
  IF total>100 THEN RAISE EXCEPTION 'private production register exceeds bound' USING ERRCODE='54000'; END IF;
 
  SELECT count(*),coalesce(jsonb_agg(jsonb_build_object('publicationId',d.publication_id,'intakeId',d.intake_id,
-  'title',d.title,'publishedAt',d.published_at,'state',d.state,'artifactAdmissionId',d.artifact_admission_id) ORDER BY d.published_at DESC,d.publication_id),'[]'::jsonb)
+  'title',d.title,'publishedAt',d.published_at,'state',d.state,'artifactAdmissionId',d.artifact_admission_id,'presentation',titus.radio_personal_presentation_v1(p_program_id,d.publication_id)) ORDER BY d.published_at DESC,d.publication_id),'[]'::jsonb)
  INTO total,publications FROM (
   SELECT pr.publication_id,i.intake_id,i.title,pr.published_at,pr.artifact_admission_id,
    CASE WHEN EXISTS(SELECT 1 FROM titus.radio_distribution_rights_v1 n WHERE n.supersedes_right_id=pr.right_id)
@@ -334,7 +402,7 @@ BEGIN
  IF total>100 THEN RAISE EXCEPTION 'invitation register exceeds bound' USING ERRCODE='54000'; END IF;
 
  RETURN jsonb_build_object('contractVersion','titus_radio_personal_program_workspace_v1','personId',actor,
-  'programId',p_program_id,'privateProductions',drafts,'publications',publications,'invitations',subscribers);
+  'programId',p_program_id,'settings',titus.radio_personal_presentation_v1(p_program_id,NULL),'privateProductions',drafts,'publications',publications,'invitations',subscribers);
 END $program_workspace$;
 REVOKE ALL ON FUNCTION public.titus_radio_personal_program_workspace_self_api_v1(uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.titus_radio_personal_program_workspace_self_api_v1(uuid) TO authenticated;
@@ -344,16 +412,21 @@ GRANT EXECUTE ON FUNCTION public.titus_radio_personal_program_workspace_self_api
 -- Owner management never receives a subscriber's listening history.
 CREATE FUNCTION public.titus_radio_program_listening_library_self_api_v1(p_program_id uuid)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path TO pg_catalog AS $listening_library$
-DECLARE actor uuid; catalog jsonb; rows jsonb;
+DECLARE actor uuid; catalog jsonb; rows jsonb; settings jsonb; subs jsonb;
 BEGIN
  IF p_program_id IS NULL THEN RAISE EXCEPTION 'program required' USING ERRCODE='22023'; END IF;
  actor:=atlas.current_person_for_private_course_v1();
  IF actor IS NULL THEN RAISE EXCEPTION 'current Person required' USING ERRCODE='42501'; END IF;
  catalog:=public.titus_radio_catalog_self_api_v1(p_program_id);
  IF (catalog->>'personId')::uuid IS DISTINCT FROM actor THEN RAISE EXCEPTION 'current Person required' USING ERRCODE='42501'; END IF;
+ subs:=public.titus_radio_subscribed_stations_self_api_v1();
+ settings:=CASE WHEN EXISTS(SELECT 1 FROM jsonb_array_elements(subs->'subscriptions') x WHERE x->>'programId'=p_program_id::text)
+ THEN titus.radio_personal_presentation_v1(p_program_id,NULL)
+ ELSE jsonb_build_object('revision',0,'displayTitle',NULL,'description','','recordingOrder','newest') END;
  SELECT coalesce(jsonb_agg(f.value||jsonb_build_object(
    'positionSeconds',coalesce(c.position_seconds,0),'lastPositionAt',c.updated_at,
-   'coverSlotId',m.cover_slot,'companionSlotId',m.companion_slot)
+   'coverSlotId',m.cover_slot,'companionSlotId',m.companion_slot,
+   'presentation',titus.radio_personal_presentation_v1(p_program_id,(f.value->>'publicationId')::uuid))
    ORDER BY (f.value->>'publishedAt')::timestamptz DESC,f.value->>'publicationId'),'[]'::jsonb)
  INTO rows FROM jsonb_array_elements(catalog->'publications') f(value)
  LEFT JOIN titus.radio_listening_cursors_v1 c ON c.person_id=actor AND c.edition_id=(f.value->>'editionId')::uuid
@@ -365,7 +438,7 @@ BEGIN
  ) m ON true
  WHERE (f.value->>'programId')::uuid=p_program_id;
  RETURN jsonb_build_object('contractVersion','titus_radio_program_listening_library_v1',
-  'personId',actor,'programId',p_program_id,'recordings',rows);
+  'personId',actor,'programId',p_program_id,'settings',settings,'recordings',rows);
 END $listening_library$;
 REVOKE ALL ON FUNCTION public.titus_radio_program_listening_library_self_api_v1(uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.titus_radio_program_listening_library_self_api_v1(uuid) TO authenticated;

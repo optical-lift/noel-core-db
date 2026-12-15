@@ -149,8 +149,8 @@ def main():
     require(blob(ROOT/"candidates/titus_radio_ordinary_personal_audio_v1/postconditions.sql")=="d9624bd2d70cabb32c0f8ad96ea45ad8795b40a8","exact ordinary postconditions required")
     require(blob(ROOT/"candidates/radio_completed_intake_v1/candidate.sql")==CANDIDATE,"exact completed intake source required")
     require(blob(ROOT/"candidates/radio_completed_publication_v1/candidate.sql")=="a45d80771e06f31152fc2f6f910c92442962bd14","exact completed publication candidate required")
-    require(blob(ROOT/"candidates/titus_radio_personal_audio_attachments_v1/candidate.sql")=="a5aefd05cf1ededa6d68953f0683bb0f009e1e2c","exact attachment intake source required")
-    require(blob(ROOT/"candidates/titus_radio_personal_audio_attachments_v1/postconditions.sql")=="d9e8b84bdc159377866e242c8ec9f4221b4caa02","exact attachment postconditions required")
+    require(blob(ROOT/"candidates/titus_radio_personal_audio_attachments_v1/candidate.sql")=="1a9ad20c6bae3b8f4f1aac0d259b2a11e8da58e0","exact attachment intake source required")
+    require(blob(ROOT/"candidates/titus_radio_personal_audio_attachments_v1/postconditions.sql")=="cff629f96e53228693b22293149db0bf6c4c0b28","exact attachment postconditions required")
     root=a.worker_source_root.resolve()
     for name,pin in PINS.items():
         require(blob(root/NATIVE/name)==pin,"native witness pin mismatch")
@@ -371,6 +371,19 @@ def main():
         register("listener","42501")
         register("publisher-b","42501")
         register("outsider","42501")
+        profile={"p_program_id":program,"p_publication_id":None,"p_expected_revision":0,"p_request_id":probe.uid(),
+                 "p_display_title":None,"p_description":"Fictional program description","p_recording_order":"oldest"}
+        for other_role in ("publisher-b","listener","outsider"):
+            cmd(other_role,"change_personal_presentation",profile,"42501")
+        updated=cmd("publisher-a","change_personal_presentation",profile)
+        require(updated["presentation"]["revision"]==1 and cmd("publisher-a","change_personal_presentation",profile)==updated,"settings replay")
+        cmd("publisher-a","change_personal_presentation",{**profile,"p_request_id":probe.uid()},"23505")
+        presentation={**profile,"p_publication_id":pid,"p_request_id":probe.uid(),"p_display_title":"Fictional revised display title",
+                      "p_description":"Fictional recording description","p_recording_order":None}
+        changed=cmd("publisher-a","change_personal_presentation",presentation)
+        require(changed["presentation"]["revision"]==1,"recording presentation revision")
+        require(register()["settings"]==updated["presentation"],"settings register")
+        require(register()["publications"][0]["presentation"]==changed["presentation"],"recording presentation register")
         replay=cmd("publisher-a","publish_edition",publication_request)
         require(published["published"] is True and replay["publicationId"]==pid
             and replay["alreadyPublished"] is True,"explicit publication replay")
@@ -413,6 +426,9 @@ def main():
         require(recordings[0]["coverSlotId"]==next((f["slotId"] for f in receipt["slots"] if f["role"]=="cover_art"),None),"authorized cover slot")
         require(recordings[0]["companionSlotId"]==next((f["slotId"] for f in receipt["slots"] if f["role"]=="companion_pdf"),None),"authorized companion slot")
         require(library("outsider")==[] and library("publisher-b")==[],"no foreign listener library")
+        require(recordings[0]["presentation"]==changed["presentation"] and recordings[0]["title"]==title,"editorial title leaves original identity unchanged")
+        require(cmd("listener","program_listening_library",{"p_program_id":program})["settings"]==updated["presentation"],"subscriber program settings")
+        require(cmd("outsider","program_listening_library",{"p_program_id":program})["settings"]["description"]=="","no outsider program settings disclosure")
         scoped=cmd("listener","catalog",{"p_program_id":program})
         require({x["publicationId"] for x in scoped["publications"]}=={pid},"selected program catalog")
         collection=signed("listener","titus_place_collection_self_api_v1")

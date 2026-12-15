@@ -7,3 +7,5 @@ Acceptance: run postconditions and existing signed ordinary lifecycle with no ad
 Owner workspace extension: same signed personal program owner, read-only register of unissued account-wide private productions, program-specific publication receipts and invitation status. Existing private custody remains immutable. No owner access to subscriber listening cursors or fabricated permission. Signed witness now tests published/withdrawn and invited/subscribed status and denies other actors.
 
 Listener library uses the existing authorized catalog, exact entitled cover/PDF member coordinates, and only the current Person's listening cursor. No owner-facing subscriber tracking. The same signed witness checks membership, resume and termination.
+
+Editorial program description/order and publication display title/description use append-only owner-authenticated presentation revisions and optimistic concurrency. They never mutate the original title, package hash, custody or rights. Subscriber presentation is projected only through the current signed catalog/subscription. Media replacements remain separate verified edition work; no silent overwrite.
