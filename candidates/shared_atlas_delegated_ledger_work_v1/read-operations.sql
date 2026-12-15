@@ -177,13 +177,11 @@ BEGIN
    AND intake.submitted_by_person_id=actor.person_id AND intake.source_action_id LIKE 'composer:%'))
  THEN authored_instructions:=w.instructions; END IF;
  IF allocation.id IS NOT NULL THEN
-  SELECT coalesce(a.assignee_canonical_person_id,ipr.person_id,om.person_id)
+  SELECT coalesce(a.assignee_canonical_person_id,ipr.person_id)
    INTO resolved_person
   FROM atlas.work_allocations a
-  LEFT JOIN atlas.organization_memberships om ON om.id=a.assignee_membership_id
-   AND om.organization_id=a.organization_id
   LEFT JOIN atlas.institutional_person_records ipr
-   ON ipr.id=coalesce(a.assignee_institutional_person_record_id,om.institutional_person_record_id)
+   ON ipr.id=a.assignee_institutional_person_record_id
    AND ipr.organization_id=a.organization_id
   WHERE a.id=allocation.id AND a.organization_id=p_organization_id;
  END IF;
