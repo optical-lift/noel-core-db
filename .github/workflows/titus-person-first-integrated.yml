@@ -5,6 +5,9 @@ on:
       - 'candidates/titus_person_first_integrated_v1/**'
       - 'scripts/check-titus-person-first-assembly.py'
       - 'scripts/verify-titus-person-first-signed.py'
+      - 'scripts/titus-person-first-authority-snapshot.sql'
+      - 'scripts/compare-titus-person-first-authority.py'
+      - 'tests/test_titus_person_first_clone_authority.sql'
       - '.github/workflows/titus-person-first-integrated.yml'
 permissions:
   contents: read
@@ -28,6 +31,35 @@ jobs:
         run: |
           python3 scripts/check-titus-person-first-assembly.py
           python3 -m py_compile scripts/verify-titus-person-first-signed.py
+      - name: Exercise real PostgreSQL restored ACL parity and fail-closed comparison
+        env:
+          PGPASSWORD: fictional-test-only
+        run: |
+          set -euo pipefail
+          db=(psql -h 127.0.0.1 -U postgres -d titus_test -X -v ON_ERROR_STOP=1)
+          "${db[@]}" -f tests/test_titus_person_first_clone_authority.sql
+          snap() { "${db[@]}" -qAt -f scripts/titus-person-first-authority-snapshot.sql >"$1"; }
+          compare() { python3 scripts/compare-titus-person-first-authority.py "$@"; }
+          snap /tmp/titus-source.json
+          "${db[@]}" -c 'GRANT EXECUTE ON FUNCTION public.shared_teaching_course_create_self_api_v1(uuid,text) TO anon'
+          snap /tmp/titus-extra.json
+          compare /tmp/titus-source.json /tmp/titus-extra.json before >/tmp/titus-repair.sql
+          grep -Fx 'REVOKE EXECUTE ON FUNCTION public.shared_teaching_course_create_self_api_v1(uuid,text) FROM anon;' /tmp/titus-repair.sql
+          "${db[@]}" -f /tmp/titus-repair.sql
+          snap /tmp/titus-parity.json
+          compare /tmp/titus-source.json /tmp/titus-parity.json parity
+          cmp /tmp/titus-source.json /tmp/titus-parity.json
+          "${db[@]}" -c 'GRANT EXECUTE ON FUNCTION atlas.private_course_create_operation_core_v1(uuid,uuid,uuid,text) TO anon'
+          snap /tmp/titus-unsafe.json
+          if compare /tmp/titus-source.json /tmp/titus-unsafe.json before; then exit 1; fi
+          "${db[@]}" -c 'REVOKE EXECUTE ON FUNCTION atlas.private_course_create_operation_core_v1(uuid,uuid,uuid,text) FROM anon'
+          "${db[@]}" -c "CREATE OR REPLACE FUNCTION public.shared_teaching_course_create_self_api_v1(uuid,text) RETURNS text LANGUAGE sql SECURITY DEFINER AS 'SELECT ''require_human_authoring_access_v1''::text'"
+          "${db[@]}" -c "CREATE OR REPLACE FUNCTION public.shared_atlas_private_course_create_service_v1(text,uuid,text) RETURNS text LANGUAGE sql SECURITY DEFINER AS 'SELECT ''authoring_grant_current_active_v1''::text'"
+          snap /tmp/titus-after.json
+          compare /tmp/titus-source.json /tmp/titus-after.json post
+          "${db[@]}" -c 'GRANT EXECUTE ON FUNCTION public.shared_teaching_course_create_self_api_v1(uuid,text) TO anon'
+          snap /tmp/titus-post-unsafe.json
+          if compare /tmp/titus-source.json /tmp/titus-post-unsafe.json post; then exit 1; fi
       - name: Re-run every component behavior fixture on a fresh database
         env:
           PGPASSWORD: fictional-test-only
