@@ -30,6 +30,13 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 scripts/test-titus-ordinary-personal-audio.py
+      - name: Install real MP3 codec prerequisite
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          ffmpeg -hide_banner -encoders 2>/dev/null | grep 'libmp3lame'
       - name: Exercise actual ordinary MP3 witness fixture
         run: |
           python3 -m py_compile scripts/verify-titus-ordinary-personal-audio-signed.py
