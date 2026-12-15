@@ -1,5 +1,4 @@
 // Held source candidate only. Do not deploy or connect to legacy cron.
-import webpush from "npm:web-push@3.6.7";
 import { createClient } from "npm:@supabase/supabase-js@2.57.4";
 
 const version = "atlas_person_push_test_v1";
@@ -12,22 +11,41 @@ function providerStatus(error: unknown): number | null {
   const n = (error as {statusCode?: unknown}).statusCode;
   return typeof n === "number" && Number.isInteger(n) && n >= 100 && n <= 599 ? n : null;
 }
-Deno.serve(async request => {
+type Send = (subscription:{endpoint:string;keys:{p256dh:string;auth:string}},payload:string,options:{vapidDetails:{subject:string;publicKey:string;privateKey:string};TTL:number;urgency:"normal";timeout:number})=>Promise<unknown>;
+export function makeHandler(deps: {send: Send; fetch: typeof fetch; env: (key: string) => string | undefined}) {
+return async (request: Request): Promise<Response> => {
+ try {
   if (request.method !== "POST") return failure(405);
   const auth = request.headers.get("Authorization");
-  const url = Deno.env.get("SUPABASE_URL");
-  const anon = Deno.env.get("SUPABASE_ANON_KEY");
-  const service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  const url = deps.env("SUPABASE_URL");
+  const anon = deps.env("SUPABASE_ANON_KEY");
+  const service = deps.env("SUPABASE_SERVICE_ROLE_KEY");
   if (!url || !anon || !service) return failure(503);
-  if (!auth?.startsWith("Bearer ")) return failure(401);
-  const body = await request.json().catch(() => null);
+  if (!auth || !/^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(auth)) return failure(401);
+  // Bound the diagnostic body even when a Content-Length is omitted.
+  const reader = request.body?.getReader();
+  if (!reader) return failure(400);
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  while (true) {
+    const {done,value} = await reader.read();
+    if (done) break;
+    length += value.byteLength;
+    if (length > 1024) { await reader.cancel(); return failure(413); }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(length);
+  let offset=0;
+  for (const chunk of chunks) {bytes.set(chunk,offset);offset+=chunk.byteLength;}
+  let body;
+  try {body=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes));} catch {return failure(400);}
   if (!body || typeof body !== "object" || Array.isArray(body) ||
       Object.keys(body).sort().join("|") !== "deviceId|requestId" ||
       !uuid(body.deviceId) || !uuid(body.requestId)) return failure(400);
-  const signed = createClient(url, anon, {global:{headers:{Authorization:auth}},auth:{persistSession:false,autoRefreshToken:false}});
-  const carrier = createClient(url, service, {auth:{persistSession:false,autoRefreshToken:false}});
+  const signed = createClient(url, anon, {global:{headers:{Authorization:auth},fetch:deps.fetch},auth:{persistSession:false,autoRefreshToken:false}});
+  const carrier = createClient(url, service, {global:{fetch:deps.fetch},auth:{persistSession:false,autoRefreshToken:false}});
   const {data: identity, error: identityError} = await signed.auth.getUser(auth.slice(7));
-  if (identityError || !identity.user?.id) return failure(401);
+  if (identityError || !uuid(identity.user?.id)) return failure(401);
   const {data: queued, error: queueError} = await signed.rpc("atlas_person_push_test_self_v1",{
     p_device_id:body.deviceId,p_request_id:body.requestId
   });
@@ -44,7 +62,7 @@ Deno.serve(async request => {
     try {
       if (!appleEndpoint(claimed.endpoint)) throw new Error("Invalid endpoint");
       // Fixed diagnostic text; no Task title, sender, actor ID or custom URL.
-      const response = await webpush.sendNotification(
+      const response = await deps.send(
         {endpoint:claimed.endpoint,keys:{p256dh:claimed.p256dh,auth:claimed.auth}},
         JSON.stringify({contractVersion:version,kind:"device_test",requestId:body.requestId}),
         {vapidDetails:{subject:claimed.vapidSubject,publicKey:claimed.vapidPublicKey,privateKey:claimed.vapidPrivateKey},
@@ -57,6 +75,9 @@ Deno.serve(async request => {
     if (recordError || recorded !== true) return failure(503);
   }
   const {data: receipt,error: receiptError} = await signed.rpc("atlas_person_push_test_status_self_v1",{p_request_id:body.requestId});
-  if (receiptError || receipt?.contractVersion !== version || receipt.requestId !== body.requestId) return failure(503);
+  if (receiptError || receipt?.contractVersion !== version || receipt.requestId !== body.requestId || !["queued","claimed","accepted","rejected","stale","uncertain","cancelled"].includes(receipt.state)) return failure(503);
   return json({ok:true,requestId:body.requestId,state:receipt.state});
-});
+ } catch { return failure(503); }
+};
+}
+
