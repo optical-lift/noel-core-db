@@ -18,5 +18,7 @@ BEGIN
  OR has_function_privilege('service_role','titus.validate_radio_ordinary_personal_manifest_v1(jsonb)','EXECUTE')
  OR has_function_privilege('anon','public.titus_radio_prepare_completed_intake_self_api_v1(uuid,uuid,text,jsonb)','EXECUTE')
  OR NOT has_function_privilege('authenticated','public.titus_radio_prepare_completed_intake_self_api_v1(uuid,uuid,text,jsonb)','EXECUTE')
+ OR has_function_privilege('anon','public.titus_radio_catalog_self_api_v1(uuid)','EXECUTE')
+ OR NOT has_function_privilege('authenticated','public.titus_radio_catalog_self_api_v1(uuid)','EXECUTE')
  THEN RAISE EXCEPTION 'ordinary intake authority drift'; END IF;
 END $check$;
