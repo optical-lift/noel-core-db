@@ -105,7 +105,9 @@ def catalog_fixture(root):
         statement=statements[0]
         actual=re.findall(r"\('((?:operational\.context|personal\.task|ledger\.work)\.[a-z_.]+)'",statement)
         assert actual==expected,(path,actual)
-        assert not re.search(r"\b(?:UPDATE|DELETE|ALTER|DROP|TRUNCATE|EXECUTE)\b",statement,re.I),path
+        # Keywords such as 'update' are legitimate literal command actions.
+        structural=re.sub(r"'(?:[^']|'')*'","''",statement)
+        assert not re.search(r"\b(?:UPDATE|DELETE|ALTER|DROP|TRUNCATE|EXECUTE)\b",structural,re.I),path
         parts.extend(["-- Exact installed command registration from "+path+"; blob "+sha+"\n",statement,"\n"])
         keys.extend(expected)
     keys.append("institutional.pilot.evidence.prepare")
