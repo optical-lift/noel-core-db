@@ -6,6 +6,7 @@ on:
       - 'candidates/shared_atlas_pilot_native_ledger_activation_v1/**'
       - 'candidates/shared_atlas_pilot_operational_authority_v1/**'
       - 'candidates/shared_atlas_pilot_governor_encounter_v1/**'
+      - 'candidates/atlas_los_domos_operational_pilot_v1/**'
       - '.github/workflows/atlas-pilot-integrated-held-source.yml'
 permissions:
   contents: read
@@ -24,7 +25,7 @@ jobs:
       - name: Fetch immutable held source objects, no production access
         run: |
           set -euo pipefail
-          git fetch --no-tags origin ea3a1f0bb8ed5df78c2705fd0bdce349bd80d634 9cf2b92ab80e4c0603bca453dcd747e67dd57eda e1992073e79dc36f686bcb4a90a23c2ecf9760a9
+          git fetch --no-tags origin ea3a1f0bb8ed5df78c2705fd0bdce349bd80d634 9cf2b92ab80e4c0603bca453dcd747e67dd57eda e1992073e79dc36f686bcb4a90a23c2ecf9760a9 8cec9c4389b2063eb1b8f3b4ae5c28178a34f15c
       - name: Verify exact bytes and outer PostgreSQL grammar
         run: |
           python -m pip install --disable-pip-version-check pglast==8.7
@@ -52,5 +53,7 @@ jobs:
           PY
           python candidates/shared_atlas_pilot_operational_authority_v1/verify_sources.py
           python candidates/shared_atlas_pilot_governor_encounter_v1/verify_sources.py
+          python candidates/atlas_los_domos_operational_pilot_v1/verify_sources.py --parse
+          python -m py_compile candidates/atlas_los_domos_operational_pilot_v1/verify_sources.py
           bash -n candidates/shared_atlas_pilot_integrated_acceptance_v1/run-local-only.sh
           echo 'Source check only; no schema clone, no signed behavior and no production release.'
