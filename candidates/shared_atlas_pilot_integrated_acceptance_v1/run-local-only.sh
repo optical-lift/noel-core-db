@@ -10,6 +10,8 @@ repo_root="$(cd "$here/../.." && pwd)"
 bundle="$(cd "$1" && pwd)"
 pin="$2"
 parent="$(cd "$3" && pwd)"
+composition_mode="${ATLAS_PILOT_RELEASE_COMPOSITION:-0}"
+[[ "$composition_mode" == 0 || "$composition_mode" == 1 ]] || { echo "Invalid ATLAS_PILOT_RELEASE_COMPOSITION" >&2; exit 2; }
 browser_mode=false
 if [[ $# == 5 ]]; then
   atlas_root="$(cd "$4" && pwd)"
@@ -43,6 +45,11 @@ governor="$repo_root/candidates/shared_atlas_pilot_governor_encounter_v1"
 python3 "$governor/verify_sources.py"
 # Require the exact reviewed worktree, including the integrated verifier.
 git -C "$repo_root" diff --quiet HEAD -- "$here" "$operations" "$governor"
+if [[ "$composition_mode" == 1 ]]; then
+  release="$repo_root/candidates/atlas_los_domos_operational_pilot_v1"
+  git -C "$repo_root" diff --quiet HEAD -- "$release"
+  python3 "$release/verify_sources.py" --parse
+fi
 fixture="$repo_root/validation/fixtures/20261023142430_shared_existing_person_new_auth_claim_v1.sql"
 # Read-only source identity, including exact existing fixture and local runner.
 git -C "$repo_root" diff --quiet HEAD -- "$fixture" "$here/signed_probe.py"
@@ -64,7 +71,7 @@ finish() {
       result=1
     fi
   fi
-  printf 'scope=local-pilot-test-only\nmanifest_sha256=%s\nlast_phase=%s\nexit_status=%s\n' "$pin" "$phase" "$result" >"$artifacts_dir/receipt.txt"
+  printf 'scope=local-pilot-test-only\nmanifest_sha256=%s\nrelease_composition=%s\nnoel_commit=%s\nlast_phase=%s\nexit_status=%s\n' "$pin" "$composition_mode" "$(git -C "$repo_root" rev-parse HEAD)" "$phase" "$result" >"$artifacts_dir/receipt.txt"
   if [ "$result" = 0 ]; then echo "PASS local signed diagnostic; $artifacts_dir/receipt.txt"; else echo "FAIL phase: $phase; private diagnostics: $artifacts_dir" >&2; fi
   # Only this newly created private scratch directory, never a persistent project.
   rm -rf "$runtime_dir"
@@ -239,10 +246,26 @@ phase="canonical native Person planning prerequisite"
 planning="$repo_root/supabase/migrations/20261213153253_atlas_native_person_planning_v1.sql"
 [[ "$(git -C "$repo_root" hash-object "$planning")" == f209b55931dd3ab90573bb62d15054c36f4d0180 ]]
 psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$planning" >"$artifacts_dir/native-person-planning.log" 2>&1
-phase="exact unnumbered integrated candidate execution"
-psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$here/integration.sql" >"$artifacts_dir/integration.log" 2>&1
-phase="exact structural postconditions"
-psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$here/postconditions.sql" >"$artifacts_dir/postconditions.log" 2>&1
+if [[ "$composition_mode" == 1 ]]; then
+  phase="exact separate first-time Person dependency"
+  identity_commit=ea3a1f0bb8ed5df78c2705fd0bdce349bd80d634
+  identity_path=candidates/shared_first_time_person_pilot_admission_v1
+  git -C "$repo_root" show "$identity_commit:$identity_path/candidate.sql" >"$runtime_dir/identity.sql"
+  git -C "$repo_root" show "$identity_commit:$identity_path/postconditions.sql" >"$runtime_dir/identity-postconditions.sql"
+  [[ "$(git hash-object "$runtime_dir/identity.sql")" == 664fc59033860ee47f8d0f4592f4bcbc793ebb08 ]]
+  [[ "$(git hash-object "$runtime_dir/identity-postconditions.sql")" == 14cc8d18feee6e042bcd0dbbfc6eadbaf3a2ef2d ]]
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$runtime_dir/identity.sql" >"$artifacts_dir/identity-integration.log" 2>&1
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$runtime_dir/identity-postconditions.sql" >"$artifacts_dir/identity-postconditions.log" 2>&1
+  phase="exact composed operational release SQL execution"
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$release/candidate.sql" >"$artifacts_dir/release-composition.log" 2>&1
+  phase="exact composed release structural postconditions before fixtures"
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$release/postconditions.sql" >"$artifacts_dir/release-postconditions.log" 2>&1
+else
+  phase="exact unnumbered integrated candidate execution"
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$here/integration.sql" >"$artifacts_dir/integration.log" 2>&1
+  phase="exact structural postconditions"
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$here/postconditions.sql" >"$artifacts_dir/postconditions.log" 2>&1
+fi
 phase="fictional fixture"
 psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$fixture" >"$artifacts_dir/fixture.log" 2>&1
 phase="genuine local GoTrue signed probe"
@@ -254,21 +277,25 @@ activation="$repo_root/candidates/shared_atlas_pilot_native_ledger_activation_v1
 [[ "$(git hash-object "$activation/candidate.sql")" == 362623546d813b81d8fba98bd24efb8b20cb2114 ]]
 [[ "$(git hash-object "$activation/postconditions.sql")" == 70c324d480e8c71184a08ab338167f2518998990 ]]
 [[ "$(git hash-object "$activation/signed_probe.py")" == bc73184fe3e603d914140850cd78e84920edb983 ]]
-phase="held native activation SQL execution"
-psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$activation/candidate.sql" >"$artifacts_dir/activation-integration.log" 2>&1
-phase="native activation structural postconditions"
-psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$activation/postconditions.sql" >"$artifacts_dir/activation-postconditions.log" 2>&1
+if [[ "$composition_mode" == 0 ]]; then
+  phase="held native activation SQL execution"
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$activation/candidate.sql" >"$artifacts_dir/activation-integration.log" 2>&1
+  phase="native activation structural postconditions"
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$activation/postconditions.sql" >"$artifacts_dir/activation-postconditions.log" 2>&1
+fi
 phase="genuine fictional signed native activation"
 python3 "$activation/signed_probe.py" --db-url "$database_url" --output "$artifacts_dir/activation-signed.txt" >"$artifacts_dir/activation-signed.log" 2>&1
 test -s "$artifacts_dir/activation-signed.txt"
 phase="operational extension source integrity"
 python3 "$operations/verify_sources.py"
-phase="held exact operational authority and existing operation integration"
-for source in authority.sql existing_work_operations.sql existing_connection_operations.sql pilot_operations.sql allocation_guard.sql; do
- psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$operations/$source" >"$artifacts_dir/operations-$source.log" 2>&1
-done
-phase="operational structural postconditions"
-psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$operations/postconditions.sql" >"$artifacts_dir/operations-postconditions.log" 2>&1
+if [[ "$composition_mode" == 0 ]]; then
+  phase="held exact operational authority and existing operation integration"
+  for source in authority.sql existing_work_operations.sql existing_connection_operations.sql pilot_operations.sql allocation_guard.sql; do
+    psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$operations/$source" >"$artifacts_dir/operations-$source.log" 2>&1
+  done
+  phase="operational structural postconditions"
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$operations/postconditions.sql" >"$artifacts_dir/operations-postconditions.log" 2>&1
+fi
 phase="genuine fictional signed contractor Work journey"
 python3 "$operations/signed_probe.py" --db-url "$database_url" --output "$artifacts_dir/operations-signed.txt" >"$artifacts_dir/operations-signed.log" 2>&1
 test -s "$artifacts_dir/operations-signed.txt"
@@ -276,9 +303,12 @@ phase="completed local signed contractor Work journey (fictional evidence only)"
 
 # Independent extension, after the previously accepted complete signed journey.
 phase="held operational governor source and signed acceptance"
-for source in operational_authority_boundary.sql governor_readers.sql standing_choices.sql connection_management.sql; do
- psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$governor/$source" >"$artifacts_dir/governor-$source.log" 2>&1
-done
+if [[ "$composition_mode" == 0 ]]; then
+  for source in operational_authority_boundary.sql governor_readers.sql standing_choices.sql connection_management.sql; do
+    psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$governor/$source" >"$artifacts_dir/governor-$source.log" 2>&1
+  done
+fi
+phase="genuine fictional signed governor journey"
 python3 "$governor/signed_probe.py" --db-url "$database_url" --output "$artifacts_dir/governor-signed.txt" >"$artifacts_dir/governor-signed.log" 2>&1
 test -s "$artifacts_dir/governor-signed.txt"
 phase="completed fictional signed governor and contractor Work journey"
