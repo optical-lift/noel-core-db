@@ -57,7 +57,7 @@ def main():
       VALUES('chatgpt_atlas_private','Fictional private Atlas carrier','ai_agent','openai',
       jsonb_build_object('pluginId','plugin_asdk_app_sites_4c5c75d7fb808191a0f80e42ba2ce6e1','ownerPrincipalId','{person(201)}'));""")
     sql("NOTIFY pgrst,'reload schema';")
-    check(sql("SELECT count(*) FROM unnest(atlas.practitioner_assistance_profile_v1()) k JOIN atlas.agent_command_definitions d ON d.command_key=k AND d.command_version=1 WHERE d.status='active'")=="15","All explicit profile commands installed")
+    check(sql("SELECT count(*) FROM unnest(atlas.practitioner_assistance_profile_v1()) k JOIN atlas.agent_command_definitions d ON d.command_key=k AND d.command_version=1 WHERE d.status='active'")=="16","All explicit profile commands installed")
     tokens={}
     for who,n in (("owner",1),("peer",2),("outsider",3)):
         token,claims=auth.sign_in(api,anon,"course-"+who)
@@ -101,7 +101,7 @@ def main():
     deny(inspect,{"p_carrier":carrier},"anon")
     view=ok(inspect,{"p_carrier":carrier},"peer")
     check(view["practitionerPersonId"]==person(101) and view["accountOwnerPrincipalId"]==person(202),"Exact signed recipient and practitioner")
-    check(not view["grantsAccess"] and not view["fullProfileImplemented"] and len(view["consentableCommands"])==15,"Consent review is not execution")
+    check(not view["grantsAccess"] and not view["fullProfileImplemented"] and len(view["consentableCommands"])==16,"Consent review is not execution")
     args={"p_carrier":carrier,"p_practitioner_person":person(101),"p_profile":"account_onboarding_v1","p_confirmed_commands":view["consentableCommands"],"p_request_id":uid()}
     deny(grant,{**args,"p_practitioner_person":person(103)},"peer")
     deny(grant,{**args,"p_confirmed_commands":["operational.context.discover"]},"peer")
@@ -114,7 +114,7 @@ def main():
     check(ok(grant,args,"peer")["grantId"]==g,"Consent replay same grant")
     deny(grant,{**args,"p_confirmed_commands":["personal.task.read"]},"peer")
     check(len(discover())==1 and discover()[0]["accountPersonId"]==person(102),"Exact granted account discovery")
-    check(set(discover()[0]["implementedCommands"])=={"personal.task.create","personal.task.read","personal.task.search","personal.task.update","personal.task.set_completion","personal.task.remove","personal.household.members.read","personal.household.member.upsert","teaching.private.course.catalog"},"Not all consented commands executable yet")
+    check(set(discover()[0]["implementedCommands"])=={"personal.task.create","personal.task.read","personal.task.search","personal.task.update","personal.task.set_completion","personal.task.remove","personal.household.members.read","personal.household.member.upsert","teaching.private.course.catalog","personal.onboarding.evidence.prepare"},"Not all consented commands executable yet")
     check(sql("SELECT count(*) FROM atlas.delegated_agent_credentials")=="1","Same one practitioner credential")
     deny(revoke,{"p_grant":g},"owner")
     deny(revoke,{"p_grant":g},"outsider")
@@ -153,6 +153,31 @@ def main():
     check(member["displayName"]=="Fictional display member" and not member["self"],"Display member only")
     check(member["id"] in {m["id"] for m in run(g,"personal.household.members.read",{})["result"]["members"]},"Household readback")
     check(isinstance(run(g,"teaching.private.course.catalog",{})["result"]["courses"],list),"Account-local private Course catalog")
+    proposal_input={"title":"Fictional preserved intake","sourceRef":"fixture:original-document","originalAuthor":"Fictional source author","originalText":"Water the courtyard plants. Record the actual condition.","segments":[{"text":"Water the courtyard plants.","kind":"operating_instruction"},{"text":"Record the actual condition.","kind":"observation"}]}
+    proposal_request=uid()
+    prepared=run(g,"personal.onboarding.evidence.prepare",proposal_input,proposal_request)
+    proposal=prepared["result"]["proposalId"]
+    check(proposal==prepared["invocationId"] and prepared["result"]["state"]=="prepared_for_owner_review" and not prepared["result"]["foundryAccess"],"Only recipient preparation")
+    check(run(g,"personal.onboarding.evidence.prepare",proposal_input,proposal_request)["result"]["proposalId"]==proposal,"Exact source replay")
+    blocked(g,"personal.onboarding.evidence.prepare",{**proposal_input,"segments":[{"text":"Fabricated quote","kind":"observation"}]})
+    listing="list_practitioner_evidence_proposals_self_api_v1"
+    adopt="adopt_practitioner_evidence_proposal_self_api_v1"
+    check(sql("SELECT count(*) FROM foundry.events")=="0","Proposal did not create Foundry history")
+    check(not ok(listing,{},"owner")["items"] and not ok(listing,{},"outsider")["items"],"Proposal disclosed to account owner only")
+    review=ok(listing,{},"peer")["items"]
+    check(len(review)==1 and review[0]["proposalId"]==proposal and review[0]["source"]==proposal_input and review[0]["practitionerPersonId"]==person(101),"Original attribution and text preserved")
+    def workspace(role,label):
+        return ok("prepare_foundry_workspace_self_api_v1",{"p_request_id":uid(),"p_subject_label":label,"p_provisional_field":"Fictional existing source preparation","p_custody_scope_kind":"documented_external"},role)["workspaceId"]
+    target=workspace("peer","Fictional client source")
+    foreign=workspace("outsider","Fictional foreign subject")
+    deny(adopt,{"p_proposal":proposal,"p_workspace":foreign},"peer")
+    deny(adopt,{"p_proposal":proposal,"p_workspace":foreign},"outsider")
+    deny(adopt,{"p_proposal":proposal,"p_workspace":target},"owner")
+    accepted=ok(adopt,{"p_proposal":proposal,"p_workspace":target},"peer")
+    check(accepted["entryId"]=="foundry-reality-intake-"+proposal and not accepted["canonicalMutation"] and not accepted["foundryAccess"],"Actual signed native evidence capture")
+    check(ok(adopt,{"p_proposal":proposal,"p_workspace":target},"peer")["replayed"],"One original evidence entry on retry")
+    check(sql(f"SELECT count(*) FROM foundry.events WHERE event_id='foundry-reality-intake-{proposal}' AND workspace_id='{target}' AND envelope->'payload'->>'author_principal_id'='{person(202)}' AND envelope->'payload'->>'source_kind'='authorized_source_reference' AND strpos(envelope->'payload'->>'original_text','Fictional source author')>0 AND strpos(envelope->'payload'->>'original_text','{person(101)}')>0 AND right(envelope->'payload'->>'original_text',length('Water the courtyard plants. Record the actual condition.'))='Water the courtyard plants. Record the actual condition.'")=="1","Preserved original evidence and actual accepting owner")
+    check(ok(listing,{},"peer")["items"][0]["adoptedEntryId"]==accepted["entryId"],"Recipient native readback")
     # Second unrelated client approves the same practitioner; no new carrier
     # or credential and no client identities supplied to execution.
     args2={**args,"p_request_id":uid(),"p_confirmed_commands":["personal.task.create","personal.task.read"]}
@@ -172,6 +197,8 @@ def main():
     code,new_grant=raw("grant_personal_atlas_access_v1",{"p_principal_id":person(202),"p_grant_kind":"disposable_test","p_basis":{"cloneOnly":True}},"service")
     check(code==200 and isinstance(new_grant,str),"Canonical account access restoration")
     check(ok(revoke,{"p_grant":g},"peer")["state"]=="revoked","Owner revocation")
+    check(ok(listing,{},"peer")["items"][0]["adoptedEntryId"]==accepted["entryId"],"Owner retains previously received evidence after revocation")
+    blocked(g,"personal.onboarding.evidence.prepare",proposal_input)
     check({x["grantId"] for x in discover()}=={g2},"Independent client grant survives")
     blocked(g,"personal.task.create",inp)
     check(ok(grant,args,"peer")["state"]=="revoked","Old consent retry cannot reactivate")
