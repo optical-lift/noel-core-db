@@ -188,12 +188,67 @@ RETURNS jsonb LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path=''
 AS $fn$ SELECT jsonb_build_object('targetKinds',jsonb_build_array('implementation_case'),'targetIds',jsonb_build_array(p_case::text),
  'phase',p_phase,'operationalAnchorId',p_anchor::text) $fn$;
 
+-- Disjoint structural shape for NEGATIVE peer filters only.
+CREATE FUNCTION atlas.pilot_preparation_peer_shape_v1(g atlas.delegated_agent_authorizations)
+RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=''
+AS $fn$
+ SELECT coalesce((g).ledger_id IS NULL AND (g).delegating_seat_id IS NULL
+ AND (g).max_execution_class='prepare'
+ AND (g).allowed_command_keys=ARRAY['institutional.pilot.evidence.prepare']::text[]
+ AND (g).denied_command_keys=ARRAY[]::text[]
+ AND (g).confirmation_policy='{"forceAllCommits":true}'::jsonb
+ AND (g).purpose='Owner-approved bounded institutional evidence preparation'
+ AND (g).basis->>'establishedBy'='principal_self_api'
+ AND (g).basis->>'userId'=(g).created_by_user_id::text
+ AND (g).scope->>'phase' IN ('activation','operations')
+ AND (g).scope->'targetKinds'=jsonb_build_array('implementation_case')
+ AND CASE WHEN jsonb_typeof((g).scope->'targetIds')='array' THEN jsonb_array_length((g).scope->'targetIds')=1 ELSE false END
+ AND ((g).scope->'targetIds'->>0) ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+ AND (g).scope=jsonb_build_object('targetKinds',jsonb_build_array('implementation_case'),
+  'targetIds',(g).scope->'targetIds','phase',(g).scope->>'phase','operationalAnchorId',(g).scope->>'operationalAnchorId')
+ AND (g).ends_at IS NOT NULL
+ AND EXISTS(SELECT 1 FROM atlas.delegated_agent_authorizations a
+  WHERE a.id::text=(g).scope->>'operationalAnchorId' AND a.principal_id=(g).principal_id
+  AND a.carrier_id=(g).carrier_id AND a.created_by_user_id=(g).created_by_user_id
+  AND atlas.operational_connection_anchor_shape_v1(a)),false)
+$fn$;
+REVOKE ALL ON FUNCTION atlas.pilot_preparation_peer_shape_v1(atlas.delegated_agent_authorizations) FROM PUBLIC,anon,authenticated,service_role;
+DO $peer_pin$
+DECLARE sig regprocedure:=to_regprocedure('atlas.operational_discovery_peer_v1(uuid)');
+ old_body text;old_def text;old_meta jsonb;new_meta jsonb;
+ needle text:='OR atlas.operational_ledger_work_peer_shape_v1(a))';
+ replacement text:='OR atlas.operational_ledger_work_peer_shape_v1(a) OR atlas.pilot_preparation_peer_shape_v1(a))';
+BEGIN
+ SELECT prosrc,pg_get_functiondef(oid),to_jsonb(p)-'prosrc' INTO old_body,old_def,old_meta FROM pg_proc p WHERE oid=sig;
+ IF old_body IS DISTINCT FROM $expected$
+ SELECT EXISTS(
+   SELECT 1 FROM atlas.delegated_agent_authorizations a
+   JOIN atlas.principals pr ON pr.id=a.principal_id
+   JOIN atlas.delegated_agent_carriers c ON c.id=a.carrier_id
+   WHERE a.id=p_authorization
+     AND a.created_by_user_id=pr.user_id
+     AND c.stable_key='chatgpt_atlas_private'
+     AND c.provider_key='openai' AND c.carrier_kind='ai_agent'
+     AND c.metadata->>'ownerPrincipalId'=pr.id::text
+     AND c.metadata->>'pluginId'='plugin_asdk_app_sites_4c5c75d7fb808191a0f80e42ba2ce6e1'
+     AND (atlas.operational_discovery_peer_shape_v1(a) OR atlas.operational_connection_anchor_shape_v1(a) OR atlas.operational_extension_peer_v1(a.id) OR atlas.operational_ledger_work_peer_shape_v1(a))
+ );
+$expected$
+ OR (length(old_body)-length(replace(old_body,needle,'')))/length(needle) IS DISTINCT FROM 1
+ THEN RAISE EXCEPTION 'Existing operational peer source drift'; END IF;
+ EXECUTE replace(old_def,needle,replacement);
+ SELECT to_jsonb(p)-'prosrc' INTO new_meta FROM pg_proc p WHERE oid=sig;
+ IF new_meta IS DISTINCT FROM old_meta OR (SELECT prosrc FROM pg_proc WHERE oid=sig) IS DISTINCT FROM replace(old_body,needle,replacement)
+ THEN RAISE EXCEPTION 'Operational peer ACL or source drift'; END IF;
+END;
+$peer_pin$;
+
 -- Signed enrollment only, derives principal and exact current carrier.
 CREATE FUNCTION public.enroll_pilot_preparation_self_api_v1(p_case uuid,p_phase text,p_expires timestamptz)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $fn$
 DECLARE u uuid:=atlas.require_private_carrier_signed_user_v1(); pr atlas.principals%ROWTYPE;
- a atlas.delegated_agent_authorizations%ROWTYPE; g atlas.delegated_agent_authorizations%ROWTYPE; ctx jsonb; gid uuid; scope_doc jsonb;
+ a atlas.delegated_agent_authorizations%ROWTYPE; g atlas.delegated_agent_authorizations%ROWTYPE; ctx jsonb; gid uuid; scope_doc jsonb; ids uuid[];
 BEGIN
  IF p_case IS NULL OR p_expires IS NULL OR p_expires<=clock_timestamp() OR p_expires>clock_timestamp()+interval '30 days'
  THEN RAISE EXCEPTION 'Bounded preparation enrollment required' USING ERRCODE='22023'; END IF;
@@ -203,11 +258,15 @@ BEGIN
  AND x.created_by_user_id=u AND atlas.operational_connection_anchor_current_v1(x.id) FOR SHARE;
  scope_doc:=atlas.pilot_preparation_scope_internal_v1(p_case,p_phase,a.id);
  PERFORM pg_advisory_xact_lock(hashtextextended('pilot-preparation:'||pr.id::text||':'||p_case::text||':'||p_phase,0));
- SELECT * INTO g FROM atlas.delegated_agent_authorizations x WHERE x.principal_id=pr.id AND x.carrier_id=a.carrier_id
- AND x.scope=scope_doc AND x.allowed_command_keys=ARRAY['institutional.pilot.evidence.prepare']::text[]
- AND x.authorization_state='active' AND x.ends_at>now() FOR SHARE;
- IF FOUND THEN
-  IF g.ends_at IS DISTINCT FROM p_expires THEN RAISE EXCEPTION 'Revoke existing preparation grant before changing it' USING ERRCODE='23505'; END IF;
+ SELECT array_agg(x.id ORDER BY x.id) INTO ids FROM atlas.delegated_agent_authorizations x
+ WHERE x.principal_id=pr.id AND x.carrier_id=a.carrier_id AND x.scope=scope_doc
+ AND 'institutional.pilot.evidence.prepare'=ANY(x.allowed_command_keys)
+ AND x.authorization_state='active' AND (x.ends_at IS NULL OR x.ends_at>now());
+ IF coalesce(cardinality(ids),0)>1 THEN RAISE EXCEPTION 'Ambiguous preparation grant' USING ERRCODE='42501'; END IF;
+ IF coalesce(cardinality(ids),0)=1 THEN
+  SELECT * INTO STRICT g FROM atlas.delegated_agent_authorizations WHERE id=ids[1] FOR SHARE;
+  IF NOT atlas.pilot_preparation_peer_shape_v1(g) OR g.authorization_state<>'active' OR g.ends_at IS DISTINCT FROM p_expires
+  THEN RAISE EXCEPTION 'Revoke existing preparation grant before changing it' USING ERRCODE='23505'; END IF;
   gid:=g.id;
  ELSE
   gid:=atlas.establish_delegated_agent_authorization_self_api_v1(a.carrier_id,NULL,NULL,'prepare',
@@ -219,6 +278,48 @@ BEGIN
 EXCEPTION WHEN no_data_found OR too_many_rows THEN RAISE EXCEPTION 'Current exact owner carrier unavailable' USING ERRCODE='42501';
 END;
 $fn$;
+
+-- Signed owner status and revocation. This reader lists only one's own grant history.
+CREATE FUNCTION public.read_pilot_preparation_self_api_v1(p_case uuid,p_phase text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
+AS $fn$
+DECLARE u uuid:=atlas.require_private_carrier_signed_user_v1(); pr atlas.principals%ROWTYPE; items jsonb; eligible boolean:=false;
+BEGIN
+ IF p_case IS NULL OR p_phase NOT IN ('activation','operations') OR p_phase IS NULL
+ THEN RAISE EXCEPTION 'Exact case and phase required' USING ERRCODE='22023'; END IF;
+ SELECT * INTO STRICT pr FROM atlas.principals WHERE user_id=u AND status='active';
+ SELECT coalesce(jsonb_agg(jsonb_build_object('grantId',g.id,'state',g.authorization_state,'expiresAt',g.ends_at)
+ ORDER BY g.created_at DESC,g.id),'[]'::jsonb) INTO items FROM atlas.delegated_agent_authorizations g
+ WHERE g.principal_id=pr.id AND g.created_by_user_id=u AND g.scope->'targetIds'=jsonb_build_array(p_case::text)
+ AND g.scope->>'phase'=p_phase AND atlas.pilot_preparation_peer_shape_v1(g);
+ BEGIN
+  PERFORM atlas.pilot_evidence_review_actor_context_internal_v1(p_case,p_phase,u,pr.person_id,true);
+  SELECT count(*)=1 INTO eligible FROM atlas.delegated_agent_authorizations a
+   WHERE a.principal_id=pr.id AND a.created_by_user_id=u AND atlas.operational_connection_anchor_current_v1(a.id);
+ EXCEPTION WHEN SQLSTATE '42501' THEN eligible:=false; END;
+ RETURN jsonb_build_object('ok',true,'contractVersion','atlas_pilot_preparation_status_v1',
+  'caseId',p_case,'phase',p_phase,'eligible',eligible,'grants',items,'approvalDelegated',false);
+END;
+$fn$;
+CREATE FUNCTION public.revoke_pilot_preparation_self_api_v1(p_grant uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
+AS $fn$
+DECLARE u uuid:=atlas.require_private_carrier_signed_user_v1(); g atlas.delegated_agent_authorizations%ROWTYPE; r jsonb;
+BEGIN
+ SELECT a.* INTO STRICT g FROM atlas.delegated_agent_authorizations a JOIN atlas.principals pr
+  ON pr.id=a.principal_id AND pr.user_id=u AND pr.status='active'
+ WHERE a.id=p_grant AND a.created_by_user_id=u FOR UPDATE OF a;
+ IF NOT atlas.pilot_preparation_peer_shape_v1(g)
+ THEN RAISE EXCEPTION 'Preparation grant unavailable' USING ERRCODE='42501'; END IF;
+ r:=atlas.revoke_delegated_agent_authorization_self_api_v1(p_grant,'Owner revoked institutional evidence preparation');
+ IF r->>'authorizationId' IS DISTINCT FROM p_grant::text OR r->>'state' IS DISTINCT FROM 'revoked'
+ THEN RAISE EXCEPTION 'Revocation receipt unavailable' USING ERRCODE='23514'; END IF;
+ RETURN jsonb_build_object('ok',true,'contractVersion','atlas_pilot_preparation_revocation_v1','grantId',p_grant,'state','revoked','approvalDelegated',false);
+EXCEPTION WHEN no_data_found OR too_many_rows THEN RAISE EXCEPTION 'Preparation grant unavailable' USING ERRCODE='42501';
+END;
+$fn$;
+REVOKE ALL ON FUNCTION public.read_pilot_preparation_self_api_v1(uuid,text),public.revoke_pilot_preparation_self_api_v1(uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.read_pilot_preparation_self_api_v1(uuid,text),public.revoke_pilot_preparation_self_api_v1(uuid) TO authenticated;
 
 -- Only the canonical invocation+event can support same-Person human decision.
 -- A grant may subsequently be revoked; already delivered proposals remain
