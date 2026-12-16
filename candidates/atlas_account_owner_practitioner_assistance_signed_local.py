@@ -89,10 +89,11 @@ def main():
     revoke="revoke_practitioner_assistance_self_api_v1"
     execute="execute_practitioner_assistance_service_v1"
     def discover():return ok(discovery,{"p_token_hash":digest},"service")["items"]
+    expected_accounts={}
     def run(g,c,inp,rid=None):
-        return ok(execute,{"p_token_hash":digest,"p_grant":g,"p_command":c,"p_request_id":rid or uid(),"p_input":inp},"service")
+        return ok(execute,{"p_token_hash":digest,"p_grant":g,"p_expected_account_person":expected_accounts.get(g,person(102)),"p_command":c,"p_request_id":rid or uid(),"p_input":inp},"service")
     def blocked(g,c,inp,role="service"):
-        deny(execute,{"p_token_hash":digest,"p_grant":g,"p_command":c,"p_request_id":uid(),"p_input":inp},role)
+        deny(execute,{"p_token_hash":digest,"p_grant":g,"p_expected_account_person":expected_accounts.get(g,person(102)),"p_command":c,"p_request_id":uid(),"p_input":inp},role)
     day="2030-11-04"
     inp={"sentence":"Fictional prepared responsibility","dueDate":day,"details":"Prepared for the account owner"}
     check(discover()==[],"No account listed without consent")
@@ -108,6 +109,7 @@ def main():
     blocked(uid(),"personal.task.create",inp)
     receipt=ok(grant,args,"peer")
     g=receipt["grantId"]
+    expected_accounts[g]=person(102)
     check(receipt["state"]=="active" and not receipt["replayed"],"Explicit standing grant")
     check(ok(grant,args,"peer")["grantId"]==g,"Consent replay same grant")
     deny(grant,{**args,"p_confirmed_commands":["personal.task.read"]},"peer")
@@ -125,7 +127,7 @@ def main():
     first=pair[0]; tid=first["result"]["task"]["id"]
     check(pair[1]["result"]["task"]["id"]==tid and pair[1]["invocationId"]==first["invocationId"],"Concurrent replay same canonical Task and invocation")
     check(first["accountPersonId"]==person(102) and first["practitionerPersonId"]==person(101),"Distinct actor and account in receipt")
-    deny(execute,{"p_token_hash":digest,"p_grant":g,"p_command":"personal.task.create","p_request_id":rid,"p_input":{**inp,"sentence":"Changed"}},"service")
+    deny(execute,{"p_token_hash":digest,"p_grant":g,"p_expected_account_person":person(102),"p_command":"personal.task.create","p_request_id":rid,"p_input":{**inp,"sentence":"Changed"}},"service")
     def ids(role):return {x["id"] for x in ok("atlas_task_day_self_api_v1",{"p_date":day},role)["items"]}
     check(tid in ids("peer") and tid not in ids("owner") and tid not in ids("outsider"),"Actual client notebook only")
     check(sql(f"SELECT count(*) FROM atlas.agent_command_invocation_events WHERE invocation_id='{first['invocationId']}' AND event_kind='command_requested' AND evidence->'practitionerAssistance'->>'practitionerPersonId'='{person(101)}' AND evidence->'practitionerAssistance'->>'accountPersonId'='{person(102)}'")=="1","Actual delegated provenance")
@@ -135,7 +137,9 @@ def main():
     # or credential and no client identities supplied to execution.
     args2={**args,"p_request_id":uid(),"p_confirmed_commands":["personal.task.create","personal.task.read"]}
     g2=ok(grant,args2,"outsider")["grantId"]
+    expected_accounts[g2]=person(103)
     check(len(discover())==2,"Two unrelated standing grants on one carrier")
+    deny(execute,{"p_token_hash":digest,"p_grant":g,"p_expected_account_person":person(103),"p_command":"personal.task.create","p_request_id":uid(),"p_input":inp},"service")
     second=run(g2,"personal.task.create",{**inp,"sentence":"Fictional second account"})["result"]["task"]["id"]
     check(second in ids("outsider") and second not in ids("peer"),"Second account isolated")
     blocked(g,"personal.task.read",{"taskId":second})
