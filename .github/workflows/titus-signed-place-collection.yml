@@ -1,0 +1,29 @@
+name: Titus signed Place collection
+on:
+  pull_request:
+    paths:
+      - 'candidates/titus_signed_place_collection_v1/**'
+      - 'tests/test_titus_signed_place_collection.sql'
+      - '.github/workflows/titus-signed-place-collection.yml'
+permissions:
+  contents: read
+jobs:
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fictional-test-only
+          POSTGRES_DB: titus_test
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify signed Place projection and independent access
+        env:
+          PGPASSWORD: fictional-test-only
+        run: psql -h 127.0.0.1 -U postgres -d titus_test -v ON_ERROR_STOP=1 -f tests/test_titus_signed_place_collection.sql

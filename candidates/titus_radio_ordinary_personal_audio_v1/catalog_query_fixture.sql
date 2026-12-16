@@ -1,0 +1,43 @@
+-- Isolated catalog query fixture, NOT an Auth, RLS or signed lifecycle proof.
+-- Stub only the source tables and existing entitlement decisions consumed by
+-- the actual catalog function. No production data, credentials or schema dump.
+CREATE SCHEMA atlas;
+CREATE SCHEMA wnph;
+CREATE SCHEMA ledger;
+CREATE SCHEMA transcript_core;
+CREATE TABLE atlas.fixture_actor(person_id uuid);
+CREATE FUNCTION atlas.current_person_for_private_course_v1() RETURNS uuid LANGUAGE sql AS $$ SELECT person_id FROM atlas.fixture_actor $$;
+CREATE TABLE wnph.historical_works(id uuid,canonical_label text);
+CREATE TABLE wnph.manifestations(id uuid,status text);
+CREATE TABLE ledger.ledgers(id uuid,ledger_state text,retired_at timestamptz);
+CREATE TABLE transcript_core.assets(id uuid,content_hash text,byte_size bigint,storage_bucket text,mime_type text);
+CREATE TABLE titus.radio_publication_receipts_v1(publication_id uuid,program_id uuid,work_id uuid,expression_id uuid,manifestation_id uuid,published_at timestamptz,ledger_id uuid,publisher_person_id uuid,publisher_responsibility_id uuid,artifact_admission_id uuid,right_id uuid);
+CREATE TABLE titus.radio_programs_v1(program_id uuid,station_id uuid,retired_at timestamptz,established_at timestamptz);
+CREATE TABLE titus.radio_stations_v1(station_id uuid,ledger_id uuid,retired_at timestamptz,established_at timestamptz,owner_person_id uuid);
+CREATE TABLE titus.radio_verified_artifact_admissions_v1(admission_id uuid,work_id uuid,expression_id uuid,manifestation_id uuid,artifact_sha256 text,readback_sha256 text,asset_id uuid,byte_size bigint,artifact_role text,completed_binding_id uuid,completed_package_sha256 text,verification_receipt_sha256 text);
+CREATE TABLE titus.radio_distribution_rights_v1(right_id uuid,valid_from timestamptz,valid_until timestamptz,permitted_operations text[],supersedes_right_id uuid);
+CREATE TABLE titus.radio_completed_publication_packages_v1(binding_id uuid,intake_id uuid,ledger_id uuid,producer_id uuid,work_id uuid,expression_id uuid,manifestation_id uuid,asset_id uuid,artifact_sha256 text,byte_size bigint,package_sha256 text,report_sha256 text);
+CREATE TABLE titus.radio_completed_production_intakes_v1(intake_id uuid,ledger_id uuid,original_manifest jsonb);
+CREATE TABLE titus.radio_subscriptions_v1(subscription_id uuid,person_id uuid,ledger_id uuid,station_id uuid,issuer_person_id uuid,membership_id uuid,program_id uuid,accepted_at timestamptz,valid_until timestamptz);
+CREATE TABLE titus.library_memberships_v1(membership_id uuid,ledger_id uuid,person_id uuid,accepted_at timestamptz,valid_until timestamptz);
+CREATE TABLE titus.radio_subscription_endings_v1(subscription_id uuid,ended_at timestamptz);
+CREATE TABLE titus.library_membership_endings_v1(membership_id uuid,ended_at timestamptz);
+CREATE TABLE titus.fixture_entitlement(publication_id uuid,operation text);
+CREATE TABLE titus.fixture_right_evidence(valid boolean);
+CREATE FUNCTION titus.radio_publication_entitled_self_v1(uuid,text) RETURNS jsonb LANGUAGE sql AS $$ SELECT '{}'::jsonb FROM titus.fixture_entitlement e WHERE e.publication_id=$1 AND e.operation=$2 $$;
+CREATE FUNCTION titus.radio_right_evidence_current_v1(uuid,uuid,uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT valid FROM titus.fixture_right_evidence $$;
+CREATE FUNCTION public.fixture_id(n int) RETURNS uuid LANGUAGE sql IMMUTABLE AS $$ SELECT ('00000000-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid $$;
+INSERT INTO atlas.fixture_actor VALUES (fixture_id(1));
+INSERT INTO wnph.historical_works VALUES (fixture_id(2),'Fictional ordinary audio');
+INSERT INTO wnph.manifestations VALUES (fixture_id(3),'established');
+INSERT INTO titus.radio_stations_v1 VALUES(fixture_id(4),NULL,NULL,now()-interval '1 day',fixture_id(5));
+INSERT INTO titus.radio_programs_v1 VALUES(fixture_id(6),fixture_id(4),NULL,now()-interval '1 day');
+INSERT INTO transcript_core.assets VALUES(fixture_id(7),'bytes',1024,'transcript-core-completed-productions','audio/mpeg');
+INSERT INTO titus.radio_verified_artifact_admissions_v1 VALUES(fixture_id(8),fixture_id(2),fixture_id(9),fixture_id(3),'bytes','bytes',fixture_id(7),1024,'completed_production',fixture_id(10),'package','report');
+INSERT INTO titus.radio_distribution_rights_v1 VALUES(fixture_id(11),now()-interval '1 day',NULL,ARRAY['private_catalog','private_stream','private_read'],NULL);
+INSERT INTO titus.radio_publication_receipts_v1 VALUES(fixture_id(12),fixture_id(6),fixture_id(2),fixture_id(9),fixture_id(3),now(),NULL,fixture_id(5),NULL,fixture_id(8),fixture_id(11));
+INSERT INTO titus.radio_completed_publication_packages_v1 VALUES(fixture_id(10),fixture_id(13),NULL,fixture_id(5),fixture_id(2),fixture_id(9),fixture_id(3),fixture_id(7),'bytes',1024,'package','report');
+INSERT INTO titus.radio_completed_production_intakes_v1 VALUES(fixture_id(13),NULL,'[{"role":"continuous_audio"},{"role":"publication_metadata"}]');
+INSERT INTO titus.radio_subscriptions_v1 VALUES(fixture_id(14),fixture_id(1),NULL,fixture_id(4),fixture_id(5),NULL,fixture_id(6),now()-interval '1 day',NULL);
+INSERT INTO titus.fixture_entitlement VALUES(fixture_id(12),'private_stream');
+INSERT INTO titus.fixture_right_evidence VALUES(true);

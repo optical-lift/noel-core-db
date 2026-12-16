@@ -1,0 +1,35 @@
+name: Atlas Person push sender contract
+
+on:
+  pull_request:
+    paths:
+      - "candidates/atlas_person_push_test_transport_v1/dispatcher.ts"
+      - "candidates/atlas_person_push_test_transport_v1/dispatcher_test.ts"
+      - "candidates/atlas_person_push_test_transport_v1/index.ts"
+      - "candidates/atlas_person_push_test_transport_v1/deno.lock"
+      - ".github/workflows/atlas-person-push-sender.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  sender:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.5.6
+      - name: Resolve and verify exact dependency lock
+        working-directory: candidates/atlas_person_push_test_transport_v1
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f deno.lock
+          deno check --lock=deno.lock --frozen index.ts dispatcher_test.ts
+      - name: Execute fictional transport matrix without network or environment permissions
+        working-directory: candidates/atlas_person_push_test_transport_v1
+        run: deno test --lock=deno.lock --frozen --cached-only dispatcher_test.ts

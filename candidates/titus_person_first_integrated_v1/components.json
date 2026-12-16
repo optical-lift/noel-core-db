@@ -1,0 +1,35 @@
+{
+  "contract": "titus_person_first_integrated_v1",
+  "sourceCommit": "308907e1305f03f27053fc1ddb87ad70b571fddb",
+  "components": [
+    {
+      "path": "candidates/radio_person_first_establishment_v1/candidate.sql",
+      "blob": "a034eef831d06ee2243dee08cf14acd4af0f9885"
+    },
+    {
+      "path": "candidates/titus_personal_human_authoring_v1/candidate.sql",
+      "blob": "27c11d86a997e9035e37ee0a76e86df0c1c66925"
+    },
+    {
+      "path": "candidates/radio_personal_production_intake_v1/candidate.sql",
+      "blob": "7eee942d29c7c0beba1bcd004e5ac74db628cba1"
+    },
+    {
+      "path": "candidates/radio_personal_original_correspondence_v1/candidate.sql",
+      "blob": "85752251e0f1fd11a17cd0ffd1430acba5b3289d"
+    },
+    {
+      "path": "candidates/radio_personal_publication_v1/candidate.sql",
+      "blob": "f5cfe131e4ea2465536f873a8e731d626687f40f"
+    },
+    {
+      "path": "candidates/radio_personal_subscription_listener_v1/candidate.sql",
+      "blob": "56042d2624a5267e4ea4440dbf39519b89e1d148"
+    },
+    {
+      "path": "candidates/titus_signed_place_collection_v1/candidate.sql",
+      "blob": "4cc6c1050735fd9ced57781a4480648727b904b2"
+    }
+  ],
+  "originalWitnessBlob": "cfa6c82b235a4b31118051a55382feec3b5cb04c"
+}

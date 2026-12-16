@@ -1,0 +1,40 @@
+name: Atlas Neim rehearsal native signed acceptance
+on:
+  pull_request:
+    paths:
+      - 'candidates/shared_atlas_neim_rehearsal_time_v1/**'
+      - '.github/workflows/atlas-neim-rehearsal-time-v1.yml'
+permissions:
+  contents: read
+jobs:
+  oauth:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check opaque authorization path regression
+        run: |
+          python3 candidates/shared_neim_musician_v1/test-local-oauth-proof.py
+          python3 -m py_compile candidates/shared_atlas_neim_rehearsal_time_v1/local-oauth-proof.py
+          python3 -m py_compile candidates/shared_neim_musician_v1/local-oauth-proof.py candidates/shared_neim_musician_v1/configure-local-oauth.py
+          bash -n scripts/validate-production-schema-clone.sh
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.116.0
+      - name: Create isolated local Auth configuration
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/atlas-neim-rehearsal-time-v1"
+          cd "$RUNNER_TEMP/atlas-neim-rehearsal-time-v1"
+          supabase init
+          python3 "$GITHUB_WORKSPACE/candidates/shared_neim_musician_v1/configure-local-oauth.py" supabase/config.toml
+          supabase start -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+      - name: Execute local signed OAuth rehearsal
+        working-directory: ${{ runner.temp }}/atlas-neim-rehearsal-time-v1
+        run: |
+          set -euo pipefail
+          python3 "$GITHUB_WORKSPACE/candidates/shared_atlas_neim_rehearsal_time_v1/local-oauth-proof.py"
+      - name: Stop isolated local stack
+        if: always()
+        working-directory: ${{ runner.temp }}/atlas-neim-rehearsal-time-v1
+        run: supabase stop --no-backup

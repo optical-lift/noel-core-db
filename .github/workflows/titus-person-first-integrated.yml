@@ -1,0 +1,94 @@
+name: Titus Person-first integrated source
+on:
+  pull_request:
+    paths:
+      - 'candidates/titus_person_first_integrated_v1/**'
+      - 'scripts/check-titus-person-first-assembly.py'
+      - 'scripts/verify-titus-person-first-signed.py'
+      - 'scripts/titus-person-first-authority-snapshot.sql'
+      - 'scripts/compare-titus-person-first-authority.py'
+      - 'tests/test_titus_person_first_clone_authority.sql'
+      - '.github/workflows/titus-person-first-integrated.yml'
+permissions:
+  contents: read
+jobs:
+  assembly:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: fictional-test-only
+          POSTGRES_DB: titus_test
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify exact ordered SQL and compile signed witness
+        run: |
+          python3 scripts/check-titus-person-first-assembly.py
+          python3 -m py_compile scripts/verify-titus-person-first-signed.py
+      - name: Exercise real PostgreSQL restored ACL parity and fail-closed comparison
+        env:
+          PGPASSWORD: fictional-test-only
+        run: |
+          set -euo pipefail
+          db=(psql -h 127.0.0.1 -U postgres -d titus_test -X -v ON_ERROR_STOP=1)
+          "${db[@]}" -f tests/test_titus_person_first_clone_authority.sql
+          snap() { "${db[@]}" -qAt -f scripts/titus-person-first-authority-snapshot.sql >"$1"; }
+          compare() { python3 scripts/compare-titus-person-first-authority.py "$@"; }
+          snap /tmp/titus-source.json
+          # Exact installed signature independently observed in the production catalog, not derived from the comparator.
+          python3 - <<'PY'
+          import json
+          source=json.load(open('/tmp/titus-source.json'))
+          exact='public.titus_radio_bind_transcript_source_self_api_v1(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid)'
+          wrong='public.titus_radio_bind_transcript_source_self_api_v1(uuid,uuid,uuid,uuid,uuid,uuid,uuid)'
+          assert exact in source and source[exact]['owner']=='postgres' and wrong not in source
+          assert len(source)==49 and all(row['owner']=='postgres' for row in source.values())
+          PY
+          # Reproduce observed Supabase public-wrapper restoration drift across the fixed surface.
+          "${db[@]}" -c 'GRANT EXECUTE ON FUNCTION public.shared_teaching_course_create_self_api_v1(uuid,text) TO anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.shared_atlas_private_course_create_service_v1(text,uuid,text) TO anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.titus_authoring_access_self_api_v1() TO anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.shared_private_atlas_carrier_enroll_self_api_v1(uuid,timestamp with time zone) TO anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.shared_private_atlas_carrier_enroll_working_self_api_v1(uuid,timestamp with time zone) TO anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.shared_private_atlas_carrier_enroll_standing_self_api_v1(uuid) TO anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.shared_private_atlas_carrier_enroll_management_self_api_v1(uuid,text,timestamp with time zone) TO anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.titus_radio_accept_subscription_self_api_v1(uuid,uuid) TO anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.titus_radio_admit_completed_production_self_api_v1(uuid) TO anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.titus_radio_authorize_playback_self_api_v1(uuid) TO anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.titus_radio_authorize_written_read_self_api_v1(uuid) TO anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.titus_radio_bind_completed_production_self_api_v1(uuid,uuid,uuid,uuid,uuid) TO anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.titus_radio_bind_transcript_source_self_api_v1(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid) TO anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.titus_radio_cancel_subscription_offer_self_api_v1(uuid,uuid) TO anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.titus_radio_catalog_self_api_v1(uuid) TO anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.titus_radio_completed_intake_slot_self_api_v1(uuid,uuid) TO anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.titus_radio_completed_intake_storage_allowed_self_v1(text,text) TO anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.titus_radio_completed_intake_verification_snapshot_self_api_v1(uuid,uuid) TO anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.titus_radio_completed_intake_verified_self_api_v1(uuid) TO anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.titus_radio_completed_preview_asset_self_api_v1(uuid,uuid) TO anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.titus_radio_completed_publication_asset_self_api_v1(uuid,uuid) TO anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.titus_radio_completed_publication_members_self_api_v1(uuid) TO anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.titus_radio_completed_publication_storage_read_self_v1(text,text) TO anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.titus_radio_distribution_rights_self_api_v1(text,uuid,uuid,uuid,uuid,uuid,text,text,text[],timestamp with time zone,timestamp with time zone,uuid,text,uuid) TO anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.titus_radio_end_subscription_self_api_v1(uuid,uuid) TO anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.titus_radio_establish_self_api_v1(uuid,uuid,text,uuid) TO anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.titus_radio_listening_cursor_self_api_v1(uuid,numeric) TO anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.titus_radio_offer_subscription_self_api_v1(uuid,uuid,uuid,uuid,uuid,uuid) TO anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.titus_radio_operator_workspace_self_api_v1(uuid) TO anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.titus_radio_prepare_completed_intake_self_api_v1(uuid,uuid,text,jsonb) TO anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.titus_radio_private_artifact_storage_access_self_v1(text,text) TO anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.titus_radio_publication_workspace_self_api_v1(uuid) TO anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.titus_radio_publish_edition_self_api_v1(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid) TO anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.titus_radio_read_completed_intake_self_api_v1(uuid) TO anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.titus_radio_stage_edition_self_api_v1(uuid,uuid,uuid,uuid,uuid,uuid,uuid,uuid) TO anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.titus_radio_subscribed_stations_self_api_v1() TO anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.titus_radio_subscription_inbox_self_api_v1() TO anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.shared_teaching_private_study_invite_self_api_v1(uuid,uuid,uuid,timestamp with time zone) TO anon,authenticated,service_role; GRANT EXECUTE ON FUNCTION public.shared_teaching_private_study_respond_self_api_v1(uuid,uuid,text) TO anon,authenticated,service_role;'
+          snap /tmp/titus-extra.json
+          compare /tmp/titus-source.json /tmp/titus-extra.json before >/tmp/titus-repair.sql
+          grep -Fx 'REVOKE EXECUTE ON FUNCTION public.shared_teaching_course_create_self_api_v1(uuid,text) FROM anon;' /tmp/titus-repair.sql
+          "${db[@]}" -f /tmp/titus-repair.sql
+          snap /tmp/titus-parity.json
+          compare /tmp/titus-source.json /tmp/titus-parity.json parity
+          cmp /tmp/titus-source.json /tmp/titus-parity.json
+          grep -Fx 'REVOKE EXECUTE ON FUNCTION public.titus_radio_prepare_completed_intake_self_api_v1(uuid,uuid,text,jsonb) FROM anon;' /tmp/titus-repair.sql
+          grep -Fx 'REVOKE EXECUTE ON FUNCTION public.titus_radio_accept_subscription_self_api_v1(uuid,uuid) FROM service_role;' /tmp/titus-repair.sql
+          if grep -F 'REVOKE EXECUTE ON FUNCTION public.shared_teaching_private_study_invite_self_api_v1(uuid,uuid,uuid,timestamp with time zone) FROM service_role;' /tmp/titus-repair.sql; then exit 1; fi
+          "${db[@]}" -c 'REVOKE EXECUTE ON FUNCTION public.titus_radio_prepare_completed_intake_self_api_v1(uuid,uuid,text,jsonb) FROM authenticated'
+          snap /tmp/titus-missing.json
+          if compare /tmp/titus-source.json /tmp/titus-missing.json before; then exit 1; fi
+          "${db[@]}" -c 'GRANT EXECUTE ON FUNCTION public.titus_radio_prepare_completed_intake_self_api_v1(uuid,uuid,text,jsonb) TO authenticated'
+          "${db[@]}" -c 'GRANT EXECUTE ON FUNCTION transcript_core_callback_v1.private_verify_completed_intake_asset_v1(uuid,uuid,uuid,text,text,bigint) TO authenticated'
+          snap /tmp/titus-callback-unsafe.json
+          if compare /tmp/titus-source.json /tmp/titus-callback-unsafe.json before; then exit 1; fi
+          "${db[@]}" -c 'REVOKE EXECUTE ON FUNCTION transcript_core_callback_v1.private_verify_completed_intake_asset_v1(uuid,uuid,uuid,text,text,bigint) FROM authenticated'
+          "${db[@]}" -c 'GRANT EXECUTE ON FUNCTION atlas.private_course_create_operation_core_v1(uuid,uuid,uuid,text) TO anon'
+          snap /tmp/titus-unsafe.json
+          if compare /tmp/titus-source.json /tmp/titus-unsafe.json before; then exit 1; fi
+          "${db[@]}" -c 'REVOKE EXECUTE ON FUNCTION atlas.private_course_create_operation_core_v1(uuid,uuid,uuid,text) FROM anon'
+          "${db[@]}" -c "CREATE OR REPLACE FUNCTION public.shared_teaching_course_create_self_api_v1(uuid,text) RETURNS text LANGUAGE sql SECURITY DEFINER AS 'SELECT ''require_human_authoring_access_v1''::text'"
+          "${db[@]}" -c "CREATE OR REPLACE FUNCTION public.shared_atlas_private_course_create_service_v1(text,uuid,text) RETURNS text LANGUAGE sql SECURITY DEFINER AS 'SELECT ''authoring_grant_current_active_v1''::text'"
+          snap /tmp/titus-after.json
+          compare /tmp/titus-source.json /tmp/titus-after.json post
+          "${db[@]}" -c 'GRANT EXECUTE ON FUNCTION public.shared_teaching_course_create_self_api_v1(uuid,text) TO anon'
+          snap /tmp/titus-post-unsafe.json
+          if compare /tmp/titus-source.json /tmp/titus-post-unsafe.json post; then exit 1; fi
+      - name: Re-run every component behavior fixture on a fresh database
+        env:
+          PGPASSWORD: fictional-test-only
+        run: |
+          set -euo pipefail
+          for fixture in tests/test_radio_person_first_establishment.sql tests/test_titus_personal_human_authoring.sql tests/test_radio_personal_production_intake.sql tests/test_radio_personal_original_correspondence.sql tests/test_radio_personal_publication.sql tests/test_radio_personal_subscription_listener.sql tests/test_titus_signed_place_collection.sql; do
+            echo "Fixture: $fixture"
+            # Roles are cluster-wide and each fixture creates its own exact roles.
+            psql -h 127.0.0.1 -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'DROP DATABASE IF EXISTS titus_test WITH (FORCE)' -c 'DROP ROLE IF EXISTS anon,authenticated,service_role,transcript_core_private_callback_executor_v1' -c 'CREATE DATABASE titus_test'
+            psql -h 127.0.0.1 -U postgres -d titus_test -v ON_ERROR_STOP=1 -f "$fixture"
+          done

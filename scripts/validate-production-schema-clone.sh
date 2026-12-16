@@ -282,6 +282,78 @@ elif [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_neim_band_rehe
   fi
   signed_neim_musician_probe=true
   signed_neim_standing_probe=true
+elif [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_neim_band_continuity_v1[.]sql$ ]]; then
+  neim_source="$repo_root/candidates/shared_neim_musician_v1"
+  neim_standing_source="$repo_root/candidates/shared_neim_band_continuity_v1"
+  neim_standing_receipt='PASS: genuine signed OAuth Band continuity v1 (local issuer restored; canonical Person schema)'
+  if [ "$lane" != shared ] || [ -n "$candidate_fixture" ] || [ -z "$candidate_validation" ] ||
+     [ "$(git hash-object "$candidate_migration")" != 3fbaf8723e62ba7913188e7f9ba9fa6328cc835b ] ||
+     [ "$(git hash-object "$candidate_validation")" != 952b0dc28c1cbd3b1258a321bdf93d2724723044 ] ||
+     [ "$(git hash-object "$neim_standing_source/candidate.sql")" != 3fbaf8723e62ba7913188e7f9ba9fa6328cc835b ] ||
+     [ "$(git hash-object "$neim_standing_source/postconditions.sql")" != 952b0dc28c1cbd3b1258a321bdf93d2724723044 ] ||
+     [ "$(git hash-object "$neim_standing_source/local-oauth-proof.py")" != e80e7708405c80a7af1b70f559f884543024152b ] ||
+     [ "$(git hash-object "$neim_source/candidate.sql")" != a7dd628ab886653ea3a5646cb3ae5f9f0e87ad97 ] ||
+     [ "$(git hash-object "$neim_source/local-oauth-proof.py")" != d536287928d955b403470fe6f08fe6e139f0df00 ] ||
+     [ "$(git hash-object "$neim_source/configure-local-oauth.py")" != d91bee925b9fa7b9c60cd7226df485a9fb50b3ad ]; then
+    echo 'Neim standing release requires exact canonical candidate, postconditions and signed probe; no fixture input.' >&2
+    exit 2
+  fi
+  signed_neim_musician_probe=true
+  signed_neim_standing_probe=true
+elif [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_neim_band_recovery_v1[.]sql$ ]]; then
+  neim_source="$repo_root/candidates/shared_neim_musician_v1"
+  neim_standing_source="$repo_root/candidates/shared_neim_band_recovery_v1"
+  neim_standing_receipt='PASS: genuine signed OAuth Band recovery v1 (local issuer restored; canonical Person schema)'
+  if [ "$lane" != shared ] || [ -n "$candidate_fixture" ] || [ -z "$candidate_validation" ] ||
+     [ "$(git hash-object "$candidate_migration")" != 078b8ad9e2d55e7b2475a9a6795f7e05a2b851a0 ] ||
+     [ "$(git hash-object "$candidate_validation")" != 770c5a36e06924d00d4f5dfe7d7b6a0765082efd ] ||
+     [ "$(git hash-object "$neim_standing_source/candidate.sql")" != 078b8ad9e2d55e7b2475a9a6795f7e05a2b851a0 ] ||
+     [ "$(git hash-object "$neim_standing_source/postconditions.sql")" != 770c5a36e06924d00d4f5dfe7d7b6a0765082efd ] ||
+     [ "$(git hash-object "$neim_standing_source/local-oauth-proof.py")" != c56a01c6557f2d7bdffb947a1595b136dc9805d5 ] ||
+     [ "$(git hash-object "$neim_source/candidate.sql")" != a7dd628ab886653ea3a5646cb3ae5f9f0e87ad97 ] ||
+     [ "$(git hash-object "$neim_source/local-oauth-proof.py")" != d536287928d955b403470fe6f08fe6e139f0df00 ] ||
+     [ "$(git hash-object "$neim_source/configure-local-oauth.py")" != d91bee925b9fa7b9c60cd7226df485a9fb50b3ad ]; then
+    echo 'Neim standing release requires exact canonical candidate, postconditions and signed probe; no fixture input.' >&2
+    exit 2
+  fi
+  signed_neim_musician_probe=true
+  signed_neim_standing_probe=true
+elif [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_neim_band_schedule_v1[.]sql$ ]]; then
+  neim_source="$repo_root/candidates/shared_neim_musician_v1"
+  neim_standing_source="$repo_root/candidates/shared_neim_band_schedule_v1"
+  neim_standing_receipt='PASS: genuine signed OAuth Band schedule v1 (local issuer restored; canonical Person schema)'
+  if [ "$lane" != shared ] || [ -n "$candidate_fixture" ] || [ -z "$candidate_validation" ] ||
+     [ "$(git hash-object "$candidate_migration")" != b31e332213e2fe30e176dfb95a0c5093d87f4add ] ||
+     [ "$(git hash-object "$candidate_validation")" != f706fd783a5b0c1f5d7e936176987c00f174e84e ] ||
+     [ "$(git hash-object "$neim_standing_source/candidate.sql")" != b31e332213e2fe30e176dfb95a0c5093d87f4add ] ||
+     [ "$(git hash-object "$neim_standing_source/postconditions.sql")" != f706fd783a5b0c1f5d7e936176987c00f174e84e ] ||
+     [ "$(git hash-object "$neim_standing_source/local-oauth-proof.py")" != a52dc89a6c2c137dcc6d939f08eb7a71d4aaedee ] ||
+     [ "$(git hash-object "$neim_source/candidate.sql")" != a7dd628ab886653ea3a5646cb3ae5f9f0e87ad97 ] ||
+     [ "$(git hash-object "$neim_source/local-oauth-proof.py")" != d536287928d955b403470fe6f08fe6e139f0df00 ] ||
+     [ "$(git hash-object "$neim_source/configure-local-oauth.py")" != d91bee925b9fa7b9c60cd7226df485a9fb50b3ad ]; then
+    echo 'Neim standing release requires exact canonical candidate, postconditions and signed probe; no fixture input.' >&2
+    exit 2
+  fi
+  signed_neim_musician_probe=true
+  signed_neim_standing_probe=true
+elif [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_atlas_neim_rehearsal_time_v1[.]sql$ ]]; then
+  neim_source="$repo_root/candidates/shared_neim_musician_v1"
+  neim_standing_source="$repo_root/candidates/shared_atlas_neim_rehearsal_time_v1"
+  neim_standing_receipt='PASS: genuine signed OAuth Atlas Neim rehearsal time v1 (local issuer restored; canonical Person schema)'
+  if [ "$lane" != shared ] || [ -n "$candidate_fixture" ] || [ -z "$candidate_validation" ] ||
+     [ "$(git hash-object "$candidate_migration")" != 454cc33eef221a82da0e4a34bc529a9bdb720fe5 ] ||
+     [ "$(git hash-object "$candidate_validation")" != 01208ef1b5935680e9ca7e29185fcf9a6e95595e ] ||
+     [ "$(git hash-object "$neim_standing_source/candidate.sql")" != 454cc33eef221a82da0e4a34bc529a9bdb720fe5 ] ||
+     [ "$(git hash-object "$neim_standing_source/postconditions.sql")" != 01208ef1b5935680e9ca7e29185fcf9a6e95595e ] ||
+     [ "$(git hash-object "$neim_standing_source/local-oauth-proof.py")" != 28cdf648eeaca58af5dd59ef14b5c241b79be25c ] ||
+     [ "$(git hash-object "$neim_source/candidate.sql")" != a7dd628ab886653ea3a5646cb3ae5f9f0e87ad97 ] ||
+     [ "$(git hash-object "$neim_source/local-oauth-proof.py")" != d536287928d955b403470fe6f08fe6e139f0df00 ] ||
+     [ "$(git hash-object "$neim_source/configure-local-oauth.py")" != d91bee925b9fa7b9c60cd7226df485a9fb50b3ad ]; then
+    echo 'Neim standing release requires exact canonical candidate, postconditions and signed probe; no fixture input.' >&2
+    exit 2
+  fi
+  signed_neim_musician_probe=true
+  signed_neim_standing_probe=true
 fi
 signed_http_probe=false
 signed_date_http_probe=false
@@ -302,6 +374,7 @@ signed_native_standing_work_probe=false
 signed_program_author_probe=false
 signed_universal_program_probe=false
 signed_program_author_notes_probe=false
+signed_person_push_test_probe=false
 signed_program_source_identity_probe=false
 signed_universal_original_work_probe=false
 signed_household_original_repair_probe=false
@@ -350,6 +423,11 @@ signed_private_callback_executor_probe=false
 signed_private_callback_runtime_probe=false
 signed_radio_publication_probe=false
 signed_radio_completed_intake_probe=false
+signed_radio_completed_publication_probe=false
+signed_titus_person_first_probe=false
+signed_titus_ordinary_audio_probe=false
+signed_titus_audio_attachments_probe=false
+signed_titus_radio_sharing_probe=false
 signed_managed_completion_probe=false
 signed_worker_acquisition_probe=false
 signed_numbered_outbound_application_probe=false
@@ -757,15 +835,21 @@ if [ "$version" = 20261214034915 ] || [ "$(basename "$candidate_migration")" = 2
   phase="preflight"
 fi
 
-# Exact held completed-production intake only. Existing Radio is restored
+# Exact held or numbered completed-production intake. Existing Radio is restored
 # from the current schema, never reapplied. The scratch version cannot release.
-if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_radio_completed_intake_clone_only_v1[.]sql$ ]]; then
-  phase="held completed intake exact source and media preflight"
+if [ "$version" = 20261214185219 ] || [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_radio_completed_intake(_clone_only)?_v1[.]sql$ ]]; then
+  phase="completed intake exact source and media preflight"
   completed_root="$repo_root/candidate"
   radio_worker_root="$repo_root/radio-worker-proof"
+  completed_expected_head=942f98523a25401b6471afba322f8ca9e22968a1
+  completed_expected_name="${version}_shared_radio_completed_intake_clone_only_v1.sql"
+  if [ "$version" = 20261214185219 ]; then
+    completed_expected_head=4c16004c3938810699711270144dab0cdea7989f
+    completed_expected_name="${version}_shared_radio_completed_intake_v1.sql"
+  fi
   if [ "$lane" != shared ] ||
-     [ "$(basename "$candidate_migration")" != "${version}_shared_radio_completed_intake_clone_only_v1.sql" ] ||
-     [ "$(git -C "$completed_root" rev-parse HEAD)" != 942f98523a25401b6471afba322f8ca9e22968a1 ] ||
+     [ "$(basename "$candidate_migration")" != "$completed_expected_name" ] ||
+     [ "$(git -C "$completed_root" rev-parse HEAD)" != "$completed_expected_head" ] ||
      [ "$(git -C "$radio_worker_root" rev-parse HEAD)" != 9a39d1539ce8643798396b32f81e391497bc38e9 ] ||
      [ -n "$candidate_fixture" ] || [ -z "$candidate_validation" ] ||
      [ "$(git hash-object "$candidate_migration")" != dc4e30e80b3ff1868f3aa9d47a30cc4c39f8bb70 ] ||
@@ -794,6 +878,148 @@ if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_radio_completed_
     "$completed_root/host/moonwell/completed_media_verifier.py" \
     >"$artifacts_dir/radio-completed-source.log" 2>&1
   signed_radio_completed_intake_probe=true
+  phase="preflight"
+fi
+
+# Exact completed-original publication candidate on installed intake and Radio.
+if [ "$version" = 20261215025717 ] || [ "$version" = 20261215153947 ] || [ "$version" = 20261215180052 ] || [ "$version" = 20261216044609 ] || [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_(shared_titus_person_first_clone_only_v1|shared_titus_ordinary_audio_clone_only_v1|shared_titus_personal_audio_attachments_clone_only_v1|shared_titus_radio_listener_sharing_clone_only_v1)[.]sql$ ]]; then
+  phase="Person-first exact source and media preflight"
+  completed_root="$repo_root/candidate"
+  radio_worker_root="$repo_root/radio-worker-proof"
+  personal_candidate_pin=9ad770c5628bfa4904da2c0bb32b3d35bf237940
+  personal_post_pin=f2d4872647df558a14ed2ff75683316c9415e2a6
+  if [ "$version" = 20261216044609 ] || [ "$(basename "$candidate_migration")" = "${version}_shared_titus_radio_listener_sharing_clone_only_v1.sql" ]; then
+    if [ "$version" = 20261216044609 ]; then
+      test "$(basename "$candidate_migration")" = "${version}_shared_titus_radio_listener_sharing_v1.sql"
+      test "$(git -C "$completed_root" rev-parse HEAD)" = cddb2d763fb01be6d1bc80c5f28179c571ee1cda
+    else
+      test "$(git -C "$completed_root" rev-parse HEAD)" = 6d0164014c31c0e3c669d35bf1c32fab9e41851f
+    fi
+    test "$(git hash-object "$completed_root/candidates/titus_radio_listener_sharing_v1/signed_sharing_witness.py")" = 3ba0b046ab003f96d0aa17eda2e84a58fd5dea9f
+    test "$(git hash-object "$completed_root/scripts/verify-titus-personal-audio-attachments-signed.py")" = e28e78c85cf88fe77725a9bc289b3996b5a5077f
+    personal_candidate_pin=5c8b9db6587815abb3e737d238196d0a4b8963f1
+    personal_post_pin=c65e1b51504cb2d8d20988c0dd89aed5cb3e85ae
+    signed_titus_radio_sharing_probe=true
+  elif [ "$version" = 20261215180052 ] || [ "$(basename "$candidate_migration")" = "${version}_shared_titus_personal_audio_attachments_clone_only_v1.sql" ]; then
+    if [ "$version" = 20261215180052 ]; then
+      test "$(basename "$candidate_migration")" = "${version}_shared_titus_radio_personal_audio_attachments_v1.sql"
+      test "$(git -C "$completed_root" rev-parse HEAD)" = 830a7a320523d3ba29455b902ab8a90a2fc5f604
+    else
+      test "$(git -C "$completed_root" rev-parse HEAD)" = d2bfc379d26d11b8efdc667bf1e6ca59db699368
+    fi
+    test "$(git hash-object "$completed_root/candidates/titus_radio_personal_audio_attachments_v1/candidate.sql")" = 8a35644b603c1140471e5568c7c82c302fcfef89
+    test "$(git hash-object "$completed_root/candidates/titus_radio_personal_audio_attachments_v1/postconditions.sql")" = 96c021fd9d18cf29cdff09bcb735aa363a3eceb1
+    test "$(git hash-object "$completed_root/scripts/verify-titus-personal-audio-attachments-signed.py")" = 92b983ca4b0da5cfeedccf5ceb79467cc4a8be1b
+    personal_candidate_pin=8a35644b603c1140471e5568c7c82c302fcfef89
+    personal_post_pin=96c021fd9d18cf29cdff09bcb735aa363a3eceb1
+    signed_titus_audio_attachments_probe=true
+  elif [ "$version" = 20261215153947 ] || [ "$(basename "$candidate_migration")" = "${version}_shared_titus_ordinary_audio_clone_only_v1.sql" ]; then
+    if [ "$version" = 20261215153947 ]; then
+      test "$(basename "$candidate_migration")" = "${version}_shared_titus_radio_ordinary_personal_audio_v1.sql"
+      test "$(git -C "$completed_root" rev-parse HEAD)" = fe249efa243f441f926e0d5990722b3a112605f2
+    else
+      test "$(git -C "$completed_root" rev-parse HEAD)" = 3e325f878bb40e6602d2b95d553487ce0d177bcf
+    fi
+    test "$(git hash-object "$completed_root/candidates/titus_radio_ordinary_personal_audio_v1/candidate.sql")" = a6706db6afcd12dbeaad077a5420618bdd32b3f9
+    test "$(git hash-object "$completed_root/candidates/titus_radio_ordinary_personal_audio_v1/postconditions.sql")" = d9624bd2d70cabb32c0f8ad96ea45ad8795b40a8
+    test "$(git hash-object "$completed_root/scripts/verify-titus-ordinary-personal-audio-signed.py")" = e61c752cb4163523a57d35a95e20e94b77d67797
+    personal_candidate_pin=a6706db6afcd12dbeaad077a5420618bdd32b3f9
+    personal_post_pin=d9624bd2d70cabb32c0f8ad96ea45ad8795b40a8
+    signed_titus_ordinary_audio_probe=true
+  elif [ "$version" = 20261215025717 ]; then
+    test "$(basename "$candidate_migration")" = "${version}_shared_titus_person_first_integrated_v1.sql"
+    test "$(git -C "$completed_root" rev-parse HEAD)" = 0b5c14e3aee95315d00341d55c48fbd50cd76609
+  else
+    test "$(basename "$candidate_migration")" = "${version}_shared_titus_person_first_clone_only_v1.sql"
+    test "$(git -C "$completed_root" rev-parse HEAD)" = 6657188ba6be652ce13ce90de9d0e1497537898c
+  fi
+  if [ "$lane" != shared ] ||
+     [ "$(git -C "$radio_worker_root" rev-parse HEAD)" != 9a39d1539ce8643798396b32f81e391497bc38e9 ] ||
+     [ -n "$candidate_fixture" ] || [ -z "$candidate_validation" ] ||
+     [ "$(git hash-object "$candidate_migration")" != "$personal_candidate_pin" ] ||
+     [ "$(git hash-object "$candidate_validation")" != "$personal_post_pin" ] ||
+     [ "$(git hash-object "$completed_root/candidates/radio_completed_publication_v1/candidate.sql")" != a45d80771e06f31152fc2f6f910c92442962bd14 ] ||
+     [ "$(git hash-object "$completed_root/candidates/radio_completed_publication_v1/postconditions.sql")" != 0c51a762d0ddbe969368f19808d39b78b2ce5bd3 ] ||
+     [ "$(git hash-object "$completed_root/scripts/verify-radio-completed-publication-signed.py")" != cfa6c82b235a4b31118051a55382feec3b5cb04c ] ||
+     [ "$(git hash-object "$completed_root/candidates/titus_person_first_integrated_v1/candidate.sql")" != 9ad770c5628bfa4904da2c0bb32b3d35bf237940 ] ||
+     [ "$(git hash-object "$completed_root/candidates/titus_person_first_integrated_v1/postconditions.sql")" != f2d4872647df558a14ed2ff75683316c9415e2a6 ] ||
+     [ "$(git hash-object "$completed_root/scripts/verify-titus-person-first-signed.py")" != 49c5a7a1cde16d9305462bf4ca2ac6b7c01832e9 ] ||
+     [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ] ||
+     [ "$(git hash-object "$completed_root/candidates/radio_completed_intake_v1/candidate.sql")" != dc4e30e80b3ff1868f3aa9d47a30cc4c39f8bb70 ] ||
+     [ "$(git hash-object "$completed_root/candidates/radio_completed_intake_v1/postconditions.sql")" != cc56dabcb26e3a1f577a303bb2a3f3e5c9f7bd85 ] ||
+     [ "$(git hash-object "$completed_root/scripts/verify-radio-completed-intake-signed.py")" != 8b284d70777faa707f8d47f0932cf53bbc6b760e ] ||
+     [ "$(git hash-object "$completed_root/host/moonwell/completed_original_verifier.py")" != 4a865c191367f910ca93a37c8996a00742849a70 ] ||
+     [ "$(git hash-object "$completed_root/host/moonwell/completed_media_verifier.py")" != 686df45cb1b975314e0daacc0de6abaff9883095 ] ||
+     [ "$(git hash-object "$completed_root/host/moonwell/session_store.py")" != 4611afb9f0084473de984b699fb717c790a22dc7 ] ||
+     [ "$(git hash-object "$completed_root/scripts/prepare-radio-signed-fixture-foundation.py")" != 0203cd7f1771228a95bab0ea2943dcc21a6e84ee ] ||
+     [ "$(git hash-object "$completed_root/scripts/prepare-radio-native-artifact-fixture.py")" != f9416744a57c227c6645c0a69133ba9677a2e7e9 ] ||
+     [ "$(git hash-object "$completed_root/scripts/validate-radio-publication-signed-http.py")" != 31deb85b1a6faa7e3c87b1c9f2b3c4310cce16f5 ] ||
+     [ "$(git hash-object "$completed_root/scripts/validate-atlas-c1-signed-http.py")" != 1b82e698705e473280f1fc55b0e762bce243effb ] ||
+     [ "$(git hash-object "$completed_root/candidates/radio_publication_circulation_v1/radio_online_release_written_retry_corrected_candidate.sql")" != 2bd472da68b0e2f12a3c543d1c6a44d69ef5beed ]; then
+    echo 'REFUSE unpinned Person-first clone or hosted credentials' >&2
+    exit 2
+  fi
+  command -v ffmpeg >/dev/null
+  command -v ffprobe >/dev/null
+  python3 "$completed_root/scripts/check-titus-person-first-assembly.py"
+  python3 -m py_compile "$completed_root/scripts/verify-titus-person-first-signed.py"
+  if [ "$signed_titus_radio_sharing_probe" = true ]; then
+    python3 -m py_compile "$completed_root/candidates/titus_radio_listener_sharing_v1/signed_sharing_witness.py" "$completed_root/scripts/verify-titus-personal-audio-attachments-signed.py"
+  elif [ "$signed_titus_audio_attachments_probe" = true ]; then
+    python3 -m py_compile "$completed_root/scripts/verify-titus-personal-audio-attachments-signed.py"
+  elif [ "$signed_titus_ordinary_audio_probe" = true ]; then
+    python3 -m py_compile "$completed_root/scripts/verify-titus-ordinary-personal-audio-signed.py"
+  fi
+  signed_radio_completed_intake_probe=true
+  signed_titus_person_first_probe=true
+  phase="preflight"
+fi
+
+if [ "$version" = 20261214210410 ] || [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_radio_completed_publication_clone_only_v1[.]sql$ ]]; then
+  phase="completed publication exact source and media preflight"
+  completed_root="$repo_root/candidate"
+  radio_worker_root="$repo_root/radio-worker-proof"
+  completed_expected_head=b685d78171196395258e905e464bd5af0d5390d2
+  completed_expected_name="${version}_shared_radio_completed_publication_clone_only_v1.sql"
+  if [ "$version" = 20261214210410 ]; then
+    completed_expected_head=ce0680c59b23047a79c2f4f9e4acf77fab8eb445
+    completed_expected_name="${version}_shared_radio_completed_publication_v1.sql"
+  fi
+  if [ "$lane" != shared ] ||
+     [ "$(basename "$candidate_migration")" != "$completed_expected_name" ] ||
+     [ "$(git -C "$completed_root" rev-parse HEAD)" != "$completed_expected_head" ] ||
+     [ "$(git -C "$radio_worker_root" rev-parse HEAD)" != 9a39d1539ce8643798396b32f81e391497bc38e9 ] ||
+     [ -n "$candidate_fixture" ] || [ -z "$candidate_validation" ] ||
+     [ "$(git hash-object "$candidate_migration")" != a45d80771e06f31152fc2f6f910c92442962bd14 ] ||
+     [ "$(git hash-object "$candidate_validation")" != 0c51a762d0ddbe969368f19808d39b78b2ce5bd3 ] ||
+     [ "$(git hash-object "$completed_root/candidates/radio_completed_publication_v1/candidate.sql")" != a45d80771e06f31152fc2f6f910c92442962bd14 ] ||
+     [ "$(git hash-object "$completed_root/candidates/radio_completed_publication_v1/postconditions.sql")" != 0c51a762d0ddbe969368f19808d39b78b2ce5bd3 ] ||
+     [ "$(git hash-object "$completed_root/scripts/verify-radio-completed-publication-signed.py")" != cfa6c82b235a4b31118051a55382feec3b5cb04c ] ||
+     [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ] ||
+     [ "$(git hash-object "$completed_root/candidates/radio_completed_intake_v1/candidate.sql")" != dc4e30e80b3ff1868f3aa9d47a30cc4c39f8bb70 ] ||
+     [ "$(git hash-object "$completed_root/candidates/radio_completed_intake_v1/postconditions.sql")" != cc56dabcb26e3a1f577a303bb2a3f3e5c9f7bd85 ] ||
+     [ "$(git hash-object "$completed_root/scripts/verify-radio-completed-intake-signed.py")" != 8b284d70777faa707f8d47f0932cf53bbc6b760e ] ||
+     [ "$(git hash-object "$completed_root/host/moonwell/completed_original_verifier.py")" != 4a865c191367f910ca93a37c8996a00742849a70 ] ||
+     [ "$(git hash-object "$completed_root/host/moonwell/completed_media_verifier.py")" != 686df45cb1b975314e0daacc0de6abaff9883095 ] ||
+     [ "$(git hash-object "$completed_root/host/moonwell/session_store.py")" != 4611afb9f0084473de984b699fb717c790a22dc7 ] ||
+     [ "$(git hash-object "$completed_root/scripts/prepare-radio-signed-fixture-foundation.py")" != 0203cd7f1771228a95bab0ea2943dcc21a6e84ee ] ||
+     [ "$(git hash-object "$completed_root/scripts/prepare-radio-native-artifact-fixture.py")" != f9416744a57c227c6645c0a69133ba9677a2e7e9 ] ||
+     [ "$(git hash-object "$completed_root/scripts/validate-radio-publication-signed-http.py")" != 31deb85b1a6faa7e3c87b1c9f2b3c4310cce16f5 ] ||
+     [ "$(git hash-object "$completed_root/scripts/validate-atlas-c1-signed-http.py")" != 1b82e698705e473280f1fc55b0e762bce243effb ] ||
+     [ "$(git hash-object "$completed_root/candidates/radio_publication_circulation_v1/radio_online_release_written_retry_corrected_candidate.sql")" != 2bd472da68b0e2f12a3c543d1c6a44d69ef5beed ]; then
+    echo 'REFUSE unpinned completed publication clone or hosted credentials' >&2
+    exit 2
+  fi
+  command -v ffmpeg >/dev/null
+  command -v ffprobe >/dev/null
+  ffmpeg -hide_banner -encoders >"$artifacts_dir/radio-completed-codec.log" 2>&1
+  grep -q libmp3lame "$artifacts_dir/radio-completed-codec.log"
+  python3 -m py_compile "$completed_root/scripts/verify-radio-completed-publication-signed.py" \
+    "$completed_root/host/moonwell/completed_original_verifier.py" \
+    "$completed_root/host/moonwell/completed_media_verifier.py" \
+    >"$artifacts_dir/radio-completed-source.log" 2>&1
+  signed_radio_completed_intake_probe=true
+  signed_radio_completed_publication_probe=true
   phase="preflight"
 fi
 
@@ -2162,6 +2388,16 @@ if [ "$lane" = "atlas" ] &&
   signed_program_author_notes_probe=true
 fi
 
+# Signed Person-owned push diagnostic: exact Atlas migration only.
+if [ "$lane" = "atlas" ] &&
+   [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_atlas_person_push_test_transport_v1[.]sql$ ]]; then
+  if [ -z "$candidate_fixture" ] || [ -z "$candidate_validation" ]; then
+    echo "Person push diagnostic signed proof requires fictional fixture and postconditions." >&2
+    exit 2
+  fi
+  signed_person_push_test_probe=true
+fi
+
 # Signed source identity proof on an isolated clone; never against production.
 if [ "$lane" = "atlas" ] &&
    [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_atlas_universal_program_source_identity_v1[.]sql$ ]]; then
@@ -2371,6 +2607,7 @@ while [ "$startup_attempt" -le "$startup_max_attempts" ]; do
        [ "$signed_program_author_probe" = true ] ||
        [ "$signed_universal_program_probe" = true ] ||
        [ "$signed_program_author_notes_probe" = true ] ||
+       [ "$signed_person_push_test_probe" = true ] ||
        [ "$signed_program_source_identity_probe" = true ] ||
        [ "$signed_household_lifecycle_probe" = true ] ||
        [ "$signed_household_renewal_initial_probe" = true ] ||
@@ -2771,6 +3008,35 @@ if { [ "$signed_native_original_work_comments_probe" = true ] &&
       >"$artifacts_dir/w07-direct-rest-acl-parity.log" 2>&1
 fi
 
+# Managed Storage is not part of the production user-schema snapshot.
+# Restore only the exact installed intake bucket and seven policies; the
+# predicate and all user-schema machinery are already restored by pg_dump.
+restore_radio_completed_intake_storage_parity() {
+  phase="restore exact installed completed intake Storage parity"
+  local source="$repo_root/supabase/migrations/20261214185219_shared_radio_completed_intake_v1.sql"
+  if [ "$(git hash-object "$source")" != dc4e30e80b3ff1868f3aa9d47a30cc4c39f8bb70 ] ||
+     [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ] ||
+     [[ "$database_url" != "postgresql://postgres:postgres@127.0.0.1:${local_database_port}/postgres" ]] ||
+     [[ ! "$local_database_port" =~ ^[0-9]{5}$ ]] ||
+     [ "$local_database_port" -lt 38000 ] || [ "$local_database_port" -ge 61000 ]; then
+    echo 'REFUSE completed intake Storage parity without exact released source and local clone' >&2
+    exit 2
+  fi
+  python3 - "$source" "$database_url" >"$artifacts_dir/radio-completed-storage-parity.log" 2>&1 <<'PY_RADIO_COMPLETED_STORAGE'
+from pathlib import Path
+import subprocess, sys
+source, db = sys.argv[1:]
+s = Path(source).read_text()
+bucket = s[s.index("INSERT INTO storage.buckets(id,name,public,file_size_limit,allowed_mime_types)"):s.index("CREATE FUNCTION public.titus_radio_completed_intake_storage_allowed_self_v1")]
+policies = s[s.index("CREATE POLICY radio_completed_intake_insert_v1"):s.index("REVOKE ALL ON FUNCTION titus.validate_radio_completed_intake_manifest_v1")]
+names = ("insert_v1","insert_guard_v1","read_v1","read_guard_v1","update_guard_v1","delete_guard_v1","anon_guard_v1")
+assert bucket.count("INSERT INTO storage.buckets")==1 and bucket.count("DO $bucket$")==1
+assert policies.count("CREATE POLICY ")==7 and all("CREATE POLICY radio_completed_intake_"+n+" ON storage.objects" in policies for n in names)
+assert "CREATE FUNCTION" not in bucket+policies and "DROP " not in bucket+policies
+subprocess.run(["psql",db,"-X","-v","ON_ERROR_STOP=1"],input="BEGIN;\n"+bucket+policies+"\nCOMMIT;\n",text=True,check=True)
+PY_RADIO_COMPLETED_STORAGE
+}
+
 # Same released Storage-policy restoration used by the signed callback proofs.
 # Radio alters the installed restrictive listening policy, so its clone needs
 # the exact released baseline BEFORE candidate DDL, not after installation.
@@ -2923,6 +3189,45 @@ fi
 
 phase="baseline domain schema lint"
 run_lint baseline
+
+if [ "$signed_titus_person_first_probe" = true ]; then
+  phase="Titus exact installed Course and Radio authority source versus clone parity"
+  [[ "$database_url" == "postgresql://postgres:postgres@127.0.0.1:${local_database_port}/postgres" ]]
+  test -z "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}"
+  test "$(git hash-object "$repo_root/scripts/titus-person-first-authority-snapshot.sql")" = ac37d77b03716fa10328ee6551f412ede10dadaa
+  test "$(git hash-object "$repo_root/scripts/compare-titus-person-first-authority.py")" = 16c4830381291c197ec102d81baaafb6e917814f
+  titus_authority_source="$artifacts_dir/titus-authority-source-before.json"
+  cmp "$titus_authority_source" "$artifacts_dir/titus-authority-source-after.json"
+  titus_authority_snapshot() {
+    psql "$database_url" -X -qAt -v ON_ERROR_STOP=1 \
+      -f "$repo_root/scripts/titus-person-first-authority-snapshot.sql" >"$artifacts_dir/titus-authority-$1.json"
+  }
+  titus_authority_snapshot restored
+  python3 "$repo_root/scripts/compare-titus-person-first-authority.py" "$titus_authority_source" \
+    "$artifacts_dir/titus-authority-restored.json" before >"$artifacts_dir/titus-authority-local-repair.sql" 2>"$artifacts_dir/titus-authority-compare.log"
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$artifacts_dir/titus-authority-local-repair.sql" >"$artifacts_dir/titus-authority-local-repair.log" 2>&1
+  titus_authority_snapshot parity
+  python3 "$repo_root/scripts/compare-titus-person-first-authority.py" "$titus_authority_source" \
+    "$artifacts_dir/titus-authority-parity.json" parity >>"$artifacts_dir/titus-authority-compare.log" 2>&1
+  restore_radio_completed_intake_storage_parity
+  phase="restore exact released completed publication Storage read policies"
+  released_publication="$repo_root/supabase/migrations/20261214210410_shared_radio_completed_publication_v1.sql"
+  test "$(git hash-object "$released_publication")" = a45d80771e06f31152fc2f6f910c92442962bd14
+  [[ "$database_url" == "postgresql://postgres:postgres@127.0.0.1:${local_database_port}/postgres" ]]
+  python3 - "$released_publication" "$database_url" >"$artifacts_dir/titus-person-first-storage-parity.log" 2>&1 <<'PY_PERSONAL_STORAGE'
+from pathlib import Path
+import subprocess,sys,re
+source,db=sys.argv[1:]
+s=Path(source).read_text()
+policies=re.findall(r"^ALTER POLICY radio_completed_intake_read(?:_guard)?_v1 ON storage[.]objects USING [(][\s\S]*?;",s,re.M)
+assert len(policies)==2 and all("titus_radio_completed_publication_storage_read_self_v1" in p for p in policies)
+subprocess.run(["psql",db,"-X","-v","ON_ERROR_STOP=1"],input="BEGIN;\n"+"\n".join(policies)+"\nCOMMIT;\n",text=True,check=True)
+PY_PERSONAL_STORAGE
+fi
+
+if [ "$signed_radio_completed_publication_probe" = true ]; then
+  restore_radio_completed_intake_storage_parity
+fi
 
 if [ "$obsolete_unfinished_retirement_proof" = true ]; then
   phase="trusted original C1 Work fixture before bounded old-queue synthetic data"
@@ -3429,6 +3734,35 @@ WHERE p.oid IN ('public.neim_musician_self_read_v1()'::regprocedure,
 AND r.rolname IN ('anon','authenticated','service_role');
 ROLLBACK;
 SQL
+fi
+
+# Keep the exact integrated postconditions. Record the fixed installed operation authority facts before them.
+if [ "$signed_titus_person_first_probe" = true ]; then
+  phase="Titus post-candidate authority readback"
+  titus_authority_snapshot after-candidate
+  python3 "$repo_root/scripts/compare-titus-person-first-authority.py" "$titus_authority_source" \
+    "$artifacts_dir/titus-authority-after-candidate.json" post >"$artifacts_dir/titus-authority-post-check.log" 2>&1
+  if [ "$signed_titus_radio_sharing_probe" = true ]; then
+    cmp "$titus_authority_source" "$artifacts_dir/titus-authority-after-candidate.json"
+  elif [ "$signed_titus_audio_attachments_probe" = true ]; then
+    python3 - "$titus_authority_source" "$artifacts_dir/titus-authority-after-candidate.json" <<'PY_COMBINED_RADIO_AUTHORITY'
+import json,sys
+before,after=(json.load(open(p)) for p in sys.argv[1:])
+changed={"public.titus_radio_prepare_completed_intake_self_api_v1(uuid,uuid,text,jsonb)",
+         "public.titus_radio_catalog_self_api_v1(uuid)"}
+assert {n for n in before if before[n]["body_hash"]!=after[n]["body_hash"]}==changed
+PY_COMBINED_RADIO_AUTHORITY
+  elif [ "$signed_titus_ordinary_audio_probe" = true ]; then
+    python3 - "$titus_authority_source" "$artifacts_dir/titus-authority-after-candidate.json" <<'PY_ORDINARY_AUDIO_AUTHORITY'
+import json,sys
+before,after=(json.load(open(p)) for p in sys.argv[1:])
+changed={"public.titus_radio_prepare_completed_intake_self_api_v1(uuid,uuid,text,jsonb)",
+         "public.titus_radio_publication_workspace_self_api_v1(uuid)",
+         "titus.radio_publication_entitled_self_v1(uuid,text)",
+         "public.titus_radio_catalog_self_api_v1(uuid)"}
+assert {n for n in before if before[n]["body_hash"]!=after[n]["body_hash"]}==changed
+PY_ORDINARY_AUDIO_AUTHORITY
+  fi
 fi
 
 phase="candidate migration postconditions"
@@ -4310,6 +4644,15 @@ if [ "$signed_program_author_notes_probe" = true ]; then
     >"$artifacts_dir/signed-program-author-notes.log" 2>&1
 fi
 
+if [ "$signed_person_push_test_probe" = true ]; then
+  phase="genuine signed Person push diagnostic owner, outsider and receipt matrix"
+  python3 "$repo_root/scripts/validate-atlas-person-push-test-signed-http.py" \
+    --db-url "$database_url" \
+    --output "$artifacts_dir/signed-person-push-test-summary.txt" \
+    >"$artifacts_dir/signed-person-push-test.log" 2>&1
+  test "$(cat "$artifacts_dir/signed-person-push-test-summary.txt")" = 'PASS local signed Person push diagnostic authorization, replay, exclusive claim, receipt, revoke and legacy isolation; no actual push sent.'
+fi
+
 if [ "$signed_program_source_identity_probe" = true ]; then
   phase="signed local Program source identity/duplicate/fork/revocation matrix"
   python3 "$repo_root/scripts/validate-atlas-program-source-identity-signed-http.py" \
@@ -4498,6 +4841,88 @@ if [ "$signed_radio_completed_intake_probe" = true ]; then
     --db-url "$database_url" --output "$runtime_dir/radio-completed-foundation.json") \
     >"$artifacts_dir/radio-completed-foundation.log" 2>&1
   grep -Fxq 'PASS signed fictional Person/institution foundation; native artifact admissions NOT executed' "$artifacts_dir/radio-completed-foundation.log"
+  if [ "$signed_titus_radio_sharing_probe" = true ]; then
+    phase="Radio signed sharing settings and relay lifecycle"
+    (cd "$project_dir"; python3 "$completed_root/scripts/verify-titus-personal-audio-attachments-signed.py" \
+      --db-url "$database_url" --foundation "$runtime_dir/radio-completed-foundation.json" \
+      --worker-source-root "$radio_worker_root" --attachments both --sharing --output "$artifacts_dir/titus-combined-radio-signed-receipt.json") \
+      >"$artifacts_dir/titus-combined-radio-signed.log" 2>&1
+    grep -Fxq 'PASS signed Radio listener sharing lifecycle' "$artifacts_dir/titus-combined-radio-signed.log"
+    grep -Fxq 'PASS publication withdrawal also revokes active shared delivery' "$artifacts_dir/titus-combined-radio-signed.log"
+    python3 - "$artifacts_dir/titus-combined-radio-signed-receipt.json" <<'PY_SHARING_RADIO_RECEIPT'
+import json,sys
+with open(sys.argv[1]) as stream:
+    data=json.load(stream)
+assert data==dict(signedPersonalRadioAttachments="PASS",attachments=["both","pdf","none","cover"],
+    verifiedOriginals=4,mediaRevisions=3,producerPreviewAssets=4,listenerPresentationAssets=4,
+    unifiedPlace=True,personalCourse=True,subscriptionEnding=True,rightRevocation=True,
+    livePublication=False,browserAcceptance=False,offlineAuthorization=False,playbackEvidence=False)
+PY_SHARING_RADIO_RECEIPT
+    echo 'PASS signed Radio sharing and combined lifecycle; disposable only'
+  elif [ "$signed_titus_audio_attachments_probe" = true ]; then
+    phase="Combined personal Radio signed upload, settings, revision and subscriber lifecycle"
+    (cd "$project_dir"; python3 "$completed_root/scripts/verify-titus-personal-audio-attachments-signed.py" \
+      --db-url "$database_url" --foundation "$runtime_dir/radio-completed-foundation.json" \
+      --worker-source-root "$radio_worker_root" --attachments both --output "$artifacts_dir/titus-combined-radio-signed-receipt.json") \
+      >"$artifacts_dir/titus-combined-radio-signed.log" 2>&1
+    python3 - "$artifacts_dir/titus-combined-radio-signed-receipt.json" <<'PY_COMBINED_RADIO_RECEIPT'
+import json,sys
+with open(sys.argv[1]) as stream:
+    data=json.load(stream)
+assert data==dict(signedPersonalRadioAttachments="PASS",attachments=["both","pdf","none","cover"],
+    verifiedOriginals=4,mediaRevisions=3,producerPreviewAssets=4,listenerPresentationAssets=4,
+    unifiedPlace=True,personalCourse=True,subscriptionEnding=True,rightRevocation=True,
+    livePublication=False,browserAcceptance=False,offlineAuthorization=False,playbackEvidence=False)
+PY_COMBINED_RADIO_RECEIPT
+    echo 'PASS combined personal Radio signed lifecycle; disposable only'
+  elif [ "$signed_titus_ordinary_audio_probe" = true ]; then
+    phase="Ordinary personal MP3 signed upload, preview, publication and subscriber lifecycle"
+    (cd "$project_dir"; python3 "$completed_root/scripts/verify-titus-ordinary-personal-audio-signed.py" \
+      --db-url "$database_url" --foundation "$runtime_dir/radio-completed-foundation.json" \
+      --worker-source-root "$radio_worker_root" --output "$artifacts_dir/titus-ordinary-audio-signed-receipt.json") \
+      >"$artifacts_dir/titus-ordinary-audio-signed.log" 2>&1
+    python3 - "$artifacts_dir/titus-ordinary-audio-signed-receipt.json" <<'PY_ORDINARY_AUDIO_RECEIPT'
+import json,sys
+with open(sys.argv[1]) as stream:
+    data=json.load(stream)
+assert data==dict(signedOrdinaryPersonalRadio="PASS",verifiedOriginals=2,
+    producerPreviewAssets=2,listenerPresentationAssets=2,unifiedPlace=True,personalCourse=True,
+    subscriptionEnding=True,rightRevocation=True,livePublication=False,browserAcceptance=False,
+    offlineAuthorization=False,playbackEvidence=False)
+PY_ORDINARY_AUDIO_RECEIPT
+    echo 'PASS ordinary personal MP3 signed lifecycle; disposable only'
+  elif [ "$signed_titus_person_first_probe" = true ]; then
+    phase="Person-first signed Course, Place, original production and subscriber lifecycle"
+    (cd "$project_dir"; python3 "$completed_root/scripts/verify-titus-person-first-signed.py" \
+      --db-url "$database_url" --foundation "$runtime_dir/radio-completed-foundation.json" \
+      --worker-source-root "$radio_worker_root" --output "$artifacts_dir/titus-person-first-signed-receipt.json") \
+      >"$artifacts_dir/titus-person-first-signed.log" 2>&1
+    python3 - "$artifacts_dir/titus-person-first-signed-receipt.json" <<'PY_PERSONAL_RECEIPT'
+import json,sys
+with open(sys.argv[1]) as stream:
+    data=json.load(stream)
+assert data==dict(signedPersonalTitus="PASS",verifiedOriginals=13,
+    producerPreviewAssets=10,listenerPresentationAssets=10,unifiedPlace=True,personalCourse=True,
+    subscriptionEnding=True,rightRevocation=True,livePublication=False,browserAcceptance=False,
+    offlineAuthorization=False,playbackEvidence=False)
+PY_PERSONAL_RECEIPT
+    echo 'PASS Person-first signed integrated lifecycle; disposable only'
+  elif [ "$signed_radio_completed_publication_probe" = true ]; then
+    phase="completed publication signed original circulation and revocation"
+    (cd "$project_dir"; python3 "$completed_root/scripts/verify-radio-completed-publication-signed.py" \
+      --db-url "$database_url" --foundation "$runtime_dir/radio-completed-foundation.json" \
+      --worker-source-root "$radio_worker_root" --output "$artifacts_dir/radio-completed-signed-receipt.json") \
+      >"$artifacts_dir/radio-completed-signed.log" 2>&1
+    python3 - "$artifacts_dir/radio-completed-signed-receipt.json" <<'PY_COMPLETED_PUBLICATION_RECEIPT'
+import json,sys
+with open(sys.argv[1]) as stream:
+    data=json.load(stream)
+assert data==dict(signedCompletedCirculation="PASS",verifiedOriginals=13,chapterCount=43,classCount=6,
+    producerPreviewAssets=10,listenerPresentationAssets=10,subscriptionEnding=True,rightRevocation=True,
+    livePublication=False,browserAcceptance=False,offlineAuthorization=False,playbackEvidence=False)
+PY_COMPLETED_PUBLICATION_RECEIPT
+    echo 'PASS completed original signed publication and revocation; disposable only'
+  else
   phase="completed intake signed originals, private preview and media structure"
   (cd "$project_dir"; python3 "$completed_root/scripts/verify-radio-completed-intake-signed.py" \
     --db-url "$database_url" --foundation "$runtime_dir/radio-completed-foundation.json" \
@@ -4511,6 +4936,7 @@ assert data==dict(signedIntake="PASS",verifiedOriginals=13,chapterCount=43,class
     producerPreviewAssets=10,externalAdmission=False,browserAcceptance=False,livePublication=False)
 PY_COMPLETED_RECEIPT
   echo 'PASS completed production signed intake and producer preview; disposable only'
+  fi
 fi
 
 phase="candidate domain schema lint"
@@ -4714,6 +5140,9 @@ if [ "$signed_universal_program_probe" = true ]; then
 fi
 if [ "$signed_program_author_notes_probe" = true ]; then
   printf '\nSIGNED author Program margin notes: independent genuine GoTrue sessions, private source anchors, append-only note history, denied cross-owner/anonymous/unbound access and revoked entitlement verified in disposable clone.\n' >> "$artifacts_dir/summary.md"
+fi
+if [ "$signed_person_push_test_probe" = true ]; then
+  printf '\nSIGNED Person push diagnostic: separate genuine local GoTrue sessions, recipient isolation, exclusive claim, receipt, revoke and legacy invariance passed; no actual push sent.\n' >> "$artifacts_dir/summary.md"
 fi
 if [ "$signed_atlas_proper_inventory_probe" = true ]; then
   printf '\nSIGNED Atlas Proper discovery: real local operator, ordinary Principal, outsider, anonymous and revoked GoTrue sessions; no original source material or canonical mutation.\n' >> "$artifacts_dir/summary.md"
