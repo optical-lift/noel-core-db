@@ -102,11 +102,22 @@ jobs:
           python -m py_compile candidates/atlas_pilot_signed_evidence_review_v1/activation_probe.py candidates/atlas_pilot_signed_evidence_review_v1/operations_probe.py candidates/atlas_pilot_signed_evidence_review_v1/legacy_privacy_probe.py
           python - <<'PY'
           from pathlib import Path
-          from pglast import parse_sql
+          from pglast import parse_sql,parse_plpgsql
+          import re
           root=Path('candidates/atlas_pilot_delegated_evidence_preparation_v1/')
           for name in ('candidate.sql','postconditions.sql'):
               assert parse_sql((root/name).read_text())
-          print('PASS held delegated evidence preparation outer SQL; no runtime claim')
+          src=(root/'candidate.sql').read_text()
+          matches=list(re.finditer(r'CREATE(?: OR REPLACE)? FUNCTION (?:atlas|public)\.[a-z_0-9]+\s*\([\s\S]*?AS \$fn\$[\s\S]*?\$fn\$;',src,re.I))
+          assert len(matches)==11,len(matches)
+          for m in matches:
+              fn=m.group()
+              if not re.search(r'LANGUAGE plpgsql',fn,re.I):continue
+              try:parse_plpgsql(fn)
+              except Exception as exc:
+                  if 'LookupExplicitNamespace only supports pg_catalog and public' not in str(exc):raise
+                  parse_plpgsql(re.sub(r'\b(?:atlas|reality|auth)\.','public.',fn,flags=re.I))
+          print('PASS held delegated evidence preparation SQL/function grammar; no runtime claim')
           PY
           bash -n candidates/shared_atlas_pilot_integrated_acceptance_v1/run-local-only.sh
           echo 'Source check only; no schema clone, no signed behavior and no production release.'
