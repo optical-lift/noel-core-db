@@ -163,8 +163,8 @@ def main():
     sql(f"""INSERT INTO titus.course_authoring_access_grants(person_entity_id,grant_source_auth_user_id,grant_kind,grant_source_receipt,state,granted_at)
     VALUES('{person(102)}','{person(2)}','private_pilot','fictional-practitioner-course-peer','active',now()),
     ('{person(103)}','{person(3)}','private_pilot','fictional-practitioner-course-outsider','active',now());""")
-    course=ok("create_private_course_self_api_v1",{"p_request_id":uid(),"p_title":"Fictional client course"},"peer")["courseId"]
-    other_course=ok("create_private_course_self_api_v1",{"p_request_id":uid(),"p_title":"Fictional unrelated course"},"outsider")["courseId"]
+    course=ok("shared_teaching_course_create_self_api_v1",{"p_request_id":uid(),"p_title":"Fictional client course"},"peer")["courseId"]
+    other_course=ok("shared_teaching_course_create_self_api_v1",{"p_request_id":uid(),"p_title":"Fictional unrelated course"},"outsider")["courseId"]
     def course_input(op,c=None,u=None,r=None,reference=None):
         return {"operation":op,"courseId":c,"unitId":u,"revisionId":r,"reference":reference}
     catalog=run(g,"teaching.private.course.authoring.read",course_input("catalog"))["result"]
