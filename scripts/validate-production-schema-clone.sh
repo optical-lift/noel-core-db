@@ -889,8 +889,8 @@ if [ "$version" = 20261215025717 ] || [ "$version" = 20261215153947 ] || [ "$ver
   personal_candidate_pin=9ad770c5628bfa4904da2c0bb32b3d35bf237940
   personal_post_pin=f2d4872647df558a14ed2ff75683316c9415e2a6
   if [ "$(basename "$candidate_migration")" = "${version}_shared_titus_radio_listener_sharing_clone_only_v1.sql" ]; then
-    test "$(git -C "$completed_root" rev-parse HEAD)" = 781186b704a01e7e7c18c2ca7f6699d5ae03ebfb
-    test "$(git hash-object "$completed_root/candidates/titus_radio_listener_sharing_v1/signed_sharing_witness.py")" = 5e64f4d0de73ee2d073863e9a4ec2f5bc7d46017
+    test "$(git -C "$completed_root" rev-parse HEAD)" = 6d0164014c31c0e3c669d35bf1c32fab9e41851f
+    test "$(git hash-object "$completed_root/candidates/titus_radio_listener_sharing_v1/signed_sharing_witness.py")" = 3ba0b046ab003f96d0aa17eda2e84a58fd5dea9f
     test "$(git hash-object "$completed_root/scripts/verify-titus-personal-audio-attachments-signed.py")" = e28e78c85cf88fe77725a9bc289b3996b5a5077f
     personal_candidate_pin=5c8b9db6587815abb3e737d238196d0a4b8963f1
     personal_post_pin=c65e1b51504cb2d8d20988c0dd89aed5cb3e85ae
