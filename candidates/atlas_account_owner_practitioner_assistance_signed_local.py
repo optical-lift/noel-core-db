@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+"""Signed account-owner practitioner consent and first canonical operation witness.
+Fresh disposable local Supabase only; no real account, credentials or production."""
+import argparse, base64, hashlib, importlib.util, json, os, re, subprocess, time, uuid
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+helper=Path(__file__).resolve().parents[2]/"scripts/validate-atlas-c1-signed-http.py"
+spec=importlib.util.spec_from_file_location("local_auth",helper)
+auth=importlib.util.module_from_spec(spec)
+spec.loader.exec_module(auth)
+def check(ok,label):
+    if not ok: raise AssertionError(label)
+def uid(): return str(uuid.uuid4())
+def person(n): return f"f6b00000-0000-4000-8000-{n:012d}"
+def main():
+    p=argparse.ArgumentParser()
+    p.add_argument("--db-url",required=True)
+    p.add_argument("--output",required=True)
+    args=p.parse_args()
+    check(re.fullmatch(r"postgresql://postgres:postgres@127[.]0[.]0[.]1:[0-9]+/postgres",args.db_url),"Local PG only")
+    check(not any(os.getenv(k) for k in ("NOEL_CORE_DATABASE_URL","DATABASE_URL","SUPABASE_DB_URL","SUPABASE_ACCESS_TOKEN","SUPABASE_SERVICE_ROLE_KEY","SUPABASE_SECRET_KEY")),"Hosted credentials forbidden")
+    local=dict(line.split("=",1) for line in subprocess.run(["supabase","status","-o","env"],capture_output=True,text=True,check=True).stdout.splitlines() if "=" in line)
+    check(local.get("DB_URL","").strip().strip('"')==args.db_url,"Exact same local Supabase stack required")
+    api,anon=auth.local_status()
+    service=(local.get("SERVICE_ROLE_KEY") or local.get("SUPABASE_SERVICE_ROLE_KEY") or "").strip().strip('"')
+    check(bool(service),"Local service key required")
+    sql=lambda q:auth.sql(args.db_url,q)
+    check(sql("SELECT current_setting('server_version_num')::int/10000")=="17","PG17 required")
+    check(sql("SELECT NOT EXISTS(SELECT 1 FROM auth.users) AND NOT EXISTS(SELECT 1 FROM atlas.task_entries) AND NOT EXISTS(SELECT 1 FROM atlas.delegated_agent_authorizations) AND NOT EXISTS(SELECT 1 FROM atlas.delegated_agent_credentials)")=="t","Fresh fictional database required")
+    for name, n in (("course-owner", 1), ("course-peer", 2), ("course-outsider", 3)):
+        user, entity = person(n), person(n + 100)
+        email = f"atlas-c1-{name}@example.invalid"
+        sql(f"""
+          INSERT INTO auth.users(id,aud,role,created_at,updated_at,is_anonymous,instance_id,email,
+          encrypted_password,email_confirmed_at,confirmation_token,recovery_token,email_change,email_change_token_new,
+          email_change_token_current,phone_change,phone_change_token,reauthentication_token,raw_app_meta_data,raw_user_meta_data)
+          VALUES('{user}','authenticated','authenticated',now(),now(),false,'00000000-0000-0000-0000-000000000000','{email}',
+          extensions.crypt('{auth.PASSWORD}',extensions.gen_salt('bf')),now(),'','','','','','','','','{{"provider":"email","providers":["email"]}}','{{}}');
+          INSERT INTO auth.identities(id,provider_id,user_id,identity_data,provider,created_at,updated_at)
+          VALUES(gen_random_uuid(),'{email}','{user}',jsonb_build_object('sub','{user}','email','{email}'),'email',now(),now());
+          INSERT INTO reality.entities(id,stable_key,entity_kind,display_name,identity_state)
+          VALUES('{entity}','{name}','person','Fictional {name}','canonical');
+          INSERT INTO reality.auth_person_bindings(auth_user_id,person_entity_id,binding_state,binding_basis)
+          VALUES('{user}','{entity}','active','{{"cloneFixture":true}}');
+          INSERT INTO atlas.people(id,display_name,status) VALUES('{entity}','Fictional {name}','active');
+          INSERT INTO atlas.person_auth_credentials(person_id,credential_kind,auth_user_id,status,provenance)
+          VALUES('{entity}','supabase_auth_user','{user}','active','{{"cloneFixture":true}}');
+          INSERT INTO atlas.principals(id,user_id,person_id,stable_key,name,status)
+          VALUES('{person(n+200)}','{user}','{entity}','{name}-principal','Fictional {name}','active');
+        """)
+    sql(f"""INSERT INTO atlas.personal_atlas_access_grants(principal_id,grant_kind,basis)
+      SELECT id,'disposable_test','{{"cloneOnly":true}}' FROM atlas.principals WHERE id IN ('{person(201)}','{person(202)}','{person(203)}');
+      INSERT INTO personal.atlases(person_entity_id,atlas_state,native)
+      SELECT e.id,'active',true FROM reality.entities e WHERE e.id IN ('{person(101)}','{person(102)}','{person(103)}')
+      AND NOT EXISTS(SELECT 1 FROM personal.atlases a WHERE a.person_entity_id=e.id);
+      INSERT INTO atlas.delegated_agent_carriers(stable_key,display_name,carrier_kind,provider_key,metadata)
+      VALUES('chatgpt_atlas_private','Fictional private Atlas carrier','ai_agent','openai',
+      jsonb_build_object('pluginId','plugin_asdk_app_sites_4c5c75d7fb808191a0f80e42ba2ce6e1','ownerPrincipalId','{person(201)}'));
+      INSERT INTO titus.course_authoring_access_grants(person_entity_id,grant_source_auth_user_id,grant_kind,grant_source_receipt,state,granted_at)
+      VALUES('{person(101)}','{person(1)}','private_pilot','fictional-assignment-proof','active',now());""")
+    sql("NOTIFY pgrst,'reload schema';")
+    check(sql("SELECT count(*) FROM unnest(atlas.practitioner_assistance_profile_v1()) k JOIN atlas.agent_command_definitions d ON d.command_key=k AND d.command_version=1 WHERE d.status='active'")=="15","All explicit profile commands installed")
+    tokens={}
+    for who,n in (("owner",1),("peer",2),("outsider",3)):
+        token,claims=auth.sign_in(api,anon,"course-"+who)
+        check(claims["sub"]==person(n),"Distinct actual signed Person")
+        check(sql(f"SELECT count(*) FROM auth.sessions WHERE id='{uuid.UUID(claims['session_id'])}' AND user_id='{person(n)}'")=="1","Actual GoTrue session")
+        tokens[who]=token
+    def raw(name,payload,role="owner"):
+        key=service if role=="service" else anon
+        return auth.rpc(api,key,name,payload,service if role=="service" else tokens.get(role))
+    def ok(name,payload,role="owner"):
+        code,v=raw(name,payload,role)
+        check(code==200 and isinstance(v,dict),f"{name} unexpected HTTP {code}; SQL code {v.get('code') if isinstance(v,dict) else 'non-object'}")
+        return v
+    def deny(name,payload,role="owner",codes=("42501","22023","P0002","23505","PGRST202")):
+        code,v=raw(name,payload,role)
+        check(code>=400 and isinstance(v,dict) and v.get("code") in codes,f"{name} expected denial; HTTP {code}, code {v.get('code') if isinstance(v,dict) else 'non-object'}")
+    for _ in range(20):
+        code,_=raw("list_practitioner_assistance_self_api_v1",{},"peer")
+        if code==200:break
+        time.sleep(.5)
+    else:raise AssertionError("Local REST schema not ready")
+    anchor=ok("shared_atlas_operational_connection_enroll_self_v1",{})["authorizationId"]
+    digest=hashlib.sha256(os.urandom(32)).hexdigest()
+    ok("shared_atlas_operational_connection_issue_service_v1",{"p_authorization":anchor,"p_token_hash":digest},"service")
+    carrier=sql("SELECT carrier_id FROM atlas.delegated_agent_authorizations WHERE id='"+anchor+"'")
+    discovery="list_practitioner_assisted_accounts_service_v1"
+    inspect="inspect_practitioner_assistance_self_api_v1"
+    grant="grant_practitioner_assistance_self_api_v1"
+    revoke="revoke_practitioner_assistance_self_api_v1"
+    execute="execute_practitioner_assistance_service_v1"
+    def discover():return ok(discovery,{"p_token_hash":digest},"service")["items"]
+    def run(g,c,inp,rid=None):
+        return ok(execute,{"p_token_hash":digest,"p_grant":g,"p_command":c,"p_request_id":rid or uid(),"p_input":inp},"service")
+    def blocked(g,c,inp,role="service"):
+        deny(execute,{"p_token_hash":digest,"p_grant":g,"p_command":c,"p_request_id":uid(),"p_input":inp},role)
+    day="2030-11-04"
+    inp={"sentence":"Fictional prepared responsibility","dueDate":day,"details":"Prepared for the account owner"}
+    check(discover()==[],"No account listed without consent")
+    deny(inspect,{"p_carrier":carrier},"owner")
+    deny(inspect,{"p_carrier":carrier},"anon")
+    view=ok(inspect,{"p_carrier":carrier},"peer")
+    check(view["practitionerPersonId"]==person(101) and view["accountOwnerPrincipalId"]==person(202),"Exact signed recipient and practitioner")
+    check(not view["grantsAccess"] and not view["fullProfileImplemented"] and len(view["consentableCommands"])==15,"Consent review is not execution")
+    args={"p_carrier":carrier,"p_practitioner_person":person(101),"p_profile":"account_onboarding_v1","p_confirmed_commands":view["consentableCommands"],"p_request_id":uid()}
+    deny(grant,{**args,"p_practitioner_person":person(103)},"peer")
+    deny(grant,{**args,"p_confirmed_commands":["operational.context.discover"]},"peer")
+    check(discover()==[],"Rejected consent did not enlarge access")
+    blocked(uid(),"personal.task.create",inp)
+    receipt=ok(grant,args,"peer")
+    g=receipt["grantId"]
+    check(receipt["state"]=="active" and not receipt["replayed"],"Explicit standing grant")
+    check(ok(grant,args,"peer")["grantId"]==g,"Consent replay same grant")
+    deny(grant,{**args,"p_confirmed_commands":["personal.task.read"]},"peer")
+    check(len(discover())==1 and discover()[0]["accountPersonId"]==person(102),"Exact granted account discovery")
+    check(set(discover()[0]["implementedCommands"])=={"personal.task.create","personal.task.read"},"Not all consented commands executable yet")
+    check(sql("SELECT count(*) FROM atlas.delegated_agent_credentials")=="1","Same one practitioner credential")
+    deny(revoke,{"p_grant":g},"owner")
+    deny(revoke,{"p_grant":g},"outsider")
+    blocked(g,"personal.task.create",inp,"peer")
+    blocked(g,"personal.task.create",{**inp,"accountPersonId":person(103)})
+    blocked(g,"personal.household.member.upsert",{})
+    rid=uid()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        pair=list(pool.map(lambda _:run(g,"personal.task.create",inp,rid),range(2)))
+    first=pair[0]; tid=first["result"]["task"]["id"]
+    check(pair[1]["result"]["task"]["id"]==tid and pair[1]["invocationId"]==first["invocationId"],"Concurrent replay same canonical Task and invocation")
+    check(first["accountPersonId"]==person(102) and first["practitionerPersonId"]==person(101),"Distinct actor and account in receipt")
+    deny(execute,{"p_token_hash":digest,"p_grant":g,"p_command":"personal.task.create","p_request_id":rid,"p_input":{**inp,"sentence":"Changed"}},"service")
+    def ids(role):return {x["id"] for x in ok("atlas_task_day_self_api_v1",{"p_date":day},role)["items"]}
+    check(tid in ids("peer") and tid not in ids("owner") and tid not in ids("outsider"),"Actual client notebook only")
+    check(sql(f"SELECT count(*) FROM atlas.agent_command_invocation_events WHERE invocation_id='{first['invocationId']}' AND event_kind='command_requested' AND evidence->'practitionerAssistance'->>'practitionerPersonId'='{person(101)}' AND evidence->'practitionerAssistance'->>'accountPersonId'='{person(102)}'")=="1","Actual delegated provenance")
+    read=run(g,"personal.task.read",{"taskId":tid})
+    check(read["result"]["taskId"]==tid,"Exact original readback")
+    # Second unrelated client approves the same practitioner; no new carrier
+    # or credential and no client identities supplied to execution.
+    args2={**args,"p_request_id":uid(),"p_confirmed_commands":["personal.task.create","personal.task.read"]}
+    g2=ok(grant,args2,"outsider")["grantId"]
+    check(len(discover())==2,"Two unrelated standing grants on one carrier")
+    second=run(g2,"personal.task.create",{**inp,"sentence":"Fictional second account"})["result"]["task"]["id"]
+    check(second in ids("outsider") and second not in ids("peer"),"Second account isolated")
+    blocked(g,"personal.task.read",{"taskId":second})
+    blocked(g2,"personal.task.read",{"taskId":tid})
+    check(ok(revoke,{"p_grant":g},"peer")["state"]=="revoked","Owner revocation")
+    check({x["grantId"] for x in discover()}=={g2},"Independent client grant survives")
+    blocked(g,"personal.task.create",inp)
+    check(ok(grant,args,"peer")["state"]=="revoked","Old consent retry cannot reactivate")
+    check(ok("shared_atlas_operational_connection_context_service_v1",{"p_token_hash":digest},"service")["state"]=="ready","Practitioner own connection preserved")
+    check(sql("SELECT count(*) FROM atlas.task_entries")=="2","Only two accepted originals")
+    check(sql("SELECT count(*) FROM atlas.work_items")=="0","No institutional copies")
+    ok("shared_atlas_operational_connection_revoke_self_v1",{"p_authorization":anchor})
+    deny(discovery,{"p_token_hash":digest},"service")
+    blocked(g2,"personal.task.create",inp)
+    Path(args.output).write_text("PASS signed practitioner consent, two-account isolation, exact native task and provenance, replay and independent revocation.\n")
+    print("PASS signed practitioner assistance")
+if __name__=="__main__":main()
