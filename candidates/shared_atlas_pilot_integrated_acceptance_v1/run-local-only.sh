@@ -343,6 +343,11 @@ fi
 phase="genuine fictional signed governor journey"
 python3 "$governor/signed_probe.py" --db-url "$database_url" --output "$artifacts_dir/governor-signed.txt" >"$artifacts_dir/governor-signed.log" 2>&1
 test -s "$artifacts_dir/governor-signed.txt"
+if [[ "$signed_review" == 1 ]]; then
+  phase="exact pilot alternate legacy signed privacy denials"
+  python3 "$review/legacy_privacy_probe.py" --db-url "$database_url" --output "$artifacts_dir/legacy-privacy-signed.txt" >"$artifacts_dir/legacy-privacy-signed.log" 2>&1
+  test -s "$artifacts_dir/legacy-privacy-signed.txt"
+fi
 phase="completed fictional signed governor and contractor Work journey"
 
 # Explicit combined mode only: the same isolated runtime, after all signed
