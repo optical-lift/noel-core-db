@@ -156,7 +156,12 @@ local_started=false
 finish() {
   result=$?
   if [ "$local_started" = true ]; then
-    (cd "$project_dir" && supabase stop --no-backup) >>"$artifacts_dir/cleanup.log" 2>&1 || true
+    if ! (cd "$project_dir" && supabase stop --no-backup) >>"$artifacts_dir/cleanup.log" 2>&1; then
+      if [ "${signed_los_domos_preparation:-false}" = true ]; then
+        result=1
+        phase="Los Domos disposable cleanup"
+      fi
+    fi
   fi
   if [ "$result" -ne 0 ]; then
     if [ ! -f "$artifacts_dir/summary.md" ]; then
@@ -175,6 +180,19 @@ finish() {
   exit "$result"
 }
 trap finish EXIT
+
+# Exact held Los Domos composition, never a release or arbitrary witness.
+signed_los_domos_preparation=false
+if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_atlas_los_domos_clone_only_v1[.]sql$ ]]; then
+  phase="Los Domos exact held source preflight"
+  if [ "$lane" != shared ] || [ -n "$candidate_fixture" ] || [ -z "$candidate_validation" ] ||
+     [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}${PGHOST:-}${PGHOSTADDR:-}${PGSERVICE:-}${PGOPTIONS:-}" ]; then
+    echo 'REFUSE non-exact or privileged Los Domos clone input' >&2; exit 2
+  fi
+  los_domos_root="$repo_root/candidate"
+  python3 "$repo_root/scripts/prepare-los-domos-clone-only.py" --pilot "$los_domos_root" --identity "$repo_root/los-domos-identity" --composition "$candidate_migration" --postconditions "$candidate_validation" --verify
+  signed_los_domos_preparation=true
+fi
 
 # Exact generated Neim candidate only: no arbitrary executable candidate inputs.
 signed_neim_musician_probe=false
@@ -2561,7 +2579,7 @@ while [ "$startup_attempt" -le "$startup_max_attempts" ]; do
   fi
 
   set +e
-  if [ "$t5_signed_study" = true ] || [ "$person_day_arbitration_probe" = true ] || [ "$signed_titus_institution_foundation" = true ] || [ "$signed_titus_institutional_classroom_matrix" = true ] || [ "${signed_neim_musician_probe:-false}" = true ]; then
+  if [ "$t5_signed_study" = true ] || [ "$person_day_arbitration_probe" = true ] || [ "$signed_titus_institution_foundation" = true ] || [ "$signed_titus_institutional_classroom_matrix" = true ] || [ "${signed_neim_musician_probe:-false}" = true ] || [ "${signed_los_domos_preparation:-false}" = true ]; then
     supabase start -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor >"$startup_log" 2>&1
   elif [ "$signed_sk101_course_management_probe" = true ] || [ "$signed_sk101_admission_probe" = true ] || [ "$signed_sk101_draft_fence_probe" = true ] || [ "$signed_sk101_standing_management_probe" = true ]; then
     # Same disposable PostgreSQL/Auth/REST footprint as the existing signed Course proof.
@@ -4939,6 +4957,26 @@ PY_COMPLETED_RECEIPT
   fi
 fi
 
+# Same exact current-schema disposable DB. Only prior fictional admission
+# and activation prerequisites, then the changed carrier/human decision path.
+# Do not replay the previously accepted contractor Work/browser journey.
+if [ "$signed_los_domos_preparation" = true ]; then
+  phase="Los Domos focused signed preparation prerequisite fixture"
+  [[ "$database_url" =~ ^postgresql://postgres:postgres@127[.]0[.]0[.]1:[0-9]+/postgres$ ]]
+  test "$(psql "$database_url" -X -Atqc 'select count(*) from auth.users')" = 0
+  python3 "$repo_root/scripts/prepare-los-domos-clone-only.py" --pilot "$los_domos_root" --identity "$repo_root/los-domos-identity" --composition "$candidate_migration" --postconditions "$candidate_validation" --verify
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$los_domos_root/validation/fixtures/20261023142430_shared_existing_person_new_auth_claim_v1.sql" >"$artifacts_dir/los-domos-fixture.log" 2>&1
+  phase="Los Domos fictional signed admission prerequisite"
+  (cd "$project_dir"; python3 "$los_domos_root/candidates/shared_atlas_pilot_integrated_acceptance_v1/signed_probe.py" --db-url "$database_url" --output "$artifacts_dir/los-domos-admission.txt") >"$artifacts_dir/los-domos-admission.log" 2>&1
+  grep -q '^PASS' "$artifacts_dir/los-domos-admission.txt"
+  phase="Los Domos fictional signed native activation prerequisite"
+  (cd "$project_dir"; python3 "$los_domos_root/candidates/atlas_pilot_signed_evidence_review_v1/activation_probe.py" --db-url "$database_url" --output "$artifacts_dir/los-domos-activation.txt") >"$artifacts_dir/los-domos-activation.log" 2>&1
+  grep -q '^PASS' "$artifacts_dir/los-domos-activation.txt"
+  phase="Los Domos exact delegated preparation and human decision"
+  (cd "$project_dir"; python3 "$los_domos_root/candidates/atlas_pilot_delegated_evidence_preparation_v1/signed_probe.py" --db-url "$database_url" --output "$artifacts_dir/los-domos-preparation.txt") >"$artifacts_dir/los-domos-preparation.log" 2>&1
+  grep -q '^PASS focused fictional delegated preparation' "$artifacts_dir/los-domos-preparation.txt"
+fi
+
 phase="candidate domain schema lint"
 cd "$project_dir"
 run_lint candidate
@@ -5042,6 +5080,9 @@ if [ "$signed_legacy_queue_owner_probe" = true ]; then
 fi
 if [ "$signed_ledger_disposition_v2_probe" = true ]; then
   printf '\nSIGNED Ledger disposition v2: independent GoTrue worker/governor/outsider, follow-up recovery, edited/rejected same original, idempotent retry, root cutoff and true 42501 denials.\n' >> "$artifacts_dir/summary.md"
+fi
+if [ "$signed_los_domos_preparation" = true ]; then
+  printf '\nLos Domos: five held packages on current schema; genuine fictional admission/activation prerequisite and focused signed preparation, denial, replay, revocation and human judgment. Prior contractor/browser journey not repeated; no real custody, deployment or production authorization.\n' >> "$artifacts_dir/summary.md"
 fi
 if [ "$signed_personal_task_progress_probe" = true ]; then
   printf '\nSIGNED personal original progress: independent local GoTrue actors, cursor pagination, idempotency, transfer/completion/revocation denial and cleanup.\n' >> "$artifacts_dir/summary.md"
