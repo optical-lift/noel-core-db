@@ -2,7 +2,7 @@
   "releaseLane": "atlas",
   "migrationName": "atlas_los_domos_operational_pilot_v1",
   "candidateBlob": "0ff3cefeebab99e405ff9d86511e96f2abea1d80",
-  "postconditionsBlob": "185fab01a9647f742f91c69433d3de09570674a6",
+  "postconditionsBlob": "1f36bd61c35a9c88917f5241461be047dad29894",
   "sources": [
     {
       "commit": "9cf2b92ab80e4c0603bca453dcd747e67dd57eda",

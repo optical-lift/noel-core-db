@@ -40,9 +40,30 @@ BEGIN
    RAISE EXCEPTION 'Exact signed pilot wrapper ACL failed: %',v_sig;
   END IF;
  END LOOP;
+ -- The three admission wrappers above remain present. This composed package
+ -- also installs the six signed activation/operations wrappers from later
+ -- pinned stages, so validate the exact complete nine-function surface.
+ FOREACH v_sig IN ARRAY ARRAY[
+  'public.read_institutional_pilot_sponsor_self_api_v1(uuid)',
+  'public.respond_institutional_pilot_sponsor_self_api_v1(uuid,text)',
+  'public.admit_institutional_pilot_native_onboarding_self_api_v1(uuid,uuid)',
+  'public.read_institutional_pilot_activation_self_api_v1(uuid)',
+  'public.respond_institutional_pilot_activation_self_api_v1(uuid,text)',
+  'public.activate_institutional_pilot_native_ledger_self_api_v1(uuid)',
+  'public.revoke_institutional_pilot_standing_scope_self_api_v1(uuid,text)',
+  'public.read_institutional_pilot_original_work_results_self_api_v1(uuid,uuid,uuid,integer)',
+  'public.read_institutional_pilot_connection_management_self_api_v1(uuid,uuid)'
+ ] LOOP
+  IF to_regprocedure(v_sig) IS NULL
+   OR NOT has_function_privilege('authenticated',v_sig,'EXECUTE')
+   OR has_function_privilege('anon',v_sig,'EXECUTE')
+   OR has_function_privilege('service_role',v_sig,'EXECUTE') THEN
+   RAISE EXCEPTION 'Exact signed pilot wrapper identity/ACL failed: %',v_sig;
+  END IF;
+ END LOOP;
  IF (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
-   WHERE n.nspname='public' AND p.proname LIKE '%institutional_pilot%')<>3 THEN
-  RAISE EXCEPTION 'Unexpected public pilot entrypoint';
+   WHERE n.nspname='public' AND p.proname LIKE '%institutional_pilot%')<>9 THEN
+  RAISE EXCEPTION 'Unexpected public pilot entrypoint outside exact nine-function surface';
  END IF;
  SELECT count(*) INTO v_count FROM atlas.implementation_cases WHERE case_origin='institutional_pilot';
  IF v_count<>0 THEN RAISE EXCEPTION 'Candidate must not seed pilot cases'; END IF;

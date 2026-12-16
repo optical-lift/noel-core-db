@@ -27,6 +27,23 @@ def main():
  expected+='\nCOMMIT;\n'
  candidate=(HERE/'candidate.sql').read_text()
  assert candidate==expected,'production candidate differs from exact pinned source composition'
+ public_pilot_signatures=[
+  'public.read_institutional_pilot_sponsor_self_api_v1(uuid)',
+  'public.respond_institutional_pilot_sponsor_self_api_v1(uuid,text)',
+  'public.admit_institutional_pilot_native_onboarding_self_api_v1(uuid,uuid)',
+  'public.read_institutional_pilot_activation_self_api_v1(uuid)',
+  'public.respond_institutional_pilot_activation_self_api_v1(uuid,text)',
+  'public.activate_institutional_pilot_native_ledger_self_api_v1(uuid)',
+  'public.revoke_institutional_pilot_standing_scope_self_api_v1(uuid,text)',
+  'public.read_institutional_pilot_original_work_results_self_api_v1(uuid,uuid,uuid,integer)',
+  'public.read_institutional_pilot_connection_management_self_api_v1(uuid,uuid)',
+ ]
+ for sig in public_pilot_signatures:
+  name=sig.split('(',1)[0].split('.',1)[1]
+  assert re.search(r'CREATE(?: OR REPLACE)? FUNCTION public\.'+re.escape(name)+r'\s*\(',candidate,re.I),f'missing public pilot wrapper: {sig}'
+  assert f"'{sig}'" in (HERE/'postconditions.sql').read_text(),f'missing exact clone identity/ACL assertion: {sig}'
+ actual_public_pilot_names=re.findall(r'CREATE(?: OR REPLACE)? FUNCTION public\.([a-z_0-9]*institutional_pilot[a-z_0-9_]*)\s*\(',candidate,re.I)
+ assert sorted(actual_public_pilot_names)==sorted(sig.split('(',1)[0].split('.',1)[1] for sig in public_pilot_signatures),'public pilot wrapper set differs from the exact nine signatures'
  post='-- Disposable current-schema clone checks only; never production data.\n'
  for item in pins['postconditions']:
   data=subprocess.check_output(['git','show',f"{item['commit']}:{item['path']}"],cwd=ROOT)
@@ -35,6 +52,7 @@ def main():
   post+=f"\\n-- POSTCONDITIONS {item['role']}; commit {item['commit']}; {item['path']}; blob {item['blob']}\\n".replace('\\n','\n')+data.decode()
  post+='\n'+(HERE/'governor-postconditions.sql').read_text()
  assert blob((HERE/'governor-postconditions.sql').read_bytes())==pins['governorPostconditionsBlob']
+ post=post.replace(" IF (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace\n   WHERE n.nspname='public' AND p.proname LIKE '%institutional_pilot%')<>3 THEN\n  RAISE EXCEPTION 'Unexpected public pilot entrypoint';\n END IF;\n", " -- The three admission wrappers above remain present. This composed package\n -- also installs the six signed activation/operations wrappers from later\n -- pinned stages, so validate the exact complete nine-function surface.\n FOREACH v_sig IN ARRAY ARRAY[\n  'public.read_institutional_pilot_sponsor_self_api_v1(uuid)',\n  'public.respond_institutional_pilot_sponsor_self_api_v1(uuid,text)',\n  'public.admit_institutional_pilot_native_onboarding_self_api_v1(uuid,uuid)',\n  'public.read_institutional_pilot_activation_self_api_v1(uuid)',\n  'public.respond_institutional_pilot_activation_self_api_v1(uuid,text)',\n  'public.activate_institutional_pilot_native_ledger_self_api_v1(uuid)',\n  'public.revoke_institutional_pilot_standing_scope_self_api_v1(uuid,text)',\n  'public.read_institutional_pilot_original_work_results_self_api_v1(uuid,uuid,uuid,integer)',\n  'public.read_institutional_pilot_connection_management_self_api_v1(uuid,uuid)'\n ] LOOP\n  IF to_regprocedure(v_sig) IS NULL\n   OR NOT has_function_privilege('authenticated',v_sig,'EXECUTE')\n   OR has_function_privilege('anon',v_sig,'EXECUTE')\n   OR has_function_privilege('service_role',v_sig,'EXECUTE') THEN\n   RAISE EXCEPTION 'Exact signed pilot wrapper identity/ACL failed: %',v_sig;\n  END IF;\n END LOOP;\n IF (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace\n   WHERE n.nspname='public' AND p.proname LIKE '%institutional_pilot%')<>9 THEN\n  RAISE EXCEPTION 'Unexpected public pilot entrypoint outside exact nine-function surface';\n END IF;\n", 1)
  assert (HERE/'postconditions.sql').read_text()==post,'clone postconditions differ from exact pins'
  for name,pin in [('candidate.sql',pins['candidateBlob']),('postconditions.sql',pins['postconditionsBlob'])]:
   assert blob((HERE/name).read_bytes())==pin,f'{name} checksum mismatch'
