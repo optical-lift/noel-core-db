@@ -12,6 +12,65 @@ auth=importlib.util.module_from_spec(spec);spec.loader.exec_module(auth)
 def check(ok,label):
     if not ok: raise AssertionError(label)
 def uid():return str(uuid.uuid4())
+
+# The pinned claim fixture retains 005 solely as retired historical provenance.
+# It has no email, no active binding or credential, and a long future ban.
+# Four signed C1 actors plus two pilot actors are the only sign-in identities.
+RETIRED="e5200000-0000-4000-8000-000000000005"
+RETIRED_PERSON="e5200000-0000-4000-8000-000000000105"
+EXPECTED_USERS={
+    auth.OWNER:"atlas-c1-owner@example.invalid",
+    auth.WORKER:"atlas-c1-worker@example.invalid",
+    auth.OUTSIDER:"atlas-c1-outsider@example.invalid",
+    auth.NO_SEAT:"atlas-c1-no-seat@example.invalid",
+    "e5200000-0000-4000-8000-000000000006":"atlas-c1-pilot-reviewer@example.invalid",
+    "e5200000-0000-4000-8000-000000000009":"atlas-c1-pilot-new@example.invalid",
+    RETIRED:None,
+}
+def exact_fixture_users(rows):
+    return (isinstance(rows,list) and len(rows)==len(EXPECTED_USERS)
+        and all(isinstance(row,dict) and set(row)=={"id","email","banned"}
+                and row["id"] in EXPECTED_USERS
+                and row["email"]==EXPECTED_USERS[row["id"]]
+                and row["banned"] is (row["id"]==RETIRED) for row in rows)
+        and {row["id"] for row in rows}==set(EXPECTED_USERS))
+
+def fixture_guard_selftest():
+    rows=[{"id":user,"email":email,"banned":user==RETIRED}
+          for user,email in EXPECTED_USERS.items()]
+    check(exact_fixture_users(rows),"Exact fictional fixture should pass")
+    check(not exact_fixture_users(rows[:-1]),"Missing historical user must fail")
+    check(not exact_fixture_users(rows+[rows[0]]),"Unexpected extra user must fail")
+    for user,field,value in (
+        (RETIRED,"banned",False),(RETIRED,"email","retired@example.invalid"),
+        (auth.OWNER,"email",None),(auth.OWNER,"email","unrelated@example.invalid"),
+        (auth.OWNER,"email","real@example.com"),(auth.OWNER,"banned",True),
+        (RETIRED,"id","00000000-0000-4000-8000-000000000001"),
+        (auth.OWNER,"id",auth.WORKER)):
+        altered=[dict(row,**{field:value}) if row["id"]==user else dict(row) for row in rows]
+        check(not exact_fixture_users(altered),"Altered fictional fixture must fail: "+field)
+    print("PASS exact fictional identity fixture guard; rejects missing, extra, substituted, active retired and unexpected email identities")
+
+def verify_fixture_users(sql):
+    rows=json.loads(sql("""select coalesce(json_agg(json_build_object(
+        'id',id,'email',email,'banned',coalesce(banned_until>now(),false)) order by id),'[]'::json)
+        from auth.users"""))
+    check(exact_fixture_users(rows),"Only exact six fictional sign-in identities and one banned retired identity")
+    check(sql(f"""select (
+      (select count(*) from reality.auth_person_bindings
+         where auth_user_id='{RETIRED}' and person_entity_id='{RETIRED_PERSON}'
+           and binding_state='retired' and retired_at is not null)=1
+      and not exists(select 1 from reality.auth_person_bindings
+         where auth_user_id='{RETIRED}' and binding_state='active')
+      and (select count(*) from atlas.person_auth_credentials
+         where auth_user_id='{RETIRED}' and person_id='{RETIRED_PERSON}'
+           and status='retired' and retired_at is not null)=1
+      and not exists(select 1 from atlas.person_auth_credentials
+         where auth_user_id='{RETIRED}' and status='active')
+      and not exists(select 1 from auth.identities where user_id='{RETIRED}')
+      and not exists(select 1 from auth.sessions where user_id='{RETIRED}')
+      )""")=="t","Exact retired identity must have no active authentication or session")
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--db-url",required=True)
@@ -26,7 +85,7 @@ def main():
     service=(local.get("SERVICE_ROLE_KEY") or local.get("SUPABASE_SERVICE_ROLE_KEY") or "").strip().strip('"')
     check(bool(service),"Local service role required")
     sql=lambda q:auth.sql(db,q)
-    check(sql("select count(*) from auth.users")=="7" and sql("select count(*) from auth.users where email is null or email not like '%@example.invalid'")=="0","Only exact seven fictional users")
+    verify_fixture_users(sql)
     check(sql("select count(*) from atlas.delegated_agent_authorizations")=="0" and sql("select count(*) from atlas.delegated_agent_credentials")=="0" and sql("select count(*) from atlas.delegated_agent_carriers")=="0","Fresh disposable carrier custody required")
     check(sql("select count(*) from atlas.institutional_pilot_activation_reviews where activated_ledger_id is not null")=="1","Exact prior fictional activation required")
     check(sql("select count(*) from atlas.pilot_evidence_review_packets_v1 where phase='operations'")=="0","Operations phase not yet exercised")
@@ -124,4 +183,7 @@ def main():
     check(yes(ctx_rpc,{"p_token_hash":digest},"service")==context_before,"Existing anchor after enrollment and revocation")
     Path(args.output).write_text("PASS focused fictional delegated preparation, exact case/phase, denial, provenance, signed human decision after revocation, replay and anchor/account context. No actual institutional custody, browser, production or exhaustive compatibility claim.\n")
     print("PASS focused fictional delegated preparation and signed human decision")
-if __name__=="__main__":main()
+if __name__=="__main__":
+    import sys
+    if sys.argv[1:]==["--check-fixture-guard"]:fixture_guard_selftest()
+    else:main()

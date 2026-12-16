@@ -120,5 +120,6 @@ jobs:
           print('PASS held delegated evidence preparation SQL/function grammar; no runtime claim')
           PY
           python -m py_compile candidates/atlas_pilot_delegated_evidence_preparation_v1/signed_probe.py
+          python candidates/atlas_pilot_delegated_evidence_preparation_v1/signed_probe.py --check-fixture-guard
           bash -n candidates/shared_atlas_pilot_integrated_acceptance_v1/run-local-only.sh
           echo 'Source check only; no schema clone, no signed behavior and no production release.'
