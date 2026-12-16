@@ -41,6 +41,18 @@ BEGIN
    'caseState',c.state,'boundary',c.pilot_boundary_description);
 END;
 $oldctx$
+ OR (SELECT prosrc FROM pg_proc WHERE oid=to_regprocedure('public.read_pilot_evidence_review_self_api_v1(uuid,text)')) IS DISTINCT FROM $oldread$
+DECLARE ctx jsonb; packets jsonb;
+BEGIN
+ ctx:=atlas.pilot_evidence_review_context_internal_v1(p_case,p_phase);
+ SELECT coalesce(jsonb_agg(jsonb_build_object('id',p.id,'payload',p.payload,'decision',p.decision,
+ 'decisionBasis',p.decision_basis,'receipt',p.receipt,'submittedAt',p.submitted_at) ORDER BY p.submitted_at DESC),'[]'::jsonb)
+ INTO packets FROM (SELECT * FROM atlas.pilot_evidence_review_packets_v1 x
+ WHERE x.implementation_case_id=p_case AND x.phase=p_phase ORDER BY x.submitted_at DESC LIMIT 20) p;
+ RETURN jsonb_build_object('ok',true,'role',ctx->>'role','caseState',ctx->>'caseState',
+ 'boundary',ctx->>'boundary','packets',packets);
+END;
+$oldread$
  OR (SELECT prosrc FROM pg_proc WHERE oid=to_regprocedure('public.decide_pilot_evidence_review_self_api_v1(uuid,text,uuid,text,text)')) IS DISTINCT FROM $olddec$
 DECLARE ctx jsonb; packet atlas.pilot_evidence_review_packets_v1%ROWTYPE; payload jsonb; result jsonb;
  source_ref text; expiry timestamptz;
@@ -231,6 +243,23 @@ AS $fn$
  AND e.evidence->'pilotPreparation'->>'carrierId'=i.carrier_id::text
  AND e.evidence->'pilotPreparation'->>'grantId'=g.id::text)
 $fn$;
+CREATE OR REPLACE FUNCTION public.read_pilot_evidence_review_self_api_v1(p_case uuid,p_phase text)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=''
+AS $fn$
+DECLARE ctx jsonb; packets jsonb;
+BEGIN
+ ctx:=atlas.pilot_evidence_review_context_internal_v1(p_case,p_phase);
+ SELECT coalesce(jsonb_agg(jsonb_build_object('id',p.id,'payload',p.payload,'decision',p.decision,
+ 'decisionBasis',p.decision_basis,'receipt',p.receipt,'submittedAt',p.submitted_at,
+ 'submissionKind',CASE WHEN p.delegated_invocation_id IS NULL THEN 'signed_human' ELSE 'delegated_carrier' END,
+ 'delegatedInvocationId',p.delegated_invocation_id) ORDER BY p.submitted_at DESC),'[]'::jsonb)
+ INTO packets FROM (SELECT * FROM atlas.pilot_evidence_review_packets_v1 x
+ WHERE x.implementation_case_id=p_case AND x.phase=p_phase ORDER BY x.submitted_at DESC LIMIT 20) p;
+ RETURN jsonb_build_object('ok',true,'role',ctx->>'role','caseState',ctx->>'caseState',
+ 'boundary',ctx->>'boundary','packets',packets);
+END;
+$fn$;
+
 CREATE OR REPLACE FUNCTION public.decide_pilot_evidence_review_self_api_v1(p_case uuid,p_phase text,p_packet uuid,p_decision text,p_basis text)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=''
 AS $fn$
@@ -287,7 +316,7 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=''
 AS $fn$
 DECLARE actor record; a atlas.delegated_agent_authorizations%ROWTYPE; g atlas.delegated_agent_authorizations%ROWTYPE;
  pr atlas.principals%ROWTYPE; ctx jsonb; payload jsonb; target jsonb; authority jsonb; provenance jsonb; response jsonb;
- inv atlas.agent_command_invocations%ROWTYPE; cred uuid; k text; expiry timestamptz;
+ inv atlas.agent_command_invocations%ROWTYPE; cred uuid; k text; expiry timestamptz; completion jsonb;
 BEGIN
  IF p_request IS NULL OR p_case IS NULL OR p_grant IS NULL THEN RAISE EXCEPTION 'Exact preparation request required' USING ERRCODE='22023'; END IF;
  SELECT * INTO STRICT actor FROM atlas.operational_connection_actor_service_v1(p_token_hash,'operational.context.discover');
@@ -339,8 +368,10 @@ BEGIN
  VALUES(inv.id,p_case,p_phase,actor.user_id,pr.person_id,payload,inv.id);
  response:=jsonb_build_object('ok',true,'contractVersion','atlas_pilot_delegated_preparation_v1','caseId',p_case,'phase',p_phase,
  'requestId',p_request,'grantId',g.id,'packetId',inv.id,'state','pending_human_review','authorityGranted',false,'replayed',false);
- IF atlas.complete_delegated_agent_command_service_v1(inv.id,true,response,'{}'::jsonb)->>'state' IS DISTINCT FROM 'succeeded'
- OR NOT atlas.pilot_delegated_packet_provenance_internal_v1(inv.id)
+ completion:=atlas.complete_delegated_agent_command_service_v1(inv.id,true,response,'{}'::jsonb);
+ IF completion->>'state' IS DISTINCT FROM 'succeeded' OR completion->'result' IS DISTINCT FROM response
+ THEN RAISE EXCEPTION 'Canonical preparation execution receipt unavailable' USING ERRCODE='23514'; END IF;
+ IF NOT atlas.pilot_delegated_packet_provenance_internal_v1(inv.id)
  THEN RAISE EXCEPTION 'Exact preparation receipt unavailable' USING ERRCODE='23514'; END IF;
  RETURN response;
 EXCEPTION WHEN no_data_found OR too_many_rows THEN RAISE EXCEPTION 'Exact preparation unavailable' USING ERRCODE='42501';
