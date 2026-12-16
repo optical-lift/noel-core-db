@@ -257,4 +257,128 @@ REVOKE ALL ON FUNCTION public.list_practitioner_assisted_accounts_service_v1(tex
  FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.list_practitioner_assisted_accounts_service_v1(text) TO service_role;
 
+-- First actual domain adapters under the reusable account grant.
+-- All other consented operations remain unavailable until their canonical
+-- owner/actor provenance and disclosure contracts are integrated.
+CREATE FUNCTION atlas.practitioner_assistance_implemented_commands_v1()
+RETURNS text[] LANGUAGE sql IMMUTABLE SET search_path TO 'pg_catalog' AS $
+ SELECT ARRAY['personal.task.create','personal.task.read']::text[];
+$;
+
+CREATE FUNCTION public.execute_practitioner_assistance_service_v1(
+ p_token_hash text,p_grant uuid,p_command text,p_request_id uuid,p_input jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $
+DECLARE ctx record; inv atlas.agent_command_invocations%ROWTYPE; cred uuid;
+  k text; target jsonb; authority jsonb; provenance jsonb; response jsonb;
+  begin_result jsonb; completion_result jsonb; task_id uuid; due_date date;
+BEGIN
+ IF p_request_id IS NULL OR p_command IS NULL
+ OR NOT (p_command=ANY(atlas.practitioner_assistance_implemented_commands_v1()))
+ OR jsonb_typeof(p_input) IS DISTINCT FROM 'object' THEN
+  RAISE EXCEPTION 'Unsupported or malformed assistance command' USING ERRCODE='22023';
+ END IF;
+ IF p_command='personal.task.create' THEN
+  IF (p_input-ARRAY['sentence','dueDate','details'])<>'{}'::jsonb
+   OR jsonb_typeof(p_input->'sentence') IS DISTINCT FROM 'string'
+   OR NOT (p_input?'dueDate')
+   OR jsonb_typeof(p_input->'dueDate') NOT IN ('string','null')
+   OR (p_input?'details' AND jsonb_typeof(p_input->'details') NOT IN ('string','null'))
+   OR (jsonb_typeof(p_input->'dueDate')='string' AND p_input->>'dueDate' !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2})
+   OR length(btrim(p_input->>'sentence')) NOT BETWEEN 1 AND 500
+   OR coalesce(length(p_input->>'details'),0)>10000 THEN
+   RAISE EXCEPTION 'Exact personal Task create payload required' USING ERRCODE='22023';
+  END IF;
+  due_date:=(p_input->>'dueDate')::date;
+ ELSIF p_command='personal.task.read' THEN
+  IF (p_input-'taskId')<>'{}'::jsonb OR jsonb_typeof(p_input->'taskId') IS DISTINCT FROM 'string'
+   OR p_input->>'taskId' !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12} THEN
+   RAISE EXCEPTION 'Exact Task identity required' USING ERRCODE='22023';
+  END IF;
+  task_id:=(p_input->>'taskId')::uuid;
+ END IF;
+ SELECT * INTO STRICT ctx FROM atlas.resolve_practitioner_assistance_operation_v1(p_token_hash,p_grant,p_command);
+ -- The existing resolver locks the active anchor credential and the owner
+ -- grant until this transaction ends; do not cache an admission in transport.
+ SELECT id INTO STRICT cred FROM atlas.delegated_agent_credentials
+  WHERE token_hash=p_token_hash AND authorization_id=ctx.anchor_id AND credential_state='active';
+ k:='practitioner-assistance:'||p_request_id::text;
+ target:=jsonb_build_object('kind','principal','id',ctx.account_principal_id::text);
+ authority:=atlas.evaluate_delegated_agent_command_target_authority_v1(p_grant,p_command,1,target);
+ provenance:=jsonb_build_object('practitionerPersonId',ctx.practitioner_person_id,
+  'practitionerPrincipalId',ctx.practitioner_principal_id,'accountPersonId',ctx.account_person_id,
+  'accountPrincipalId',ctx.account_principal_id,'carrierId',ctx.carrier_id,
+  'credentialAnchorId',ctx.anchor_id,'accountGrantId',p_grant,'requestId',p_request_id,
+  'actorKind','delegated_practitioner_carrier');
+ PERFORM pg_advisory_xact_lock(hashtextextended(p_grant::text||':'||k,0));
+ SELECT * INTO inv FROM atlas.agent_command_invocations
+  WHERE authorization_id=p_grant AND idempotency_key=k FOR UPDATE;
+ IF FOUND THEN
+  IF inv.carrier_id IS DISTINCT FROM ctx.carrier_id OR inv.principal_id IS DISTINCT FROM ctx.account_principal_id
+   OR inv.command_key IS DISTINCT FROM p_command OR inv.command_version<>1
+   OR inv.target IS DISTINCT FROM target OR inv.input IS DISTINCT FROM p_input
+   OR inv.invocation_state<>'succeeded' OR NOT EXISTS(
+    SELECT 1 FROM atlas.agent_command_invocation_events e WHERE e.invocation_id=inv.id
+    AND e.event_kind='command_requested' AND e.evidence->'practitionerAssistance'=provenance) THEN
+   RAISE EXCEPTION 'Assistance request replay differs or is unfinished' USING ERRCODE='23505';
+  END IF;
+  RETURN jsonb_build_object('contractVersion','atlas_practitioner_assistance_execution_v1',
+   'invocationId',inv.id,'grantId',p_grant,'requestId',p_request_id,'command',p_command,
+   'accountPersonId',ctx.account_person_id,'practitionerPersonId',ctx.practitioner_person_id,
+   'replayed',true,'result',inv.result);
+ END IF;
+ -- Reuse canonical invocation/event custody; credential identifies the
+ -- practitioner anchor, authorization identifies the separate owner grant.
+ INSERT INTO atlas.agent_command_invocations(authorization_id,credential_id,carrier_id,principal_id,
+  command_key,command_version,idempotency_key,target,input,authority_snapshot,invocation_state,
+  confirmation_required,authorized_at)
+ VALUES(p_grant,cred,ctx.carrier_id,ctx.account_principal_id,p_command,1,k,target,p_input,
+  authority,'authorized',false,now()) RETURNING * INTO inv;
+ INSERT INTO atlas.agent_command_invocation_events(invocation_id,event_kind,to_state,actor_kind,evidence)
+ VALUES(inv.id,'command_requested','authorized','agent',authority||jsonb_build_object('practitionerAssistance',provenance));
+ begin_result:=atlas.mark_delegated_agent_command_executing_service_v1(inv.id);
+ IF begin_result->>'state' IS DISTINCT FROM 'executing' THEN
+  RAISE EXCEPTION 'Canonical invocation not admitted' USING ERRCODE='42501';
+ END IF;
+ CASE p_command
+ WHEN 'personal.task.create' THEN
+  -- The native creation core stores the task OWNER, not a human actor.
+  -- Actual delegated actor is recorded by this same-transaction invocation.
+  response:=atlas.create_atlas_task_initial_details_operation_core_v1(
+   ctx.account_user_id,ctx.account_principal_id,p_input->>'sentence',due_date,
+   'practitioner:'||p_grant::text||':'||p_request_id::text,p_input->>'details');
+  IF coalesce((response->>'ok')::boolean,false) IS NOT TRUE OR jsonb_typeof(response->'task') IS DISTINCT FROM 'object'
+   OR NOT EXISTS(SELECT 1 FROM atlas.task_entries t WHERE t.id=(response->'task'->>'id')::uuid
+    AND t.owner_user_id=ctx.account_user_id AND t.principal_id=ctx.account_principal_id
+    AND t.source_action_id='practitioner:'||p_grant::text||':'||p_request_id::text) THEN
+   RAISE EXCEPTION 'Canonical Task receipt unavailable' USING ERRCODE='PT409';
+  END IF;
+ WHEN 'personal.task.read' THEN
+  -- Account scope is not permission to disclose another owner's shared Task.
+  IF NOT EXISTS(SELECT 1 FROM atlas.task_entries t WHERE t.id=task_id
+   AND t.owner_user_id=ctx.account_user_id AND t.principal_id=ctx.account_principal_id) THEN
+   RAISE EXCEPTION 'Owned Task unavailable' USING ERRCODE='42501';
+  END IF;
+  response:=atlas.read_personal_task_text_date_operation_core_v1(ctx.account_user_id,ctx.account_principal_id,task_id);
+  IF response IS NULL OR jsonb_typeof(response) IS DISTINCT FROM 'object' THEN
+   RAISE EXCEPTION 'Canonical Task receipt unavailable' USING ERRCODE='PT409';
+  END IF;
+ END CASE;
+ completion_result:=atlas.complete_delegated_agent_command_service_v1(inv.id,true,response,'{}'::jsonb);
+ IF completion_result->>'state' IS DISTINCT FROM 'succeeded'
+ OR completion_result->'result' IS DISTINCT FROM response THEN
+  RAISE EXCEPTION 'Canonical execution receipt unavailable' USING ERRCODE='PT409';
+ END IF;
+ RETURN jsonb_build_object('contractVersion','atlas_practitioner_assistance_execution_v1',
+  'invocationId',inv.id,'grantId',p_grant,'requestId',p_request_id,'command',p_command,
+  'accountPersonId',ctx.account_person_id,'practitionerPersonId',ctx.practitioner_person_id,
+  'replayed',false,'result',response);
+END;
+$;
+REVOKE ALL ON FUNCTION atlas.practitioner_assistance_implemented_commands_v1()
+ FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION public.execute_practitioner_assistance_service_v1(text,uuid,text,uuid,jsonb)
+ FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.execute_practitioner_assistance_service_v1(text,uuid,text,uuid,jsonb)
+ TO service_role;
+
 COMMIT;
