@@ -12,6 +12,8 @@ pin="$2"
 parent="$(cd "$3" && pwd)"
 composition_mode="${ATLAS_PILOT_RELEASE_COMPOSITION:-0}"
 [[ "$composition_mode" == 0 || "$composition_mode" == 1 ]] || { echo "Invalid ATLAS_PILOT_RELEASE_COMPOSITION" >&2; exit 2; }
+reviewed_admission="${ATLAS_PILOT_REVIEWED_ADMISSION:-0}"
+[[ "$reviewed_admission" == 0 || ( "$reviewed_admission" == 1 && "$composition_mode" == 1 ) ]] || { echo "Reviewed admission requires exact release composition mode" >&2; exit 2; }
 browser_mode=false
 if [[ $# == 5 ]]; then
   atlas_root="$(cd "$4" && pwd)"
@@ -50,6 +52,11 @@ if [[ "$composition_mode" == 1 ]]; then
   git -C "$repo_root" diff --quiet HEAD -- "$release"
   python3 "$release/verify_sources.py" --parse
 fi
+if [[ "$reviewed_admission" == 1 ]]; then
+  admission="$repo_root/candidates/shared_atlas_pilot_reviewed_authority_admission_v1"
+  git -C "$repo_root" diff --quiet HEAD -- "$admission"
+  python3 -m py_compile "$admission/activation_probe.py" "$admission/operations_probe.py"
+fi
 fixture="$repo_root/validation/fixtures/20261023142430_shared_existing_person_new_auth_claim_v1.sql"
 # Read-only source identity, including exact existing fixture and local runner.
 git -C "$repo_root" diff --quiet HEAD -- "$fixture" "$here/signed_probe.py"
@@ -71,7 +78,7 @@ finish() {
       result=1
     fi
   fi
-  printf 'scope=local-pilot-test-only\nmanifest_sha256=%s\nrelease_composition=%s\nnoel_commit=%s\nlast_phase=%s\nexit_status=%s\n' "$pin" "$composition_mode" "$(git -C "$repo_root" rev-parse HEAD)" "$phase" "$result" >"$artifacts_dir/receipt.txt"
+  printf 'scope=local-pilot-test-only\nmanifest_sha256=%s\nrelease_composition=%s\nreviewed_admission=%s\nnoel_commit=%s\nlast_phase=%s\nexit_status=%s\n' "$pin" "$composition_mode" "$reviewed_admission" "$(git -C "$repo_root" rev-parse HEAD)" "$phase" "$result" >"$artifacts_dir/receipt.txt"
   if [ "$result" = 0 ]; then echo "PASS local signed diagnostic; $artifacts_dir/receipt.txt"; else echo "FAIL phase: $phase; private diagnostics: $artifacts_dir" >&2; fi
   # Only this newly created private scratch directory, never a persistent project.
   rm -rf "$runtime_dir"
@@ -266,6 +273,12 @@ else
   phase="exact structural postconditions"
   psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$here/postconditions.sql" >"$artifacts_dir/postconditions.log" 2>&1
 fi
+if [[ "$reviewed_admission" == 1 ]]; then
+  phase="held reviewed authority admission companion"
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$admission/candidate.sql" >"$artifacts_dir/reviewed-admission.log" 2>&1
+  phase="held reviewed authority structural postconditions"
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$admission/postconditions.sql" >"$artifacts_dir/reviewed-admission-postconditions.log" 2>&1
+fi
 phase="fictional fixture"
 psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$fixture" >"$artifacts_dir/fixture.log" 2>&1
 phase="genuine local GoTrue signed probe"
@@ -284,7 +297,9 @@ if [[ "$composition_mode" == 0 ]]; then
   psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$activation/postconditions.sql" >"$artifacts_dir/activation-postconditions.log" 2>&1
 fi
 phase="genuine fictional signed native activation"
-python3 "$activation/signed_probe.py" --db-url "$database_url" --output "$artifacts_dir/activation-signed.txt" >"$artifacts_dir/activation-signed.log" 2>&1
+activation_probe="$activation/signed_probe.py"
+if [[ "$reviewed_admission" == 1 ]]; then activation_probe="$admission/activation_probe.py"; fi
+python3 "$activation_probe" --db-url "$database_url" --output "$artifacts_dir/activation-signed.txt" >"$artifacts_dir/activation-signed.log" 2>&1
 test -s "$artifacts_dir/activation-signed.txt"
 phase="operational extension source integrity"
 python3 "$operations/verify_sources.py"
@@ -297,7 +312,9 @@ if [[ "$composition_mode" == 0 ]]; then
   psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$operations/postconditions.sql" >"$artifacts_dir/operations-postconditions.log" 2>&1
 fi
 phase="genuine fictional signed contractor Work journey"
-python3 "$operations/signed_probe.py" --db-url "$database_url" --output "$artifacts_dir/operations-signed.txt" >"$artifacts_dir/operations-signed.log" 2>&1
+operations_probe="$operations/signed_probe.py"
+if [[ "$reviewed_admission" == 1 ]]; then operations_probe="$admission/operations_probe.py"; fi
+python3 "$operations_probe" --db-url "$database_url" --output "$artifacts_dir/operations-signed.txt" >"$artifacts_dir/operations-signed.log" 2>&1
 test -s "$artifacts_dir/operations-signed.txt"
 phase="completed local signed contractor Work journey (fictional evidence only)"
 
