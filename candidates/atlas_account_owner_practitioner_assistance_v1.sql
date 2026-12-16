@@ -60,7 +60,7 @@ BEGIN
   'carrierId',p_carrier,'practitionerPersonId',c.practitioner_person_id,
   'practitionerName',c.practitioner_name,'profile','account_onboarding_v1',
   'consentableCommands',to_jsonb(atlas.practitioner_assistance_profile_v1()),
-  'operationalAdaptersReady',false,
+  'fullProfileImplemented',false,
   'accountOwnerPrincipalId',owner_id,'grantsAccess',false);
 END;
 $$;
@@ -211,7 +211,14 @@ BEGIN
  SELECT * INTO STRICT anchor FROM atlas.operational_connection_actor_service_v1(p_token_hash,'operational.context.discover');
  SELECT coalesce(jsonb_agg(jsonb_build_object('grantId',a.id,
   'accountPersonId',ctx.account_person_id,'accountName',e.display_name,
-  'profile','account_onboarding_v1','consentedCommands',to_jsonb(ctx.allowed_commands))
+  'profile','account_onboarding_v1','consentedCommands',to_jsonb(ctx.allowed_commands),
+  'implementedCommands',to_jsonb(ARRAY(SELECT k FROM unnest(ctx.allowed_commands) k
+   WHERE k=ANY(atlas.practitioner_assistance_implemented_commands_v1())
+   AND coalesce((atlas.evaluate_delegated_agent_command_target_authority_v1(a.id,k,1,
+    jsonb_build_object('kind','principal','id',ctx.account_principal_id::text))->>'allowed')::boolean,false)
+   AND NOT coalesce((atlas.evaluate_delegated_agent_command_target_authority_v1(a.id,k,1,
+    jsonb_build_object('kind','principal','id',ctx.account_principal_id::text))->>'confirmationRequired')::boolean,true)
+   ORDER BY k)))
   ORDER BY e.display_name,a.id),'[]'::jsonb)
  INTO items FROM atlas.delegated_agent_authorizations a
  CROSS JOIN LATERAL atlas.practitioner_assistance_current_v1(a.id,anchor.authorization_id) ctx
