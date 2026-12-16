@@ -1,0 +1,173 @@
+BEGIN;
+-- Held candidate: account-owner consent for an existing practitioner carrier.
+-- No real identities, no data seeds, no credentials, no replacement of owner anchor.
+-- Operational invocation is a separate acceptance gate. These routines establish
+-- and revoke the canonical grant, not an Auth session or a client-task writer.
+
+CREATE FUNCTION atlas.practitioner_assistance_profile_v1()
+RETURNS text[] LANGUAGE sql IMMUTABLE SET search_path TO 'pg_catalog' AS $$
+ SELECT ARRAY[
+  'personal.assignment.people.read','personal.assignment.read','personal.assignment.sent.read',
+  'personal.household.members.read','personal.household.member.upsert',
+  'personal.task.create','personal.task.read','personal.task.remove','personal.task.search',
+  'personal.task.set_completion','personal.task.update',
+  'teaching.private.course.authoring.read','teaching.private.course.authoring.write',
+  'teaching.private.course.catalog','teaching.private.course.create'
+ ]::text[];
+$$;
+
+CREATE FUNCTION atlas.practitioner_assistance_carrier_v1(p_carrier uuid)
+RETURNS TABLE(practitioner_principal_id uuid, practitioner_person_id uuid, practitioner_name text)
+LANGUAGE sql STABLE SET search_path TO 'pg_catalog' AS $$
+ SELECT p.id,p.person_id,e.display_name
+ FROM atlas.delegated_agent_carriers c
+ JOIN atlas.principals p ON p.id::text=c.metadata->>'ownerPrincipalId' AND p.status='active'
+ JOIN reality.entities e ON e.id=p.person_id AND e.entity_kind='person' AND e.identity_state='canonical'
+ WHERE c.id=p_carrier AND c.status='active'
+ AND atlas.personal_task_ready_person_v1(p.user_id)=p.person_id
+ AND EXISTS (
+  SELECT 1 FROM atlas.delegated_agent_authorizations a
+  JOIN atlas.delegated_agent_credentials cr ON cr.authorization_id=a.id
+  WHERE a.carrier_id=c.id AND a.principal_id=p.id
+  AND atlas.operational_connection_anchor_current_v1(a.id)
+  AND cr.credential_state='active' AND cr.begins_at<=now()
+  AND (cr.expires_at IS NULL OR cr.expires_at>now())
+  AND cr.metadata->>'operationalConnectionCredentialV1'='true'
+ );
+$$;
+
+CREATE FUNCTION atlas.practitioner_assistance_owner_v1()
+RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
+DECLARE u uuid:=atlas.require_private_carrier_signed_user_v1(); p uuid;
+BEGIN
+ SELECT id INTO STRICT p FROM atlas.principals WHERE user_id=u AND status='active'
+  AND person_id=atlas.personal_task_ready_person_v1(u);
+ RETURN p;
+END;
+$$;
+
+-- A link carries only the exact carrier ID. It has no bearer authority.
+-- This signed inspection resolves the name from the current carrier owner.
+CREATE FUNCTION public.inspect_practitioner_assistance_self_api_v1(p_carrier uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
+DECLARE owner_id uuid:=atlas.practitioner_assistance_owner_v1(); c record;
+BEGIN
+ SELECT * INTO STRICT c FROM atlas.practitioner_assistance_carrier_v1(p_carrier);
+ IF owner_id=c.practitioner_principal_id THEN
+  RAISE EXCEPTION 'Distinct account owner required' USING ERRCODE='42501';
+ END IF;
+ RETURN jsonb_build_object('contractVersion','atlas_practitioner_assistance_consent_v1',
+  'carrierId',p_carrier,'practitionerPersonId',c.practitioner_person_id,
+  'practitionerName',c.practitioner_name,'profile','account_onboarding_v1',
+  'availableCommands',to_jsonb(atlas.practitioner_assistance_profile_v1()),
+  'accountOwnerPrincipalId',owner_id,'grantsAccess',false);
+END;
+$$;
+
+-- Recipient can approve the entire visible profile at once, or a subset.
+-- The exact command snapshot is retained; a future new risk is not implicitly
+-- granted by adding a registry row. No fixed client or practitioner identity.
+CREATE FUNCTION public.grant_practitioner_assistance_self_api_v1(
+ p_carrier uuid,p_practitioner_person uuid,p_profile text,
+ p_confirmed_commands text[],p_request_id uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
+DECLARE owner_id uuid:=atlas.practitioner_assistance_owner_v1(); c record;
+ old atlas.delegated_agent_authorizations%ROWTYPE; gid uuid; cmds text[];
+BEGIN
+ IF p_carrier IS NULL OR p_practitioner_person IS NULL OR p_request_id IS NULL
+ OR p_profile IS DISTINCT FROM 'account_onboarding_v1'
+ OR coalesce(cardinality(p_confirmed_commands),0)=0
+ OR array_position(p_confirmed_commands,NULL) IS NOT NULL
+ OR NOT (p_confirmed_commands <@ atlas.practitioner_assistance_profile_v1()) THEN
+  RAISE EXCEPTION 'Explicit valid consent snapshot required' USING ERRCODE='22023';
+ END IF;
+ SELECT array_agg(DISTINCT k ORDER BY k) INTO cmds FROM unnest(p_confirmed_commands) AS k;
+ IF cardinality(cmds)<>cardinality(p_confirmed_commands) THEN
+  RAISE EXCEPTION 'Duplicate command' USING ERRCODE='22023';
+ END IF;
+ SELECT * INTO STRICT c FROM atlas.practitioner_assistance_carrier_v1(p_carrier);
+ IF owner_id=c.practitioner_principal_id OR c.practitioner_person_id IS DISTINCT FROM p_practitioner_person THEN
+  RAISE EXCEPTION 'Practitioner identity changed or invalid' USING ERRCODE='42501';
+ END IF;
+ IF EXISTS (SELECT 1 FROM unnest(cmds) k WHERE NOT EXISTS (
+  SELECT 1 FROM atlas.agent_command_definitions d WHERE d.command_key=k AND d.command_version=1
+  AND d.status='active' AND d.scope_kind='personal'
+  AND d.target_contract->>'kind'='principal' AND d.execution_class IN ('read','prepare','commit')
+  AND d.confirmation_requirement='none')) THEN
+  RAISE EXCEPTION 'Consent profile no longer matches active command contracts' USING ERRCODE='42501';
+ END IF;
+ PERFORM pg_advisory_xact_lock(hashtextextended('practitioner-assistance:'||owner_id::text,0));
+ SELECT * INTO old FROM atlas.delegated_agent_authorizations a
+ WHERE a.principal_id=owner_id AND a.basis->>'practitionerAssistanceRequestId'=p_request_id::text;
+ IF FOUND THEN
+  IF old.carrier_id IS DISTINCT FROM p_carrier OR old.allowed_command_keys IS DISTINCT FROM cmds
+  OR old.basis->>'practitionerPersonId' IS DISTINCT FROM p_practitioner_person::text THEN
+   RAISE EXCEPTION 'Consent request replay differs' USING ERRCODE='23505';
+  END IF;
+  RETURN jsonb_build_object('contractVersion','atlas_practitioner_assistance_grant_v1',
+   'grantId',old.id,'state',old.authorization_state,'replayed',true);
+ END IF;
+ IF EXISTS(SELECT 1 FROM atlas.delegated_agent_authorizations a
+  WHERE a.principal_id=owner_id AND a.carrier_id=p_carrier
+  AND a.basis->>'practitionerAssistanceProfile'='account_onboarding_v1'
+  AND a.authorization_state='active' AND (a.ends_at IS NULL OR a.ends_at>now())) THEN
+  RAISE EXCEPTION 'Existing active assistance grant; review or revoke before replacing' USING ERRCODE='23505';
+ END IF;
+ gid:=atlas.establish_delegated_agent_authorization_self_api_v1(
+  p_carrier,NULL,NULL,'commit',cmds,ARRAY[]::text[],
+  jsonb_build_object('targetKinds',jsonb_build_array('principal'),
+   'targetIds',jsonb_build_array(owner_id::text)),
+  '{"forceAllCommits":false}'::jsonb,'Account-owner practitioner assistance',NULL);
+ UPDATE atlas.delegated_agent_authorizations SET basis=basis||jsonb_build_object(
+  'practitionerAssistanceProfile','account_onboarding_v1',
+  'practitionerAssistanceRequestId',p_request_id::text,
+  'practitionerPrincipalId',c.practitioner_principal_id::text,
+  'practitionerPersonId',c.practitioner_person_id::text)
+ WHERE id=gid AND principal_id=owner_id;
+ RETURN jsonb_build_object('contractVersion','atlas_practitioner_assistance_grant_v1',
+  'grantId',gid,'state','active','replayed',false);
+END;
+$$;
+
+CREATE FUNCTION public.list_practitioner_assistance_self_api_v1()
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
+DECLARE owner_id uuid:=atlas.practitioner_assistance_owner_v1(); items jsonb;
+BEGIN
+ SELECT coalesce(jsonb_agg(jsonb_build_object('grantId',a.id,'carrierId',a.carrier_id,
+  'practitionerPersonId',a.basis->>'practitionerPersonId',
+  'practitionerName',e.display_name,'profile',a.basis->>'practitionerAssistanceProfile',
+  'commands',to_jsonb(a.allowed_command_keys),'state',a.authorization_state,
+  'createdAt',a.created_at,'revokedAt',a.revoked_at) ORDER BY a.created_at DESC,a.id),'[]')
+ INTO items FROM atlas.delegated_agent_authorizations a
+ LEFT JOIN reality.entities e ON e.id::text=a.basis->>'practitionerPersonId'
+ WHERE a.principal_id=owner_id AND a.basis->>'practitionerAssistanceProfile'='account_onboarding_v1';
+ RETURN jsonb_build_object('contractVersion','atlas_practitioner_assistance_list_v1','items',items);
+END;
+$$;
+
+CREATE FUNCTION public.revoke_practitioner_assistance_self_api_v1(p_grant uuid)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
+DECLARE owner_id uuid:=atlas.practitioner_assistance_owner_v1();
+BEGIN
+ IF NOT EXISTS(SELECT 1 FROM atlas.delegated_agent_authorizations a
+  WHERE a.id=p_grant AND a.principal_id=owner_id
+  AND a.basis->>'practitionerAssistanceProfile'='account_onboarding_v1') THEN
+  RAISE EXCEPTION 'Assistance grant unavailable' USING ERRCODE='42501';
+ END IF;
+ RETURN atlas.revoke_delegated_agent_authorization_self_api_v1(p_grant,'Account owner revoked practitioner assistance');
+END;
+$$;
+
+REVOKE ALL ON FUNCTION atlas.practitioner_assistance_profile_v1(),
+ atlas.practitioner_assistance_carrier_v1(uuid),atlas.practitioner_assistance_owner_v1()
+ FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION public.inspect_practitioner_assistance_self_api_v1(uuid),
+ public.grant_practitioner_assistance_self_api_v1(uuid,uuid,text,text[],uuid),
+ public.list_practitioner_assistance_self_api_v1(),
+ public.revoke_practitioner_assistance_self_api_v1(uuid)
+ FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.inspect_practitioner_assistance_self_api_v1(uuid),
+ public.grant_practitioner_assistance_self_api_v1(uuid,uuid,text,text[],uuid),
+ public.list_practitioner_assistance_self_api_v1(),
+ public.revoke_practitioner_assistance_self_api_v1(uuid) TO authenticated;
+COMMIT;
