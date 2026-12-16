@@ -114,7 +114,7 @@ def main():
     check(ok(grant,args,"peer")["grantId"]==g,"Consent replay same grant")
     deny(grant,{**args,"p_confirmed_commands":["personal.task.read"]},"peer")
     check(len(discover())==1 and discover()[0]["accountPersonId"]==person(102),"Exact granted account discovery")
-    check(set(discover()[0]["implementedCommands"])=={"personal.task.create","personal.task.read"},"Not all consented commands executable yet")
+    check(set(discover()[0]["implementedCommands"])=={"personal.task.create","personal.task.read","personal.task.search","personal.task.update","personal.task.set_completion","personal.task.remove","personal.household.members.read","personal.household.member.upsert","teaching.private.course.catalog"},"Not all consented commands executable yet")
     check(sql("SELECT count(*) FROM atlas.delegated_agent_credentials")=="1","Same one practitioner credential")
     deny(revoke,{"p_grant":g},"owner")
     deny(revoke,{"p_grant":g},"outsider")
@@ -133,6 +133,26 @@ def main():
     check(sql(f"SELECT count(*) FROM atlas.agent_command_invocation_events WHERE invocation_id='{first['invocationId']}' AND event_kind='command_requested' AND evidence->'practitionerAssistance'->>'practitionerPersonId'='{person(101)}' AND evidence->'practitionerAssistance'->>'accountPersonId'='{person(102)}'")=="1","Actual delegated provenance")
     read=run(g,"personal.task.read",{"taskId":tid})
     check(read["result"]["taskId"]==tid,"Exact original readback")
+    query={"query":None,"status":None,"includeArchived":False,"limit":50,"offset":0}
+    found=run(g,"personal.task.search",query)["result"]
+    check(found["ownedOriginalsOnly"] and {t["taskId"] for t in found["items"]}=={tid},"Native search with owned-only projection")
+    edit={"taskId":tid,"expectedRevision":read["result"]["amendmentRevision"],"expectedStatus":"open","sentence":"Revised fictional responsibility","dueDate":day}
+    changed=run(g,"personal.task.update",edit)["result"]
+    check(changed["sentence"]==edit["sentence"] and changed["amendmentRevision"]==edit["expectedRevision"]+1,"Native Task edit revision")
+    deny(execute,{"p_token_hash":digest,"p_grant":g,"p_expected_account_person":person(102),"p_command":"personal.task.update","p_request_id":uid(),"p_input":edit},"service",("PT409",))
+    state={"taskId":tid,"expectedRevision":changed["amendmentRevision"],"expectedStatus":"open","done":True}
+    check(run(g,"personal.task.set_completion",state)["result"]["task"]["status"]=="done","Exact recorded completion")
+    check(run(g,"personal.task.set_completion",{**state,"expectedStatus":"done","done":False})["result"]["task"]["status"]=="open","Native reopen")
+    temporary=run(g,"personal.task.create",{**inp,"sentence":"Temporary fictional Task"})["result"]["task"]["id"]
+    remove={"taskId":temporary,"expectedRevision":0,"expectedStatus":"open"}
+    check(run(g,"personal.task.remove",remove)["result"]["deletedTaskId"]==temporary and temporary not in ids("peer"),"Original eligible deletion")
+    house=uid()
+    sql(f"INSERT INTO atlas.households(id,principal_id,stable_key,name,timezone,status) VALUES('{house}','{person(202)}','fictional-practitioner-home','Fictional Household','America/Chicago','active')")
+    check(run(g,"personal.household.members.read",{})["result"]["household"]["id"]==house,"Account-local Household")
+    member=run(g,"personal.household.member.upsert",{"householdId":house,"memberId":None,"displayName":"Fictional display member","relationship":"Friend"})["result"]["member"]
+    check(member["displayName"]=="Fictional display member" and not member["self"],"Display member only")
+    check(member["id"] in {m["id"] for m in run(g,"personal.household.members.read",{})["result"]["members"]},"Household readback")
+    check(isinstance(run(g,"teaching.private.course.catalog",{})["result"]["courses"],list),"Account-local private Course catalog")
     # Second unrelated client approves the same practitioner; no new carrier
     # or credential and no client identities supplied to execution.
     args2={**args,"p_request_id":uid(),"p_confirmed_commands":["personal.task.create","personal.task.read"]}
@@ -143,7 +163,14 @@ def main():
     second=run(g2,"personal.task.create",{**inp,"sentence":"Fictional second account"})["result"]["task"]["id"]
     check(second in ids("outsider") and second not in ids("peer"),"Second account isolated")
     blocked(g,"personal.task.read",{"taskId":second})
+    blocked(g2,"personal.task.search",query)
     blocked(g2,"personal.task.read",{"taskId":tid})
+    code,revoked=raw("revoke_personal_atlas_access_v1",{"p_principal_id":person(202),"p_basis":{"cloneOnly":True}},"service")
+    check(code==200 and revoked==1,"Canonical account access revocation")
+    check({x["grantId"] for x in discover()}=={g2},"Locked account removed even with standing consent")
+    blocked(g,"personal.task.create",inp)
+    code,new_grant=raw("grant_personal_atlas_access_v1",{"p_principal_id":person(202),"p_grant_kind":"disposable_test","p_basis":{"cloneOnly":True}},"service")
+    check(code==200 and isinstance(new_grant,str),"Canonical account access restoration")
     check(ok(revoke,{"p_grant":g},"peer")["state"]=="revoked","Owner revocation")
     check({x["grantId"] for x in discover()}=={g2},"Independent client grant survives")
     blocked(g,"personal.task.create",inp)
