@@ -121,5 +121,6 @@ jobs:
           PY
           python -m py_compile candidates/atlas_pilot_delegated_evidence_preparation_v1/signed_probe.py
           python candidates/atlas_pilot_delegated_evidence_preparation_v1/signed_probe.py --check-fixture-guard
+          python candidates/atlas_pilot_delegated_evidence_preparation_v1/verify_case_role_sources.py
           bash -n candidates/shared_atlas_pilot_integrated_acceptance_v1/run-local-only.sh
           echo 'Source check only; no schema clone, no signed behavior and no production release.'
