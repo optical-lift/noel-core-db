@@ -1,0 +1,37 @@
+name: Radio completed intake exact source and local media proof
+on:
+  pull_request:
+    paths:
+      - 'candidates/radio_completed_intake_v1/**'
+      - 'host/moonwell/completed_original_verifier.py'
+      - 'host/moonwell/completed_media_verifier.py'
+      - 'host/moonwell/session_store.py'
+      - 'host/moonwell/completed_verification_coordinator.py'
+      - 'tests/test_radio_completed_verification_coordinator.py'
+      - 'tests/test_radio_completed_intake_source.py'
+      - 'scripts/verify-radio-completed-intake-signed.py'
+      - '.github/workflows/radio-completed-intake-source.yml'
+permissions:
+  contents: read
+jobs:
+  source-and-media:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check pglast==8.7
+      - name: Verify actual local media codec prerequisites
+        run: |
+          set -euo pipefail
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          ffmpeg -hide_banner -encoders 2>/dev/null | grep 'libmp3lame'
+      - run: python -m unittest discover -s tests -p test_radio_completed_intake_source.py -v
+      - run: python -m unittest discover -s tests -p test_radio_completed_verification_coordinator.py -v

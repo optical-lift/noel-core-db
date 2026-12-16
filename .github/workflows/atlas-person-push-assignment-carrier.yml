@@ -1,0 +1,25 @@
+name: Atlas assignment push carrier contract
+on:
+  pull_request:
+    paths:
+      - "candidates/atlas_person_push_assignment_delivery_v1/**"
+      - ".github/workflows/atlas-person-push-assignment-carrier.yml"
+permissions:
+  contents: read
+jobs:
+  carrier:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.5.6
+      - name: Verify exact existing dependency lock and carrier
+        working-directory: candidates/atlas_person_push_assignment_delivery_v1
+        run: deno check --lock=deno.lock --frozen index.ts dispatcher_test.ts
+      - name: Fictional carrier matrix without network or environment permissions
+        working-directory: candidates/atlas_person_push_assignment_delivery_v1
+        run: deno test --lock=deno.lock --frozen --cached-only dispatcher_test.ts
