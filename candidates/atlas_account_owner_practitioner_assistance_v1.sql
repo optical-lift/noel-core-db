@@ -458,7 +458,7 @@ BEGIN
   IF course_payload?'expectedTitle' AND (jsonb_typeof(course_payload->'expectedTitle') IS DISTINCT FROM 'string'
     OR length(course_payload->>'expectedTitle')>150) THEN RAISE EXCEPTION 'Exact previous title required' USING ERRCODE='22023'; END IF;
   IF course_payload?'text' AND (jsonb_typeof(course_payload->'text') IS DISTINCT FROM 'string'
-    OR length(course_payload->>'text')>CASE WHEN course_operation='course_material_save' THEN 40000 ELSE 20000 END)
+    OR length(course_payload->>'text')>(CASE WHEN course_operation='course_material_save' THEN 40000 ELSE 20000 END))
   THEN RAISE EXCEPTION 'Invalid manuscript text' USING ERRCODE='22023'; END IF;
   IF course_operation='unit_create' AND (jsonb_typeof(course_payload->'kind') IS DISTINCT FROM 'string'
     OR course_payload->>'kind' NOT IN ('lesson','assignment')) THEN RAISE EXCEPTION 'Invalid Unit kind' USING ERRCODE='22023'; END IF;
@@ -621,7 +621,7 @@ BEGIN
   ELSIF p_command='personal.task.set_completion' THEN
    response:=atlas.set_atlas_task_done_operation_core_v1(ctx.account_user_id,ctx.account_principal_id,v_task_id,desired_done);
    IF response->'task'->>'id' IS DISTINCT FROM v_task_id::text
-    OR response->'task'->>'status' IS DISTINCT FROM CASE WHEN desired_done THEN 'done' ELSE 'open' END THEN
+    OR response->'task'->>'status' IS DISTINCT FROM (CASE WHEN desired_done THEN 'done' ELSE 'open' END) THEN
     RAISE EXCEPTION 'Task completion receipt unavailable' USING ERRCODE='PT409';
    END IF;
   ELSE
