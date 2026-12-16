@@ -12,9 +12,9 @@ Goal: one explicit signed consent relationship per account owner and practitione
 
 ## Actual source in this branch
 
-`atlas_account_owner_practitioner_assistance_v1.sql`: signed inspect, grant, list, revoke; credential-bound account discovery and internal grant/command resolver; one generic operation endpoint with first canonical Task create/read adapters, exact request replay and existing invocation audit. Only the Task create/read commands are implemented in the dispatcher at this checkpoint; other consentable operations are not represented as executable. The first Task witness is evidence of the reusable path, not a Task-only permission system. No shared Task completion or private Course provenance is fabricated.
+`atlas_account_owner_practitioner_assistance_v1.sql`: signed inspect, grant, list, revoke; credential-bound account discovery and internal grant/command resolver; one generic operation endpoint with nine implemented adapters: owned Task create/read/search/update/completion/removal, Household member read/upsert, and private Course catalog; exact request replay and existing invocation audit. Search retains the native source page cursor and filters to account-owned originals. Task mutations reject shared/archived originals; display-member maintenance cannot edit a linked identity. Both parties must retain active Personal Atlas access. Other consentable operations are not represented as executable. The first native operations are evidence of the reusable path, not a Task-only permission system. No shared Task completion or private Course provenance is fabricated.
 
-`atlas_account_owner_practitioner_assistance_signed_local.py`: synthetic independent practitioner and two account owners, real local GoTrue sessions. Verifies consent and scope, same single credential, no account discovery before grant, changed/replayed/concurrent requests, exact native notebook readback, cross-account denial, audit attribution, one-owner revocation, anchor revocation, preserved practitioner account. Reuses existing local HTTP helper and fixture patterns, no new workflow or development stack.
+`atlas_account_owner_practitioner_assistance_signed_local.py`: synthetic independent practitioner and two account owners, real local GoTrue sessions. Verifies consent and scope, same single credential, no account discovery before grant, changed/replayed/concurrent requests, exact native notebook readback, revision conflicts, reopen/delete, Household readback, cross-account denial, audit attribution, account access-lock denial, one-owner revocation, anchor revocation, preserved practitioner account. Reuses existing local HTTP helper and fixture patterns, no new workflow or development stack.
 
 ## Acceptance / release boundary
 
@@ -26,3 +26,7 @@ psql "$LOCAL_DISPOSABLE_DB_URL" -v ON_ERROR_STOP=1 -f candidates/atlas_account_o
 python3 candidates/atlas_account_owner_practitioner_assistance_signed_local.py --db-url "$LOCAL_DISPOSABLE_DB_URL" --output "$PRIVATE_RECEIPT_PATH"
 ```
 The signed runner checks localhost-only address, exact Supabase project runtime, empty identity/task/credential fixture state, forbidden hosted credentials and PG17. The application step uses the existing settings/notebook consent encounter and connector; no new host, secrets, separate provider or public launch.
+
+## Current source checkpoint
+
+Existing held-source CI now includes the candidate in its PostgreSQL grammar parser and Python compile step. No new workflow or runtime. Companion Atlas #800 extends its existing HTTP suite. The previous custody-only success did not exercise SQL bodies; malformed dollar delimiters in the earlier candidate were discovered and corrected on readback. Treat all earlier successes as evidence only for their exact revisions. Signed current-schema execution and browser/connector acceptance remain outstanding.
