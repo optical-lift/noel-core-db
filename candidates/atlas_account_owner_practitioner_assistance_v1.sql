@@ -25,6 +25,7 @@ LANGUAGE sql STABLE SET search_path TO 'pg_catalog' AS $$
  JOIN reality.entities e ON e.id=p.person_id AND e.entity_kind='person' AND e.identity_state='canonical'
  WHERE c.id=p_carrier AND c.status='active'
  AND atlas.personal_task_ready_person_v1(p.user_id)=p.person_id
+ AND atlas.personal_atlas_access_status_operation_core_v1(p.user_id,p.id)->>'accessState'='active'
  AND EXISTS (
   SELECT 1 FROM atlas.delegated_agent_authorizations a
   JOIN atlas.delegated_agent_credentials cr ON cr.authorization_id=a.id
@@ -53,6 +54,10 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' 
 DECLARE owner_id uuid:=atlas.practitioner_assistance_owner_v1(); c record;
 BEGIN
  SELECT * INTO STRICT c FROM atlas.practitioner_assistance_carrier_v1(p_carrier);
+ IF NOT EXISTS(SELECT 1 FROM atlas.principals p WHERE p.id=owner_id
+  AND atlas.personal_atlas_access_status_operation_core_v1(p.user_id,p.id)->>'accessState'='active') THEN
+  RAISE EXCEPTION 'Active account access required' USING ERRCODE='42501';
+ END IF;
  IF owner_id=c.practitioner_principal_id THEN
   RAISE EXCEPTION 'Distinct account owner required' USING ERRCODE='42501';
  END IF;
@@ -87,6 +92,10 @@ BEGIN
   RAISE EXCEPTION 'Duplicate command' USING ERRCODE='22023';
  END IF;
  SELECT * INTO STRICT c FROM atlas.practitioner_assistance_carrier_v1(p_carrier);
+ IF NOT EXISTS(SELECT 1 FROM atlas.principals p WHERE p.id=owner_id
+  AND atlas.personal_atlas_access_status_operation_core_v1(p.user_id,p.id)->>'accessState'='active') THEN
+  RAISE EXCEPTION 'Active account access required' USING ERRCODE='42501';
+ END IF;
  IF owner_id=c.practitioner_principal_id OR c.practitioner_person_id IS DISTINCT FROM p_practitioner_person THEN
   RAISE EXCEPTION 'Practitioner identity changed or invalid' USING ERRCODE='42501';
  END IF;
@@ -189,6 +198,8 @@ LANGUAGE sql STABLE SET search_path TO 'pg_catalog' AS $$
  AND owner.id<>practitioner.id AND a.created_by_user_id=owner.user_id
  AND atlas.personal_task_ready_person_v1(owner.user_id)=owner.person_id
  AND atlas.personal_task_ready_person_v1(practitioner.user_id)=practitioner.person_id
+ AND atlas.personal_atlas_access_status_operation_core_v1(owner.user_id,owner.id)->>'accessState'='active'
+ AND atlas.personal_atlas_access_status_operation_core_v1(practitioner.user_id,practitioner.id)->>'accessState'='active'
  AND a.authorization_state='active' AND a.begins_at<=now() AND (a.ends_at IS NULL OR a.ends_at>now())
  AND a.basis->>'establishedBy'='principal_self_api' AND a.basis->>'userId'=owner.user_id::text
  AND a.basis->>'practitionerAssistanceProfile'='account_onboarding_v1'
@@ -269,7 +280,9 @@ GRANT EXECUTE ON FUNCTION public.list_practitioner_assisted_accounts_service_v1(
 -- owner/actor provenance and disclosure contracts are integrated.
 CREATE FUNCTION atlas.practitioner_assistance_implemented_commands_v1()
 RETURNS text[] LANGUAGE sql IMMUTABLE SET search_path TO 'pg_catalog' AS $$
- SELECT ARRAY['personal.task.create','personal.task.read']::text[];
+ SELECT ARRAY['personal.task.create','personal.task.read','personal.task.search','personal.task.update',
+  'personal.task.set_completion','personal.task.remove','personal.household.members.read',
+  'personal.household.member.upsert','teaching.private.course.catalog']::text[];
 $$;
 
 CREATE FUNCTION public.execute_practitioner_assistance_service_v1(
@@ -278,6 +291,8 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' 
 DECLARE ctx record; inv atlas.agent_command_invocations%ROWTYPE; cred uuid;
   k text; target jsonb; authority jsonb; provenance jsonb; response jsonb;
   begin_result jsonb; completion_result jsonb; task_id uuid; due_date date;
+  original atlas.task_entries%ROWTYPE; revision bigint; desired_done boolean; filtered jsonb;
+  current_household uuid; member_id uuid;
 BEGIN
  IF p_request_id IS NULL OR p_expected_account_person IS NULL OR p_command IS NULL
  OR NOT (p_command=ANY(atlas.practitioner_assistance_implemented_commands_v1()))
@@ -302,6 +317,64 @@ BEGIN
    RAISE EXCEPTION 'Exact Task identity required' USING ERRCODE='22023';
   END IF;
   task_id:=(p_input->>'taskId')::uuid;
+ ELSIF p_command='personal.task.search' THEN
+  IF (p_input-ARRAY['query','status','includeArchived','limit','offset'])<>'{}'::jsonb
+   OR NOT (p_input ?& ARRAY['query','status','includeArchived','limit','offset'])
+   OR jsonb_typeof(p_input->'query') NOT IN ('string','null')
+   OR coalesce(length(p_input->>'query'),0)>200
+   OR jsonb_typeof(p_input->'status') NOT IN ('string','null')
+   OR (p_input->>'status' IS NOT NULL AND p_input->>'status' NOT IN ('open','done'))
+   OR jsonb_typeof(p_input->'includeArchived') IS DISTINCT FROM 'boolean'
+   OR jsonb_typeof(p_input->'limit') IS DISTINCT FROM 'number'
+   OR jsonb_typeof(p_input->'offset') IS DISTINCT FROM 'number'
+   OR p_input->>'limit' !~ '^[0-9]{1,3}$' OR p_input->>'offset' !~ '^[0-9]{1,5}$'
+   OR (p_input->>'limit')::integer NOT BETWEEN 1 AND 100
+   OR (p_input->>'offset')::integer NOT BETWEEN 0 AND 10000 THEN
+   RAISE EXCEPTION 'Exact bounded Task search required' USING ERRCODE='22023';
+  END IF;
+ ELSIF p_command IN ('personal.task.update','personal.task.set_completion','personal.task.remove') THEN
+  IF jsonb_typeof(p_input->'taskId') IS DISTINCT FROM 'string'
+   OR p_input->>'taskId' !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+   OR jsonb_typeof(p_input->'expectedRevision') IS DISTINCT FROM 'number'
+   OR p_input->>'expectedRevision' !~ '^[0-9]{1,15}$'
+   OR p_input->>'expectedStatus' IS NULL OR p_input->>'expectedStatus' NOT IN ('open','done') THEN
+   RAISE EXCEPTION 'Exact Task and current revision/status required' USING ERRCODE='22023';
+  END IF;
+  task_id:=(p_input->>'taskId')::uuid; revision:=(p_input->>'expectedRevision')::bigint;
+  IF p_command='personal.task.update' THEN
+   IF (p_input-ARRAY['taskId','expectedRevision','expectedStatus','sentence','dueDate'])<>'{}'::jsonb
+    OR jsonb_typeof(p_input->'sentence') IS DISTINCT FROM 'string'
+    OR length(btrim(p_input->>'sentence')) NOT BETWEEN 1 AND 500
+    OR NOT(p_input?'dueDate') OR jsonb_typeof(p_input->'dueDate') NOT IN ('string','null')
+    OR (jsonb_typeof(p_input->'dueDate')='string' AND p_input->>'dueDate' !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$') THEN
+    RAISE EXCEPTION 'Exact Task edit required' USING ERRCODE='22023';
+   END IF;
+   due_date:=(p_input->>'dueDate')::date;
+  ELSIF p_command='personal.task.set_completion' THEN
+   IF (p_input-ARRAY['taskId','expectedRevision','expectedStatus','done'])<>'{}'::jsonb
+    OR jsonb_typeof(p_input->'done') IS DISTINCT FROM 'boolean' THEN
+    RAISE EXCEPTION 'Exact Task completion required' USING ERRCODE='22023';
+   END IF;
+   desired_done:=(p_input->>'done')::boolean;
+  ELSIF (p_input-ARRAY['taskId','expectedRevision','expectedStatus'])<>'{}'::jsonb THEN
+   RAISE EXCEPTION 'Exact Task removal required' USING ERRCODE='22023';
+  END IF;
+ ELSIF p_command IN ('personal.household.members.read','teaching.private.course.catalog') THEN
+  IF p_input<>'{}'::jsonb THEN RAISE EXCEPTION 'Empty read input required' USING ERRCODE='22023'; END IF;
+ ELSIF p_command='personal.household.member.upsert' THEN
+  IF (p_input-ARRAY['householdId','memberId','displayName','relationship'])<>'{}'::jsonb
+   OR NOT(p_input ?& ARRAY['householdId','memberId','displayName','relationship'])
+   OR jsonb_typeof(p_input->'householdId') IS DISTINCT FROM 'string'
+   OR p_input->>'householdId' !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+   OR jsonb_typeof(p_input->'memberId') NOT IN ('string','null')
+   OR (p_input->>'memberId' IS NOT NULL AND p_input->>'memberId' !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
+   OR jsonb_typeof(p_input->'displayName') IS DISTINCT FROM 'string'
+   OR length(btrim(p_input->>'displayName')) NOT BETWEEN 1 AND 150
+   OR jsonb_typeof(p_input->'relationship') NOT IN ('string','null')
+   OR coalesce(length(btrim(p_input->>'relationship')),0)>150 THEN
+   RAISE EXCEPTION 'Exact household member input required' USING ERRCODE='22023';
+  END IF;
+  current_household:=(p_input->>'householdId')::uuid; member_id:=(p_input->>'memberId')::uuid;
  END IF;
  SELECT * INTO STRICT ctx FROM atlas.resolve_practitioner_assistance_operation_v1(p_token_hash,p_grant,p_command);
  IF ctx.account_person_id IS DISTINCT FROM p_expected_account_person THEN
@@ -372,6 +445,86 @@ BEGIN
   IF response IS NULL OR jsonb_typeof(response) IS DISTINCT FROM 'object' THEN
    RAISE EXCEPTION 'Canonical Task receipt unavailable' USING ERRCODE='PT409';
   END IF;
+ WHEN 'personal.task.search' THEN
+  -- Reuse native search. Its source cursor can traverse shared incoming
+  -- Tasks; disclose only account-owned originals and preserve the original
+  -- cursor/hasMore even if the resulting page is sparse.
+  response:=atlas.personal_task_search_operation_core_v1(ctx.account_user_id,ctx.account_principal_id,
+   p_input->>'query',p_input->>'status',(p_input->>'includeArchived')::boolean,
+   (p_input->>'limit')::integer,(p_input->>'offset')::integer);
+  IF jsonb_typeof(response->'items') IS DISTINCT FROM 'array' THEN
+   RAISE EXCEPTION 'Canonical Task search receipt unavailable' USING ERRCODE='PT409';
+  END IF;
+  SELECT coalesce(jsonb_agg(item ORDER BY ordinal),'[]'::jsonb) INTO filtered
+  FROM jsonb_array_elements(response->'items') WITH ORDINALITY AS e(item,ordinal)
+  WHERE EXISTS(SELECT 1 FROM atlas.task_entries t WHERE t.id=(item->>'taskId')::uuid
+   AND t.owner_user_id=ctx.account_user_id AND t.principal_id=ctx.account_principal_id);
+  response:=jsonb_set(response,'{items}',filtered)||jsonb_build_object('ok',true,'ownedOriginalsOnly',true);
+ WHEN 'personal.task.update','personal.task.set_completion','personal.task.remove' THEN
+  SELECT * INTO original FROM atlas.task_entries t WHERE t.id=task_id
+   AND t.owner_user_id=ctx.account_user_id AND t.principal_id=ctx.account_principal_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Owned Task unavailable' USING ERRCODE='42501'; END IF;
+  IF original.amendment_revision IS DISTINCT FROM revision OR original.status IS DISTINCT FROM p_input->>'expectedStatus' THEN
+   RAISE EXCEPTION 'Task changed; read again' USING ERRCODE='PT409';
+  END IF;
+  -- Do not attribute shared Work events or another Person's completion
+  -- to the owner. Shared operations need their actor-aware native contract.
+  IF original.archived_at IS NOT NULL OR EXISTS(SELECT 1 FROM atlas.personal_task_assignment_revisions_v1 x WHERE x.task_id=task_id) THEN
+   RAISE EXCEPTION 'Shared or archived Task requires its own governed operation' USING ERRCODE='42501';
+  END IF;
+  IF p_command='personal.task.update' THEN
+   response:=atlas.amend_personal_task_text_date_operation_core_v1(ctx.account_user_id,ctx.account_principal_id,task_id,revision,p_input->>'sentence',due_date);
+   IF response->>'taskId' IS DISTINCT FROM task_id::text THEN RAISE EXCEPTION 'Task edit receipt unavailable' USING ERRCODE='PT409'; END IF;
+  ELSIF p_command='personal.task.set_completion' THEN
+   response:=atlas.set_atlas_task_done_operation_core_v1(ctx.account_user_id,ctx.account_principal_id,task_id,desired_done);
+   IF response->'task'->>'id' IS DISTINCT FROM task_id::text
+    OR response->'task'->>'status' IS DISTINCT FROM CASE WHEN desired_done THEN 'done' ELSE 'open' END THEN
+    RAISE EXCEPTION 'Task completion receipt unavailable' USING ERRCODE='PT409';
+   END IF;
+  ELSE
+   response:=atlas.delete_unlinked_personal_task_operation_core_v1(ctx.account_user_id,ctx.account_principal_id,task_id);
+   IF response->>'deletedTaskId' IS DISTINCT FROM task_id::text OR EXISTS(SELECT 1 FROM atlas.task_entries t WHERE t.id=task_id) THEN
+    RAISE EXCEPTION 'Task removal receipt unavailable' USING ERRCODE='PT409';
+   END IF;
+  END IF;
+  IF coalesce((response->>'ok')::boolean,false) IS NOT TRUE THEN
+   RAISE EXCEPTION 'Canonical Task mutation unavailable' USING ERRCODE='PT409';
+  END IF;
+ WHEN 'personal.household.members.read' THEN
+  response:=atlas.personal_household_members_operation_core_v1(ctx.account_user_id);
+  IF coalesce((response->>'ok')::boolean,false) IS NOT TRUE OR jsonb_typeof(response->'members') IS DISTINCT FROM 'array' THEN
+   RAISE EXCEPTION 'Household read receipt unavailable' USING ERRCODE='PT409';
+  END IF;
+ WHEN 'personal.household.member.upsert' THEN
+  IF atlas.current_household_for_actor_operation_core_v1(ctx.account_user_id) IS DISTINCT FROM current_household THEN
+   RAISE EXCEPTION 'Selected Household changed' USING ERRCODE='42501';
+  END IF;
+  -- Never modify the identity of an independently connected Person.
+  IF member_id IS NOT NULL THEN
+   PERFORM 1 FROM atlas.household_members m WHERE m.id=member_id AND m.household_id=current_household
+    AND m.active AND m.person_id IS NULL AND m.user_id IS NULL AND m.household_role IS DISTINCT FROM 'principal' FOR UPDATE;
+   IF NOT FOUND OR EXISTS(SELECT 1 FROM atlas.household_member_identity_links l WHERE l.household_member_id=member_id AND l.link_state='active') THEN
+    RAISE EXCEPTION 'Unlinked display member required' USING ERRCODE='42501';
+   END IF;
+  END IF;
+  response:=atlas.personal_household_upsert_member_operation_core_v1(ctx.account_user_id,
+   jsonb_build_object('memberId',member_id,'displayName',p_input->>'displayName','relationship',p_input->>'relationship',
+    'requestKey','practitioner:'||p_grant::text||':'||p_request_id::text),current_household);
+  IF coalesce((response->>'ok')::boolean,false) IS NOT TRUE OR jsonb_typeof(response->'member') IS DISTINCT FROM 'object'
+   OR (member_id IS NOT NULL AND response->'member'->>'id' IS DISTINCT FROM member_id::text)
+   OR NOT EXISTS(SELECT 1 FROM atlas.household_members m WHERE m.id=(response->'member'->>'id')::uuid AND m.household_id=current_household) THEN
+   RAISE EXCEPTION 'Household member receipt unavailable' USING ERRCODE='PT409';
+  END IF;
+ WHEN 'teaching.private.course.catalog' THEN
+  response:=atlas.private_course_catalog_operation_core_v1(ctx.account_person_id);
+  IF jsonb_typeof(response->'courses') IS DISTINCT FROM 'array' THEN
+   RAISE EXCEPTION 'Course catalog receipt unavailable' USING ERRCODE='PT409';
+  END IF;
+  SELECT coalesce(jsonb_agg(item ORDER BY ordinal),'[]'::jsonb) INTO filtered
+  FROM jsonb_array_elements(response->'courses') WITH ORDINALITY AS e(item,ordinal)
+  WHERE EXISTS(SELECT 1 FROM atlas.teaching_courses c WHERE c.id=(item->>'courseId')::uuid
+    AND c.created_by_person_entity_id=ctx.account_person_id AND c.ledger_id IS NULL);
+  response:=jsonb_set(response,'{courses}',filtered)||jsonb_build_object('ok',true);
  END CASE;
  completion_result:=atlas.complete_delegated_agent_command_service_v1(inv.id,true,response,'{}'::jsonb);
  IF completion_result->>'state' IS DISTINCT FROM 'succeeded'
