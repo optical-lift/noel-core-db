@@ -59,7 +59,8 @@ BEGIN
  RETURN jsonb_build_object('contractVersion','atlas_practitioner_assistance_consent_v1',
   'carrierId',p_carrier,'practitionerPersonId',c.practitioner_person_id,
   'practitionerName',c.practitioner_name,'profile','account_onboarding_v1',
-  'availableCommands',to_jsonb(atlas.practitioner_assistance_profile_v1()),
+  'consentableCommands',to_jsonb(atlas.practitioner_assistance_profile_v1()),
+  'operationalAdaptersReady',false,
   'accountOwnerPrincipalId',owner_id,'grantsAccess',false);
 END;
 $$;
@@ -137,6 +138,7 @@ BEGIN
   'practitionerPersonId',a.basis->>'practitionerPersonId',
   'practitionerName',e.display_name,'profile',a.basis->>'practitionerAssistanceProfile',
   'commands',to_jsonb(a.allowed_command_keys),'state',a.authorization_state,
+  'practitionerCarrierCurrent',EXISTS(SELECT 1 FROM atlas.practitioner_assistance_carrier_v1(a.carrier_id)),
   'createdAt',a.created_at,'revokedAt',a.revoked_at) ORDER BY a.created_at DESC,a.id),'[]')
  INTO items FROM atlas.delegated_agent_authorizations a
  LEFT JOIN reality.entities e ON e.id::text=a.basis->>'practitionerPersonId'
