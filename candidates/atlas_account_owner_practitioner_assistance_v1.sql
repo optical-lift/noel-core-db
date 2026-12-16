@@ -170,4 +170,89 @@ GRANT EXECUTE ON FUNCTION public.inspect_practitioner_assistance_self_api_v1(uui
  public.grant_practitioner_assistance_self_api_v1(uuid,uuid,text,text[],uuid),
  public.list_practitioner_assistance_self_api_v1(),
  public.revoke_practitioner_assistance_self_api_v1(uuid) TO authenticated;
+-- The practitioner credential is always admitted against its EXISTING owner
+-- anchor. The distinct client authorization is separately checked; never
+-- reinterpret the credential as the client or synthesize an Auth session.
+CREATE FUNCTION atlas.practitioner_assistance_current_v1(p_grant uuid,p_anchor uuid)
+RETURNS TABLE(account_principal_id uuid,account_user_id uuid,account_person_id uuid,
+ practitioner_principal_id uuid,practitioner_person_id uuid,carrier_id uuid,allowed_commands text[])
+LANGUAGE sql STABLE SET search_path TO 'pg_catalog' AS $
+ SELECT owner.id,owner.user_id,owner.person_id,practitioner.id,practitioner.person_id,
+  a.carrier_id,a.allowed_command_keys
+ FROM atlas.delegated_agent_authorizations a
+ JOIN atlas.delegated_agent_authorizations anchor ON anchor.id=p_anchor AND anchor.carrier_id=a.carrier_id
+ JOIN atlas.principals owner ON owner.id=a.principal_id AND owner.status='active'
+ JOIN atlas.principals practitioner ON practitioner.id=anchor.principal_id AND practitioner.status='active'
+ WHERE a.id=p_grant AND atlas.operational_connection_anchor_current_v1(anchor.id)
+ AND owner.id<>practitioner.id AND a.created_by_user_id=owner.user_id
+ AND atlas.personal_task_ready_person_v1(owner.user_id)=owner.person_id
+ AND atlas.personal_task_ready_person_v1(practitioner.user_id)=practitioner.person_id
+ AND a.authorization_state='active' AND a.begins_at<=now() AND (a.ends_at IS NULL OR a.ends_at>now())
+ AND a.basis->>'establishedBy'='principal_self_api' AND a.basis->>'userId'=owner.user_id::text
+ AND a.basis->>'practitionerAssistanceProfile'='account_onboarding_v1'
+ AND a.basis->>'practitionerPrincipalId'=practitioner.id::text
+ AND a.basis->>'practitionerPersonId'=practitioner.person_id::text
+ AND a.purpose='Account-owner practitioner assistance'
+ AND a.ledger_id IS NULL AND a.delegating_seat_id IS NULL
+ AND a.scope=jsonb_build_object('targetKinds',jsonb_build_array('principal'),'targetIds',jsonb_build_array(owner.id::text))
+ AND a.max_execution_class='commit' AND a.denied_command_keys=ARRAY[]::text[]
+ AND a.confirmation_policy='{"forceAllCommits":false}'::jsonb
+ AND cardinality(a.allowed_command_keys)>0 AND a.allowed_command_keys <@ atlas.practitioner_assistance_profile_v1();
+$;
+
+-- No account directory: only accounts whose owners actually granted this
+-- carrier assistance. No credential values or client Auth user IDs returned.
+CREATE FUNCTION public.list_practitioner_assisted_accounts_service_v1(p_token_hash text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $
+DECLARE anchor record; items jsonb;
+BEGIN
+ SELECT * INTO STRICT anchor FROM atlas.operational_connection_actor_service_v1(p_token_hash,'operational.context.discover');
+ SELECT coalesce(jsonb_agg(jsonb_build_object('grantId',a.id,
+  'accountPersonId',ctx.account_person_id,'accountName',e.display_name,
+  'profile','account_onboarding_v1','consentedCommands',to_jsonb(ctx.allowed_commands))
+  ORDER BY e.display_name,a.id),'[]'::jsonb)
+ INTO items FROM atlas.delegated_agent_authorizations a
+ CROSS JOIN LATERAL atlas.practitioner_assistance_current_v1(a.id,anchor.authorization_id) ctx
+ JOIN reality.entities e ON e.id=ctx.account_person_id
+ WHERE a.basis->>'practitionerAssistanceProfile'='account_onboarding_v1'
+ AND a.basis->>'practitionerPrincipalId'=anchor.principal_id::text;
+ RETURN jsonb_build_object('contractVersion','atlas_practitioner_assisted_accounts_v1','items',items);
+END;
+$;
+
+-- Internal selector for subsequent reviewed domain adapters. It takes a
+-- grant ID, not a caller-supplied account identity. The grant lock serializes
+-- revocation with the eventual operation and receipt in the SAME transaction.
+-- No domain operation currently calls it; it must never be a public RPC.
+CREATE FUNCTION atlas.resolve_practitioner_assistance_operation_v1(p_token_hash text,p_grant uuid,p_command text)
+RETURNS TABLE(grant_id uuid,anchor_id uuid,account_principal_id uuid,account_user_id uuid,
+ account_person_id uuid,practitioner_principal_id uuid,practitioner_person_id uuid,carrier_id uuid)
+LANGUAGE plpgsql SET search_path TO 'pg_catalog' AS $
+DECLARE anchor record; ctx record; decision jsonb;
+BEGIN
+ SELECT * INTO STRICT anchor FROM atlas.operational_connection_actor_service_v1(p_token_hash,'operational.context.discover');
+ PERFORM 1 FROM atlas.delegated_agent_authorizations a WHERE a.id=p_grant FOR SHARE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Assistance unavailable' USING ERRCODE='42501'; END IF;
+ SELECT * INTO ctx FROM atlas.practitioner_assistance_current_v1(p_grant,anchor.authorization_id);
+ IF NOT FOUND OR p_command IS NULL OR NOT (p_command=ANY(ctx.allowed_commands)) THEN
+  RAISE EXCEPTION 'Assistance unavailable' USING ERRCODE='42501';
+ END IF;
+ decision:=atlas.evaluate_delegated_agent_command_target_authority_v1(p_grant,p_command,1,
+  jsonb_build_object('kind','principal','id',ctx.account_principal_id::text));
+ IF coalesce((decision->>'allowed')::boolean,false) IS NOT TRUE
+ OR coalesce((decision->>'confirmationRequired')::boolean,true) IS NOT FALSE THEN
+  RAISE EXCEPTION 'Assistance unavailable' USING ERRCODE='42501';
+ END IF;
+ RETURN QUERY SELECT p_grant,anchor.authorization_id,ctx.account_principal_id,ctx.account_user_id,
+  ctx.account_person_id,ctx.practitioner_principal_id,ctx.practitioner_person_id,ctx.carrier_id;
+END;
+$;
+
+REVOKE ALL ON FUNCTION atlas.practitioner_assistance_current_v1(uuid,uuid),
+ atlas.resolve_practitioner_assistance_operation_v1(text,uuid,text)
+ FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION public.list_practitioner_assisted_accounts_service_v1(text)
+ FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.list_practitioner_assisted_accounts_service_v1(text) TO service_role;
+
 COMMIT;
