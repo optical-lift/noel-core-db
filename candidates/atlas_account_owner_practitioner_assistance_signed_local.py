@@ -114,7 +114,7 @@ def main():
     check(ok(grant,args,"peer")["grantId"]==g,"Consent replay same grant")
     deny(grant,{**args,"p_confirmed_commands":["personal.task.read"]},"peer")
     check(len(discover())==1 and discover()[0]["accountPersonId"]==person(102),"Exact granted account discovery")
-    check(set(discover()[0]["implementedCommands"])=={"personal.task.create","personal.task.read","personal.task.search","personal.task.update","personal.task.set_completion","personal.task.remove","personal.household.members.read","personal.household.member.upsert","teaching.private.course.catalog","personal.onboarding.evidence.prepare"},"Not all consented commands executable yet")
+    check(set(discover()[0]["implementedCommands"])=={"personal.task.create","personal.task.read","personal.task.search","personal.task.update","personal.task.set_completion","personal.task.remove","personal.household.members.read","personal.household.member.upsert","teaching.private.course.catalog","personal.onboarding.evidence.prepare","personal.assignment.people.read","personal.assignment.read","personal.assignment.sent.read","teaching.private.course.authoring.read"},"Not all consented commands executable yet")
     check(sql("SELECT count(*) FROM atlas.delegated_agent_credentials")=="1","Same one practitioner credential")
     deny(revoke,{"p_grant":g},"owner")
     deny(revoke,{"p_grant":g},"outsider")
@@ -153,6 +153,31 @@ def main():
     check(member["displayName"]=="Fictional display member" and not member["self"],"Display member only")
     check(member["id"] in {m["id"] for m in run(g,"personal.household.members.read",{})["result"]["members"]},"Household readback")
     check(isinstance(run(g,"teaching.private.course.catalog",{})["result"]["courses"],list),"Account-local private Course catalog")
+    choices=run(g,"personal.assignment.people.read",{})["result"]
+    check(choices["actorPersonId"]==person(102) and isinstance(choices["items"],list),"Account-side native connection choices")
+    owned_assignment=run(g,"personal.assignment.read",{"taskId":tid})["result"]
+    check(owned_assignment["taskId"]==tid and owned_assignment["ownerPersonId"]==person(102) and owned_assignment["isOriginalOwner"],"Only account-owned original assignment")
+    check(run(g,"personal.assignment.sent.read",{"limit":50,"beforeId":None})["result"]["items"]==[],"No sent originals manufactured")
+    # Fixture Course creation is signed by each actual account owner, never by
+    # the practitioner pretending to be the account owner.
+    sql(f"""INSERT INTO titus.course_authoring_access_grants(person_entity_id,grant_source_auth_user_id,grant_kind,grant_source_receipt,state,granted_at)
+    VALUES('{person(102)}','{person(2)}','private_pilot','fictional-practitioner-course-peer','active',now()),
+    ('{person(103)}','{person(3)}','private_pilot','fictional-practitioner-course-outsider','active',now());""")
+    course=ok("create_private_course_self_api_v1",{"p_request_id":uid(),"p_title":"Fictional client course"},"peer")["courseId"]
+    other_course=ok("create_private_course_self_api_v1",{"p_request_id":uid(),"p_title":"Fictional unrelated course"},"outsider")["courseId"]
+    def course_input(op,c=None,u=None,r=None,reference=None):
+        return {"operation":op,"courseId":c,"unitId":u,"revisionId":r,"reference":reference}
+    catalog=run(g,"teaching.private.course.authoring.read",course_input("catalog"))["result"]
+    check({c["courseId"] for c in catalog["courses"]}=={course},"Only entrusted private Course catalog")
+    title=run(g,"teaching.private.course.authoring.read",course_input("course_title_read",course))["result"]
+    check(title["title"]=="Fictional client course" and title["courseId"]==course,"Native Course title read")
+    outline=run(g,"teaching.private.course.authoring.read",course_input("unit_outline_read",course))["result"]
+    check(outline["units"]==[],"Native empty Course outline")
+    check(run(g,"teaching.private.course.authoring.read",course_input("course_material_read",course))["result"]["material"] is None,"Native material read")
+    blocked(g,"teaching.private.course.authoring.read",course_input("course_title_read",other_course))
+    blocked(g,"teaching.private.course.authoring.read",course_input("unit_material_read",course,uid()))
+    blocked(g,"teaching.private.course.create",{"title":"Not implemented direct writer"})
+    blocked(g,"teaching.private.course.authoring.write",{"operation":"course_create"})
     proposal_input={"title":"Fictional preserved intake","sourceRef":"fixture:original-document","originalAuthor":"Fictional source author","originalText":"Water the courtyard plants. Record the actual condition.","segments":[{"text":"Water the courtyard plants.","kind":"operating_instruction"},{"text":"Record the actual condition.","kind":"observation"}]}
     proposal_request=uid()
     prepared=run(g,"personal.onboarding.evidence.prepare",proposal_input,proposal_request)
@@ -188,6 +213,7 @@ def main():
     second=run(g2,"personal.task.create",{**inp,"sentence":"Fictional second account"})["result"]["task"]["id"]
     check(second in ids("outsider") and second not in ids("peer"),"Second account isolated")
     blocked(g,"personal.task.read",{"taskId":second})
+    blocked(g,"personal.assignment.read",{"taskId":second})
     blocked(g2,"personal.task.search",query)
     blocked(g2,"personal.task.read",{"taskId":tid})
     code,revoked=raw("revoke_personal_atlas_access_v1",{"p_principal_id":person(202),"p_basis":{"cloneOnly":True}},"service")
