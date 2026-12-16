@@ -101,7 +101,7 @@ def main():
     deny(inspect,{"p_carrier":carrier},"anon")
     view=ok(inspect,{"p_carrier":carrier},"peer")
     check(view["practitionerPersonId"]==person(101) and view["accountOwnerPrincipalId"]==person(202),"Exact signed recipient and practitioner")
-    check(not view["grantsAccess"] and not view["fullProfileImplemented"] and len(view["consentableCommands"])==16,"Consent review is not execution")
+    check(not view["grantsAccess"] and view["fullProfileImplemented"] and len(view["consentableCommands"])==16,"Consent review is not execution")
     args={"p_carrier":carrier,"p_practitioner_person":person(101),"p_profile":"account_onboarding_v1","p_confirmed_commands":view["consentableCommands"],"p_request_id":uid()}
     deny(grant,{**args,"p_practitioner_person":person(103)},"peer")
     deny(grant,{**args,"p_confirmed_commands":["operational.context.discover"]},"peer")
@@ -114,7 +114,7 @@ def main():
     check(ok(grant,args,"peer")["grantId"]==g,"Consent replay same grant")
     deny(grant,{**args,"p_confirmed_commands":["personal.task.read"]},"peer")
     check(len(discover())==1 and discover()[0]["accountPersonId"]==person(102),"Exact granted account discovery")
-    check(set(discover()[0]["implementedCommands"])=={"personal.task.create","personal.task.read","personal.task.search","personal.task.update","personal.task.set_completion","personal.task.remove","personal.household.members.read","personal.household.member.upsert","teaching.private.course.catalog","personal.onboarding.evidence.prepare","personal.assignment.people.read","personal.assignment.read","personal.assignment.sent.read","teaching.private.course.authoring.read"},"Not all consented commands executable yet")
+    check(set(discover()[0]["implementedCommands"])=={"personal.task.create","personal.task.read","personal.task.search","personal.task.update","personal.task.set_completion","personal.task.remove","personal.household.members.read","personal.household.member.upsert","teaching.private.course.catalog","personal.onboarding.evidence.prepare","personal.assignment.people.read","personal.assignment.read","personal.assignment.sent.read","teaching.private.course.authoring.read","teaching.private.course.create","teaching.private.course.authoring.write"},"All sixteen command families implemented")
     check(sql("SELECT count(*) FROM atlas.delegated_agent_credentials")=="1","Same one practitioner credential")
     deny(revoke,{"p_grant":g},"owner")
     deny(revoke,{"p_grant":g},"outsider")
@@ -176,8 +176,38 @@ def main():
     check(run(g,"teaching.private.course.authoring.read",course_input("course_material_read",course))["result"]["material"] is None,"Native material read")
     blocked(g,"teaching.private.course.authoring.read",course_input("course_title_read",other_course))
     blocked(g,"teaching.private.course.authoring.read",course_input("unit_material_read",course,uid()))
-    blocked(g,"teaching.private.course.create",{"title":"Not implemented direct writer"})
+    made=run(g,"teaching.private.course.create",{"title":"Practitioner prepared private draft"})
+    new_course=made["result"]["courseId"]
+    check(made["result"]["requestId"]==made["invocationId"],"Founding identity linked to canonical delegated invocation")
+    check(sql(f"SELECT count(*) FROM atlas.teaching_courses WHERE id='{new_course}' AND created_by_person_entity_id='{person(102)}' AND create_request_id='{made['invocationId']}'")=="1","Client founding custody")
+    def write_input(op,c=None,u=None,revision=None,payload=None):
+        return {"operation":op,"courseId":c,"unitId":u,"expectedRevision":revision,"payload":payload or {}}
+    def course_write(op,c=None,u=None,revision=None,payload=None,rid=None):
+        return run(g,"teaching.private.course.authoring.write",write_input(op,c,u,revision,payload),rid)
+    unit=course_write("unit_create",new_course,payload={"kind":"lesson","title":"Prepared lesson"})["result"]["unitId"]
+    check(sql(f"SELECT count(*) FROM atlas.teaching_course_units WHERE unit_id='{unit}' AND created_by_person_entity_id='{person(101)}' AND created_by_auth_user_id='{person(1)}'")=="1","Actual practitioner Unit author")
+    manuscript=course_write("course_material_save",new_course,revision=0,payload={"text":"Prepared manuscript"})
+    check(manuscript["result"]["receipt"]["revisionNumber"]==1,"Native manuscript revision")
+    check(sql(f"SELECT count(*) FROM atlas.teaching_course_manuscript_revisions WHERE course_id='{new_course}' AND recorded_by_person_entity_id='{person(101)}' AND recorded_by_auth_user_id='{person(1)}'")=="1","Actual practitioner manuscript author")
+    revision_request=uid()
+    saved=course_write("unit_material_save",new_course,unit,0,{"text":"Prepared original lesson."},revision_request)
+    revision=saved["result"]["receipt"]["revisionId"]
+    check(course_write("unit_material_save",new_course,unit,0,{"text":"Prepared original lesson."},revision_request)["invocationId"]==saved["invocationId"],"Exact Course write replay")
+    check(sql(f"SELECT count(*) FROM atlas.teaching_course_unit_revisions WHERE revision_id='{revision}' AND recorded_by_person_entity_id='{person(101)}' AND recorded_by_auth_user_id='{person(1)}'")=="1","Actual practitioner revision author")
+    check(run(g,"teaching.private.course.authoring.read",course_input("unit_material_read",new_course,unit))["result"]["material"]["text"]=="Prepared original lesson.","Native material readback")
+    deny(execute,{"p_token_hash":digest,"p_grant":g,"p_expected_account_person":person(102),"p_command":"teaching.private.course.authoring.write","p_request_id":uid(),"p_input":write_input("unit_material_save",new_course,unit,0,{"text":"Stale edit"})},"service",("40001",))
+    blocked(g,"teaching.private.course.authoring.write",write_input("course_material_save",other_course,revision=0,payload={"text":"Foreign write"}))
     blocked(g,"teaching.private.course.authoring.write",{"operation":"course_create"})
+    revised=course_write("unit_subsection_save",new_course,unit,1,{"baseText":"Prepared original lesson.","selectionStart":9,"selectionEnd":17,"replacement":"revised"})
+    check(revised["result"]["receipt"]["revisionNumber"]==2,"Native exact subsection revision")
+    recovered=course_write("revision_recover",new_course,unit,2,{"revisionId":revision})
+    check(recovered["result"]["receipt"]["sourceRevisionId"]==revision,"Native historical recovery")
+    check(run(g,"teaching.private.course.authoring.read",course_input("unit_material_read",new_course,unit))["result"]["material"]["text"]=="Prepared original lesson.","Restored source readback")
+    renamed=course_write("course_title_save",new_course,revision=0,payload={"title":"Revised draft","expectedTitle":"Practitioner prepared private draft"})
+    check(renamed["result"]["receipt"]["title"]=="Revised draft","Native title revision")
+    check(sql(f"SELECT count(*) FROM atlas.teaching_object_title_revisions WHERE course_id='{new_course}' AND recorded_by_person_entity_id='{person(101)}'")=="1","Actual title author")
+    check(new_course in {c["courseId"] for c in run(g,"teaching.private.course.authoring.read",course_input("catalog"))["result"]["courses"]},"New Course in owner's catalog")
+    check(new_course not in {c["courseId"] for c in ok("shared_teaching_course_catalog_self_api_v1",{},"outsider")["courses"]},"Foreign native catalog excludes new Course")
     proposal_input={"title":"Fictional preserved intake","sourceRef":"fixture:original-document","originalAuthor":"Fictional source author","originalText":"Water the courtyard plants. Record the actual condition.","segments":[{"text":"Water the courtyard plants.","kind":"operating_instruction"},{"text":"Record the actual condition.","kind":"observation"}]}
     proposal_request=uid()
     prepared=run(g,"personal.onboarding.evidence.prepare",proposal_input,proposal_request)
