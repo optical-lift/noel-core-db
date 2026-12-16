@@ -50,6 +50,17 @@ jobs:
                       raise SystemExit(f'duplicate conflicting field: {key}')
                   fields[key] = value
 
+          if title == 'Production schema validation request: Shared Los Domos pilot delegated preparation signed clone':
+              expected = {'diagnostic_scope':'shared_atlas_los_domos_delegated_preparation_clone_only_v1',
+                          'release_lane':'shared','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'1a3f3b0afed7587d7fa3bd5d7d7caf00fb3f138b','identity_candidate_sha':'ea3a1f0bb8ed5df78c2705fd0bdce349bd80d634'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held Los Domos validation required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-atlas-los-domos-delegated-preparation\nrelease_lane=shared\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
           if title == 'Production schema validation request: Shared Titus Radio listener sharing signed clone':
               expected = {'diagnostic_scope':'shared_titus_radio_listener_sharing_clone_only_v1',
                           'release_lane':'shared','production_target':'zirqkouammpwxlqfbsvf',
@@ -1205,6 +1216,15 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
 
+      - name: Checkout immutable Los Domos identity dependency
+        if: steps.request.outputs.migration_version == 'held-atlas-los-domos-delegated-preparation'
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ea3a1f0bb8ed5df78c2705fd0bdce349bd80d634
+          path: los-domos-identity
+          persist-credentials: false
+          fetch-depth: 1
+
       - name: Checkout immutable outbound application proof
         if: steps.request.outputs.migration_version == '20261214012642'
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -2019,6 +2039,26 @@ jobs:
             {
               echo "path=$candidate_migration"
               echo "actual_version=$version"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$MIGRATION_VERSION" == "held-atlas-los-domos-delegated-preparation" ]]; then
+            test "$RELEASE_LANE" = shared
+            scratch="$(mktemp -d "$RUNNER_TEMP/los-domos-clone.XXXXXX")"
+            (cd "$scratch"; supabase init --force; supabase migration new shared_atlas_los_domos_clone_only_v1)
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_shared_atlas_los_domos_clone_only_v1.sql')
+            test "${#scratch_files[@]}" = 1
+            candidate_migration="${scratch_files[0]}"
+            version="$(basename "$candidate_migration" | cut -d_ -f1)"
+            [[ "$version" =~ ^[0-9]{14}$ ]]
+            post="$scratch/los-domos-postconditions.sql"
+            python3 scripts/prepare-los-domos-clone-only.py --pilot candidate --identity los-domos-identity --composition "$candidate_migration" --postconditions "$post"
+            bash scripts/check-migration-release-lane.sh "$version" shared "$candidate_migration"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$version"
+              echo "validation_path=$post"
             } >> "$GITHUB_OUTPUT"
             exit 0
           fi
