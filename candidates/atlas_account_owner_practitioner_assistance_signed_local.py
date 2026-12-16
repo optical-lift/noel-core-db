@@ -206,6 +206,16 @@ def main():
     renamed=course_write("course_title_save",new_course,revision=0,payload={"title":"Revised draft","expectedTitle":"Practitioner prepared private draft"})
     check(renamed["result"]["receipt"]["title"]=="Revised draft","Native title revision")
     check(sql(f"SELECT count(*) FROM atlas.teaching_object_title_revisions WHERE course_id='{new_course}' AND recorded_by_person_entity_id='{person(101)}'")=="1","Actual title author")
+    child=course_write("unit_create",new_course,payload={"kind":"assignment","title":"Prepared assignment"})["result"]["unitId"]
+    check(course_write("unit_title_save",new_course,child,0,{"title":"Revised assignment","expectedTitle":"Prepared assignment"})["result"]["receipt"]["title"]=="Revised assignment","Native assignment title revision")
+    moved=course_write("unit_move",new_course,child,0,{"position":1})["result"]["receipt"]
+    check(moved["position"]==1 and moved["revisionNumber"]==1,"Native Unit ordering")
+    members=[{"unitId":child,"classUnitId":unit,"depth":"foundational"}]
+    composition=course_write("composition_save",new_course,revision=0,payload={"members":members})["result"]["receipt"]
+    check(composition["members"]==members and composition["revisionNumber"]==1,"Native composition addition")
+    blocked(g,"teaching.private.course.authoring.write",write_input("composition_save",new_course,revision=1,payload={"members":[]}))
+    check(run(g,"teaching.private.course.authoring.read",course_input("composition_read",new_course))["result"]["members"]==members,"No implicit signed removal")
+    check(sql(f"SELECT count(*) FROM atlas.teaching_course_composition_revisions WHERE course_id='{new_course}' AND recorded_by_person_entity_id='{person(101)}'")=="1","Actual practitioner composition author")
     check(new_course in {c["courseId"] for c in run(g,"teaching.private.course.authoring.read",course_input("catalog"))["result"]["courses"]},"New Course in owner's catalog")
     check(new_course not in {c["courseId"] for c in ok("shared_teaching_course_catalog_self_api_v1",{},"outsider")["courses"]},"Foreign native catalog excludes new Course")
     proposal_input={"title":"Fictional preserved intake","sourceRef":"fixture:original-document","originalAuthor":"Fictional source author","originalText":"Water the courtyard plants. Record the actual condition.","segments":[{"text":"Water the courtyard plants.","kind":"operating_instruction"},{"text":"Record the actual condition.","kind":"observation"}]}
