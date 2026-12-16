@@ -7,6 +7,7 @@ on:
       - 'candidates/shared_atlas_pilot_operational_authority_v1/**'
       - 'candidates/shared_atlas_pilot_governor_encounter_v1/**'
       - 'candidates/atlas_los_domos_operational_pilot_v1/**'
+      - 'candidates/shared_atlas_pilot_reviewed_authority_admission_v1/**'
       - '.github/workflows/atlas-pilot-integrated-held-source.yml'
 permissions:
   contents: read
@@ -55,5 +56,25 @@ jobs:
           python candidates/shared_atlas_pilot_governor_encounter_v1/verify_sources.py
           python candidates/atlas_los_domos_operational_pilot_v1/verify_sources.py --parse
           python -m py_compile candidates/atlas_los_domos_operational_pilot_v1/verify_sources.py
+          python - <<'PY'
+          from pathlib import Path
+          from pglast import parse_sql, parse_plpgsql
+          import re
+          root=Path('candidates/shared_atlas_pilot_reviewed_authority_admission_v1/')
+          for name in ('candidate.sql','postconditions.sql'):
+              assert parse_sql((root/name).read_text())
+          src=(root/'candidate.sql').read_text()
+          functions=list(re.finditer(r'CREATE FUNCTION atlas\\.(?:prepare_reviewed_pilot_activation|admit_reviewed_pilot_operations)_internal_v1\\s*\\([\\s\\S]*?\\$fn\\$[\\s\\S]*?\\$fn\\$;',src,re.I))
+          assert len(functions)==2
+          for m in functions:
+              fn=m.group()
+              try:
+                  parse_plpgsql(fn)
+              except Exception as exc:
+                  if 'LookupExplicitNamespace only supports pg_catalog and public' not in str(exc):
+                      raise
+                  parse_plpgsql(re.sub(r'\\b(?:atlas|reality)\\.','public.',fn,flags=re.I))
+          print('PASS held reviewed authority admission SQL grammar; not runtime or evidence acceptance')
+          PY
           bash -n candidates/shared_atlas_pilot_integrated_acceptance_v1/run-local-only.sh
           echo 'Source check only; no schema clone, no signed behavior and no production release.'
