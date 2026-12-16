@@ -4967,7 +4967,7 @@ if [ "$signed_los_domos_preparation" = true ]; then
   python3 "$repo_root/scripts/prepare-los-domos-clone-only.py" --pilot "$los_domos_root" --identity "$repo_root/los-domos-identity" --composition "$candidate_migration" --postconditions "$candidate_validation" --verify
   psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$los_domos_root/validation/fixtures/20261023142430_shared_existing_person_new_auth_claim_v1.sql" >"$artifacts_dir/los-domos-fixture.log" 2>&1
   phase="Los Domos fictional signed admission prerequisite"
-  (cd "$project_dir"; python3 "$los_domos_root/candidates/shared_atlas_pilot_integrated_acceptance_v1/signed_probe.py" --db-url "$database_url" --output "$artifacts_dir/los-domos-admission.txt") >"$artifacts_dir/los-domos-admission.log" 2>&1
+  (cd "$project_dir"; python3 "$los_domos_root/candidates/shared_atlas_pilot_integrated_acceptance_v1/signed_probe.py" --principal-practitioner --db-url "$database_url" --output "$artifacts_dir/los-domos-admission.txt") >"$artifacts_dir/los-domos-admission.log" 2>&1
   grep -q '^PASS' "$artifacts_dir/los-domos-admission.txt"
   phase="Los Domos fictional signed native activation prerequisite"
   (cd "$project_dir"; python3 "$los_domos_root/candidates/atlas_pilot_signed_evidence_review_v1/activation_probe.py" --db-url "$database_url" --output "$artifacts_dir/los-domos-activation.txt") >"$artifacts_dir/los-domos-activation.log" 2>&1

@@ -53,7 +53,7 @@ jobs:
           if title == 'Production schema validation request: Shared Los Domos pilot delegated preparation signed clone':
               expected = {'diagnostic_scope':'shared_atlas_los_domos_delegated_preparation_clone_only_v1',
                           'release_lane':'shared','production_target':'zirqkouammpwxlqfbsvf',
-                          'candidate_sha':'b36dc3666db94e149ad7a4e391b19e1cddf16f9d','identity_candidate_sha':'ea3a1f0bb8ed5df78c2705fd0bdce349bd80d634'}
+                          'candidate_sha':'1ad193a20f9ead44c43da2bbaca92ec6c361cdac','identity_candidate_sha':'ea3a1f0bb8ed5df78c2705fd0bdce349bd80d634'}
               if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
                   raise SystemExit('Exact owner-held Los Domos validation required')
               with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:

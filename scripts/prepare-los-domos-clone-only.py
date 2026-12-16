@@ -5,7 +5,7 @@ Both source checkouts and every used source blob are fixed.
 """
 import argparse,hashlib,re,subprocess
 from pathlib import Path
-HEADS={"pilot":"b36dc3666db94e149ad7a4e391b19e1cddf16f9d","identity":"ea3a1f0bb8ed5df78c2705fd0bdce349bd80d634"}
+HEADS={"pilot":"1ad193a20f9ead44c43da2bbaca92ec6c361cdac","identity":"ea3a1f0bb8ed5df78c2705fd0bdce349bd80d634"}
 PACKAGES=[
  [
   "identity",
@@ -34,8 +34,8 @@ PACKAGES=[
  [
   "pilot",
   "candidates/atlas_pilot_delegated_evidence_preparation_v1",
-  "d6bf445cf0038e290abe0bf5c56244f571385efe",
-  "7c8ea21eef4b3a44f3c236ef7fafd1cd7a1bbfb4"
+  "ffe8530d297e164f34f9dc983a1afbc206734caa",
+  "d45c0182fd784b0e85bc3971f4176394848e5ef8"
  ]
 ]
 SUPPORT=[
@@ -45,7 +45,7 @@ SUPPORT=[
  ],
  [
   "candidates/shared_atlas_pilot_integrated_acceptance_v1/signed_probe.py",
-  "a1287c0e9f1004b46a442e52149e25847dee327f"
+  "e76f79dbcd4568e7f76f9e1f0a546ecc4c629c54"
  ],
  [
   "candidates/atlas_pilot_signed_evidence_review_v1/activation_probe.py",
@@ -53,7 +53,7 @@ SUPPORT=[
  ],
  [
   "candidates/atlas_pilot_delegated_evidence_preparation_v1/signed_probe.py",
-  "14e56e94e7c8b81171b016a332825bfacacda2fb"
+  "f674d355c4d62c4b7a5f4814b7f3d6a608b0f093"
  ],
  [
   "scripts/validate-atlas-c1-signed-http.py",
