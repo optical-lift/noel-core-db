@@ -273,13 +273,13 @@ RETURNS text[] LANGUAGE sql IMMUTABLE SET search_path TO 'pg_catalog' AS $
 $;
 
 CREATE FUNCTION public.execute_practitioner_assistance_service_v1(
- p_token_hash text,p_grant uuid,p_command text,p_request_id uuid,p_input jsonb)
+ p_token_hash text,p_grant uuid,p_expected_account_person uuid,p_command text,p_request_id uuid,p_input jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $
 DECLARE ctx record; inv atlas.agent_command_invocations%ROWTYPE; cred uuid;
   k text; target jsonb; authority jsonb; provenance jsonb; response jsonb;
   begin_result jsonb; completion_result jsonb; task_id uuid; due_date date;
 BEGIN
- IF p_request_id IS NULL OR p_command IS NULL
+ IF p_request_id IS NULL OR p_expected_account_person IS NULL OR p_command IS NULL
  OR NOT (p_command=ANY(atlas.practitioner_assistance_implemented_commands_v1()))
  OR jsonb_typeof(p_input) IS DISTINCT FROM 'object' THEN
   RAISE EXCEPTION 'Unsupported or malformed assistance command' USING ERRCODE='22023';
@@ -304,6 +304,9 @@ BEGIN
   task_id:=(p_input->>'taskId')::uuid;
  END IF;
  SELECT * INTO STRICT ctx FROM atlas.resolve_practitioner_assistance_operation_v1(p_token_hash,p_grant,p_command);
+ IF ctx.account_person_id IS DISTINCT FROM p_expected_account_person THEN
+  RAISE EXCEPTION 'Selected account differs from consent grant' USING ERRCODE='42501';
+ END IF;
  -- The existing resolver locks the active anchor credential and the owner
  -- grant until this transaction ends; do not cache an admission in transport.
  SELECT id INTO STRICT cred FROM atlas.delegated_agent_credentials
@@ -383,9 +386,9 @@ END;
 $;
 REVOKE ALL ON FUNCTION atlas.practitioner_assistance_implemented_commands_v1()
  FROM PUBLIC,anon,authenticated,service_role;
-REVOKE ALL ON FUNCTION public.execute_practitioner_assistance_service_v1(text,uuid,text,uuid,jsonb)
+REVOKE ALL ON FUNCTION public.execute_practitioner_assistance_service_v1(text,uuid,uuid,text,uuid,jsonb)
  FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION public.execute_practitioner_assistance_service_v1(text,uuid,text,uuid,jsonb)
+GRANT EXECUTE ON FUNCTION public.execute_practitioner_assistance_service_v1(text,uuid,uuid,text,uuid,jsonb)
  TO service_role;
 
 COMMIT;
