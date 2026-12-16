@@ -5,7 +5,7 @@ Both source checkouts and every used source blob are fixed.
 """
 import argparse,hashlib,re,subprocess
 from pathlib import Path
-HEADS={"pilot":"1ad193a20f9ead44c43da2bbaca92ec6c361cdac","identity":"ea3a1f0bb8ed5df78c2705fd0bdce349bd80d634"}
+HEADS={"pilot":"76ead50fbf24a50ee481c7f590c2a384f76862ba","identity":"ea3a1f0bb8ed5df78c2705fd0bdce349bd80d634"}
 PACKAGES=[
  [
   "identity",
@@ -53,7 +53,7 @@ SUPPORT=[
  ],
  [
   "candidates/atlas_pilot_delegated_evidence_preparation_v1/signed_probe.py",
-  "f674d355c4d62c4b7a5f4814b7f3d6a608b0f093"
+  "7ab7e434fe9b3836dfb79416cb2689646f7457d6"
  ],
  [
   "scripts/validate-atlas-c1-signed-http.py",
