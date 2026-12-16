@@ -2917,14 +2917,20 @@ REVOKE ALL ON FUNCTION public.read_institutional_pilot_original_work_results_sel
 GRANT EXECUTE ON FUNCTION public.revoke_institutional_pilot_standing_scope_self_api_v1(uuid,text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.read_institutional_pilot_original_work_results_self_api_v1(uuid,uuid,uuid,integer) TO authenticated;
 
--- SOURCE allocation guard; commit 8cec9c4389b2063eb1b8f3b4ae5c28178a34f15c; candidates/shared_atlas_pilot_operational_authority_v1/allocation_guard.sql; blob b40eb6e82cfde5f94c44d00077af8be978c317ea
--- Held only. Pin the entire existing guard; preserve all unrelated branches.
-DO $original_guard$
+-- SOURCE allocation guard; commit 40dd5eb4d0779d4dd735354cd669841291fb56e5; candidates/shared_atlas_pilot_operational_authority_v1/allocation_guard_current_schema.sql; blob 6301c03b9358d1a1149851266fd7ce61536e6349
+-- Held current-schema reconciliation only. Historical pilot guard is unchanged.
+-- Exact installed source: 20261215041741 (delegated Ledger Work).
+-- Preserve its three actor-bound replacements and the original pilot standing-scope delta.
+DO $reconcile_guard$
+DECLARE
+ guard_oid regprocedure:='atlas.guard_work_allocation_responsibility_establishment_v2()'::regprocedure;
+ before_meta jsonb;
+ after_meta jsonb;
 BEGIN
- IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=to_regprocedure('atlas.guard_work_allocation_responsibility_establishment_v2()')) IS DISTINCT FROM '411b87c710cee0e49ddbae84bf95e3f2'
- THEN RAISE EXCEPTION 'Allocation guard original drift' USING ERRCODE='23514'; END IF;
-END;
-$original_guard$;
+ SELECT to_jsonb(p)-'prosrc' INTO STRICT before_meta FROM pg_proc p WHERE p.oid=guard_oid;
+ IF (SELECT md5(prosrc) FROM pg_proc WHERE oid=guard_oid) IS DISTINCT FROM '7f0621ede81e6f9cf43475d661a91bad'
+ THEN RAISE EXCEPTION 'Allocation guard current-schema source drift' USING ERRCODE='23514'; END IF;
+ EXECUTE $replacement$
 CREATE OR REPLACE FUNCTION atlas.guard_work_allocation_responsibility_establishment_v2()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -3166,10 +3172,15 @@ begin
        or coalesce(v_basis->>'authorizationBasis','')<>'governor_accepted_native_intake'
     then raise exception 'Exact accepted-native-intake responsibility provenance required'
       using errcode='23514';end if;
-    if atlas.current_person_id_v1() is distinct from (v_basis->>'senderPersonId')::uuid
-       or atlas.native_intake_responsibility_owner_context_v1(
+    if NOT ((auth.uid() IS NOT NULL
+       AND atlas.current_person_id_v1() is not distinct from (v_basis->>'senderPersonId')::uuid
+       AND atlas.native_intake_responsibility_owner_context_v1(
           new.organization_id,(v_basis->>'nativeLedgerId')::uuid,new.work_item_id)
-          is distinct from (v_basis->>'senderPersonId')::uuid
+          is not distinct from (v_basis->>'senderPersonId')::uuid)
+      OR (auth.uid() IS NULL AND atlas.operational_ledger_work_trigger_authority_v1(
+          new.organization_id,(v_basis->>'nativeLedgerId')::uuid,new.work_item_id,
+          (v_basis->>'senderPersonId')::uuid,new.assignee_canonical_person_id,
+          v_basis->>'sourceActionId')))
        or not atlas.person_has_native_ledger_connection_v1(
           new.organization_id,(v_basis->>'nativeLedgerId')::uuid,new.assignee_canonical_person_id)
     then raise exception 'Current exact intake authority and connected recipient required'
@@ -3190,9 +3201,13 @@ begin
       or nullif(v_basis->>'senderPersonId','') is null
       or coalesce(v_basis->>'authorizationBasis','')<>'active_mutual_native_ledger_connections'
     then raise exception 'Connected direct assignment requires exact original Person and Ledger source' using errcode='23514';end if;
-    IF NOT EXISTS (SELECT 1 FROM atlas.capability_root_authority_context_self_v1((v_basis->>'nativeLedgerId')::uuid))
+    IF auth.uid() IS NOT NULL AND NOT EXISTS (SELECT 1 FROM atlas.capability_root_authority_context_self_v1((v_basis->>'nativeLedgerId')::uuid))
     THEN RAISE EXCEPTION 'Exact Ledger root required for connection-direct responsibility' USING errcode='42501';END IF;
-    if atlas.current_person_id_v1() is distinct from (v_basis->>'senderPersonId')::uuid
+    if ((auth.uid() IS NOT NULL AND atlas.current_person_id_v1() is distinct from (v_basis->>'senderPersonId')::uuid)
+      OR (auth.uid() IS NULL AND NOT atlas.operational_ledger_work_trigger_authority_v1(
+        new.organization_id,(v_basis->>'nativeLedgerId')::uuid,new.work_item_id,
+        (v_basis->>'senderPersonId')::uuid,new.assignee_canonical_person_id,
+        (SELECT w.metadata->>'sourceActionId' FROM atlas.work_items w WHERE w.id=new.work_item_id))))
       or not atlas.person_has_native_ledger_connection_v1(
          new.organization_id,(v_basis->>'nativeLedgerId')::uuid,
          (v_basis->>'senderPersonId')::uuid)
@@ -3503,6 +3518,13 @@ begin
   return new;
 end;
 $function$;
+$replacement$;
+ SELECT to_jsonb(p)-'prosrc' INTO STRICT after_meta FROM pg_proc p WHERE p.oid=guard_oid;
+ IF after_meta IS DISTINCT FROM before_meta OR
+    (SELECT md5(prosrc) FROM pg_proc WHERE oid=guard_oid) IS DISTINCT FROM '0040a1a9d743af044546fa56bf73cc7c'
+ THEN RAISE EXCEPTION 'Reconciled allocation guard body or metadata changed' USING ERRCODE='23514'; END IF;
+END;
+$reconcile_guard$;
 
 -- SOURCE operation resolver boundary; commit 8cec9c4389b2063eb1b8f3b4ae5c28178a34f15c; candidates/shared_atlas_pilot_governor_encounter_v1/operational_authority_boundary.sql; blob f7a10ba727144f17e6d743059fca3f217e1a7bc7
 -- Held source only. Separate the permanent relation resolution from

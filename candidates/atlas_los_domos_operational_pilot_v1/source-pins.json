@@ -1,7 +1,7 @@
 {
   "releaseLane": "atlas",
   "migrationName": "atlas_los_domos_operational_pilot_v1",
-  "candidateBlob": "0ff3cefeebab99e405ff9d86511e96f2abea1d80",
+  "candidateBlob": "6fc3f9ccee3cd0676d0ffaeea53c2b0c5b527c2a",
   "postconditionsBlob": "1f36bd61c35a9c88917f5241461be047dad29894",
   "sources": [
     {
@@ -47,10 +47,10 @@
       "blob": "7a023c2b409d6bdfe06e5c01729cad036ea00de4"
     },
     {
-      "commit": "8cec9c4389b2063eb1b8f3b4ae5c28178a34f15c",
-      "path": "candidates/shared_atlas_pilot_operational_authority_v1/allocation_guard.sql",
+      "commit": "40dd5eb4d0779d4dd735354cd669841291fb56e5",
+      "path": "candidates/shared_atlas_pilot_operational_authority_v1/allocation_guard_current_schema.sql",
       "role": "allocation guard",
-      "blob": "b40eb6e82cfde5f94c44d00077af8be978c317ea"
+      "blob": "6301c03b9358d1a1149851266fd7ce61536e6349"
     },
     {
       "commit": "8cec9c4389b2063eb1b8f3b4ae5c28178a34f15c",

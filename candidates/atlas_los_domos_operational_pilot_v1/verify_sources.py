@@ -15,9 +15,45 @@ def source(commit,path,pin):
  text=re.sub(r'(?im)^\s*BEGIN\s*;\s*\n','',text,count=1)
  text=re.sub(r'(?im)^\s*COMMIT\s*;\s*\n?\s*$','',text,count=1)
  return text.rstrip()+'\n'
+
+def verify_allocation_reconciliation():
+ """Reproduce both installed and combined bodies from immutable source, not a trusted hash alone."""
+ base_path='supabase/migrations/20261119041328_atlas_native_intake_responsibility_v1.sql'
+ release_path='supabase/migrations/20261215041741_shared_atlas_delegated_ledger_work_v1.sql'
+ historical_path='candidates/shared_atlas_pilot_operational_authority_v1/allocation_guard.sql'
+ current_path='candidates/shared_atlas_pilot_operational_authority_v1/allocation_guard_current_schema.sql'
+ def checked(path,pin):
+  data=(ROOT/path).read_bytes()
+  assert blob(data)==pin,f'Allocation reconciliation input drift: {path}'
+  return data.decode()
+ def body(sql):
+  return re.search(r'CREATE OR REPLACE FUNCTION atlas\.guard_work_allocation_responsibility_establishment_v2\(\)[\s\S]*?AS (\$\w+\$)([\s\S]*?)\1;',sql)[2]
+ def digest(text):return hashlib.md5(text.encode()).hexdigest()
+ base=body(checked(base_path,'5fc59a4d3c3d24083037456bf3c488ae9318f3b6'))
+ release=checked(release_path,'3dbc32ad42f41a242ef61ec6a4d6f2f074df3dff')
+ historical=body(checked(historical_path,'b40eb6e82cfde5f94c44d00077af8be978c317ea'))
+ current=checked(current_path,'6301c03b9358d1a1149851266fd7ce61536e6349')
+ assert digest(base)=='411b87c710cee0e49ddbae84bf95e3f2'
+ assert digest(historical)=='7e87ad31e3ca83bc9e6af8ed7aae3971'
+ for key in ('intake','direct_root','direct_sender'):
+  def literal(suffix):
+   return re.search(key+'_'+suffix+r":='((?:[^']|'')*)';",release)[1].replace("''","'")
+  old,new=literal('old'),literal('new')
+  assert base.count(old)==historical.count(old)==1,key
+  base=base.replace(old,new)
+  historical=historical.replace(old,new)
+ assert digest(base)=='7f0621ede81e6f9cf43475d661a91bad'
+ assert digest(historical)=='0040a1a9d743af044546fa56bf73cc7c'
+ assert body(current)==historical,'Installed delegated Ledger Work branch or pilot delta lost'
+ assert "'7f0621ede81e6f9cf43475d661a91bad'" in current
+ assert "'0040a1a9d743af044546fa56bf73cc7c'" in current
+ assert "after_meta IS DISTINCT FROM before_meta" in current
+ print('PASS exact current-schema allocation guard reconciliation: all three installed actor checks and held pilot delta retained; runtime acceptance still required')
+
 def main():
  ap=argparse.ArgumentParser();ap.add_argument('--parse',action='store_true');args=ap.parse_args()
  pins=json.loads((HERE/'source-pins.json').read_text())
+ verify_allocation_reconciliation()
  assert pins['releaseLane']=='atlas' and pins['migrationName']=='atlas_los_domos_operational_pilot_v1'
  preamble='''-- Atlas-owned Los Domos operational pilot candidate.\n-- Reproducible composite of accepted source candidates listed in source-pins.json.\n-- Source bodies are preserved; their transaction wrappers are omitted so one\n-- canonical transaction boundary owns the generated migration.\n-- No Person, Organization, Ledger, responsibility, membership, fixture, or evidence is seeded.\nBEGIN;\n'''
  expected=preamble
