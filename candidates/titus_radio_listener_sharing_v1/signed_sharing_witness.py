@@ -1,6 +1,7 @@
 """Additional sharing assertions in the existing disposable signed Radio journey."""
 import json
 import subprocess
+import time
 import urllib.parse
 
 def exercise_sharing(api, native, http, tokens, program, publication, receipt, directory, require, uid):
@@ -13,6 +14,8 @@ def exercise_sharing(api, native, http, tokens, program, publication, receipt, d
             key,value=line.split("=",1); values[key.strip()]=value.strip().strip('"')
     relay=values.get("SERVICE_ROLE_KEY") or values.get("SUPABASE_SERVICE_ROLE_KEY")
     require(bool(relay),"local relay credential required")
+    anon=values.get("ANON_KEY") or values.get("SUPABASE_ANON_KEY")
+    require(bool(anon),"local anonymous credential required")
     endpoint="/rest/v1/rpc/titus_radio_share_settings_self_api_v1"
     page_path="/rest/v1/rpc/titus_radio_shared_listener_page_api_v1"
     asset_path="/rest/v1/rpc/titus_radio_shared_listener_asset_api_v1"
@@ -28,6 +31,23 @@ def exercise_sharing(api, native, http, tokens, program, publication, receipt, d
         code,raw=native.request(api,relay,path,"POST",relay,json.dumps(args).encode(),"application/json",{})
         require(code==200,"relay request failed "+str(code))
         return json.loads(raw)
+    def read_range(key,path,slot,n,allowed):
+        # The pinned native client always emits Content-Type, even on GET.
+        # Use a real MIME string, and never count transient HTTP errors as denial.
+        for attempt in range(3):
+            try:
+                status,raw=native.request(api,key,path,"GET",key,None,slot["mimeType"],{"Range":f"bytes=0-{n-1}"})
+            except TimeoutError:
+                if attempt==2: raise
+                time.sleep(2**attempt)
+                continue
+            if status in (500,502,503,504) and attempt<2:
+                time.sleep(2**attempt)
+                continue
+            if allowed: require(status==206,"relay exact range HTTP "+str(status))
+            else: require(status in (400,401,403,404),"anonymous direct private Storage denial HTTP "+str(status))
+            return raw
+        raise AssertionError("bounded range request exhausted")
     def page(key): return relay_call(page_path,{"p_share_key":key})
     def permit(key,pub,slot): return relay_call(asset_path,{"p_share_key":key,"p_publication_id":pub,"p_slot_id":slot})
     require(setting("recording",publication)["mode"]=="private","existing recording private by default")
@@ -51,10 +71,9 @@ def exercise_sharing(api, native, http, tokens, program, publication, receipt, d
         require(permit(key,uid(),sid) is None and permit(key,publication,uid()) is None,"cross-publication and unknown slot denied")
         path="/storage/v1/object/authenticated/"+p["storageBucket"]+"/"+urllib.parse.quote(p["storagePath"],safe="/")
         original=(directory/slot["name"]).read_bytes(); n=min(128,len(original))
-        code,raw=native.request(api,relay,path,"GET",relay,None,None,{"Range":f"bytes=0-{n-1}"})
-        require(code==206 and raw==original[:n],"relay exact range")
-        code,_=native.request(api,http.key if hasattr(http,"key") else values["ANON_KEY"],path)
-        require(code in (400,401,403,404),"anonymous direct private Storage denied")
+        raw=read_range(relay,path,slot,n,True)
+        require(raw==original[:n],"relay exact range bytes")
+        read_range(anon,path,slot,n,False)
     for path in (page_path,asset_path):
         body={"p_share_key":key}
         if path==asset_path:body.update(p_publication_id=publication,p_slot_id=next(iter(expected)))
@@ -64,14 +83,17 @@ def exercise_sharing(api, native, http, tokens, program, publication, receipt, d
     public_program=setting("program",program,"public",0)
     pk=public_program["shareKey"]
     require(page(pk)["recordings"]==[],"public program cannot list unlisted recordings")
+    require(permit(pk,publication,next(iter(expected))) is None,"public program cannot deliver unlisted audio")
     unlisted_program=setting("program",program,"unlisted",1)
     uk=unlisted_program["shareKey"]
     require(page(pk) is None and len(page(uk)["recordings"])==1,"unlisted program lists explicit unlisted recordings; old key invalid")
     public=setting("recording",publication,"public",1); new_key=public["shareKey"]
     require(page(key) is None and page(new_key)["mode"]=="public","recording mode rotates link")
     require(page(uk)["recordings"][0]["shareKey"]==new_key,"program current recording key")
+    require(permit(uk,publication,next(iter(expected))) is not None,"program authorizes explicitly shared member")
     private=setting("recording",publication,"private",2)
     require(private["shareKey"] is None and page(new_key) is None and page(uk)["recordings"]==[],"private revocation and program exclusion")
+    require(permit(new_key,publication,next(iter(expected))) is None and permit(uk,publication,next(iter(expected))) is None,"private recording denies old recording and program media routes")
     active=setting("recording",publication,"unlisted",3)
     active_key=active["shareKey"]
     require(active_key not in (key,new_key) and page(active_key) is not None,"new link after revocation")
