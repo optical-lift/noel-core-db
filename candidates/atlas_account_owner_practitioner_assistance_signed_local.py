@@ -4,7 +4,7 @@ Fresh disposable local Supabase only; no real account, credentials or production
 import argparse, base64, hashlib, importlib.util, json, os, re, subprocess, time, uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-helper=Path(__file__).resolve().parents[2]/"scripts/validate-atlas-c1-signed-http.py"
+helper=Path(__file__).resolve().parents[1]/"scripts/validate-atlas-c1-signed-http.py"
 spec=importlib.util.spec_from_file_location("local_auth",helper)
 auth=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(auth)
@@ -55,9 +55,7 @@ def main():
       AND NOT EXISTS(SELECT 1 FROM personal.atlases a WHERE a.person_entity_id=e.id);
       INSERT INTO atlas.delegated_agent_carriers(stable_key,display_name,carrier_kind,provider_key,metadata)
       VALUES('chatgpt_atlas_private','Fictional private Atlas carrier','ai_agent','openai',
-      jsonb_build_object('pluginId','plugin_asdk_app_sites_4c5c75d7fb808191a0f80e42ba2ce6e1','ownerPrincipalId','{person(201)}'));
-      INSERT INTO titus.course_authoring_access_grants(person_entity_id,grant_source_auth_user_id,grant_kind,grant_source_receipt,state,granted_at)
-      VALUES('{person(101)}','{person(1)}','private_pilot','fictional-assignment-proof','active',now());""")
+      jsonb_build_object('pluginId','plugin_asdk_app_sites_4c5c75d7fb808191a0f80e42ba2ce6e1','ownerPrincipalId','{person(201)}'));""")
     sql("NOTIFY pgrst,'reload schema';")
     check(sql("SELECT count(*) FROM unnest(atlas.practitioner_assistance_profile_v1()) k JOIN atlas.agent_command_definitions d ON d.command_key=k AND d.command_version=1 WHERE d.status='active'")=="15","All explicit profile commands installed")
     tokens={}
