@@ -5,7 +5,7 @@ Both source checkouts and every used source blob are fixed.
 """
 import argparse,hashlib,re,subprocess
 from pathlib import Path
-HEADS={"pilot":"1a3f3b0afed7587d7fa3bd5d7d7caf00fb3f138b","identity":"ea3a1f0bb8ed5df78c2705fd0bdce349bd80d634"}
+HEADS={"pilot":"f47d2c01ab6897ca217149e60fd62807bd1938f3","identity":"ea3a1f0bb8ed5df78c2705fd0bdce349bd80d634"}
 PACKAGES=[
  [
   "identity",
@@ -16,7 +16,7 @@ PACKAGES=[
  [
   "pilot",
   "candidates/atlas_los_domos_operational_pilot_v1",
-  "0ff3cefeebab99e405ff9d86511e96f2abea1d80",
+  "6fc3f9ccee3cd0676d0ffaeea53c2b0c5b527c2a",
   "1f36bd61c35a9c88917f5241461be047dad29894"
  ],
  [
