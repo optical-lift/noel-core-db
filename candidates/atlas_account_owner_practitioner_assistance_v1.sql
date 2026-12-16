@@ -303,10 +303,10 @@ CREATE FUNCTION public.execute_practitioner_assistance_service_v1(
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
 DECLARE ctx record; inv atlas.agent_command_invocations%ROWTYPE; cred uuid;
   k text; target jsonb; authority jsonb; provenance jsonb; response jsonb;
-  begin_result jsonb; completion_result jsonb; task_id uuid; due_date date;
-  original atlas.task_entries%ROWTYPE; revision bigint; desired_done boolean; filtered jsonb;
-  current_household uuid; member_id uuid; piece jsonb;
-  course_id uuid; unit_id uuid; course_revision uuid; course_reference text; course_operation text;
+  begin_result jsonb; completion_result jsonb; v_task_id uuid; v_due_date date;
+  original atlas.task_entries%ROWTYPE; v_revision bigint; desired_done boolean; filtered jsonb;
+  current_household uuid; v_member_id uuid; piece jsonb;
+  v_course_id uuid; v_unit_id uuid; course_revision uuid; course_reference text; course_operation text;
 BEGIN
  IF p_request_id IS NULL OR p_expected_account_person IS NULL OR p_command IS NULL
  OR NOT (p_command=ANY(atlas.practitioner_assistance_implemented_commands_v1()))
@@ -324,13 +324,13 @@ BEGIN
    OR coalesce(length(p_input->>'details'),0)>10000 THEN
    RAISE EXCEPTION 'Exact personal Task create payload required' USING ERRCODE='22023';
   END IF;
-  due_date:=(p_input->>'dueDate')::date;
+  v_due_date:=(p_input->>'dueDate')::date;
  ELSIF p_command='personal.task.read' THEN
   IF (p_input-'taskId')<>'{}'::jsonb OR jsonb_typeof(p_input->'taskId') IS DISTINCT FROM 'string'
    OR p_input->>'taskId' !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
    RAISE EXCEPTION 'Exact Task identity required' USING ERRCODE='22023';
   END IF;
-  task_id:=(p_input->>'taskId')::uuid;
+  v_task_id:=(p_input->>'taskId')::uuid;
  ELSIF p_command='personal.task.search' THEN
   IF (p_input-ARRAY['query','status','includeArchived','limit','offset'])<>'{}'::jsonb
    OR NOT (p_input ?& ARRAY['query','status','includeArchived','limit','offset'])
@@ -354,7 +354,7 @@ BEGIN
    OR p_input->>'expectedStatus' IS NULL OR p_input->>'expectedStatus' NOT IN ('open','done') THEN
    RAISE EXCEPTION 'Exact Task and current revision/status required' USING ERRCODE='22023';
   END IF;
-  task_id:=(p_input->>'taskId')::uuid; revision:=(p_input->>'expectedRevision')::bigint;
+  v_task_id:=(p_input->>'taskId')::uuid; v_revision:=(p_input->>'expectedRevision')::bigint;
   IF p_command='personal.task.update' THEN
    IF (p_input-ARRAY['taskId','expectedRevision','expectedStatus','sentence','dueDate'])<>'{}'::jsonb
     OR jsonb_typeof(p_input->'sentence') IS DISTINCT FROM 'string'
@@ -363,7 +363,7 @@ BEGIN
     OR (jsonb_typeof(p_input->'dueDate')='string' AND p_input->>'dueDate' !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$') THEN
     RAISE EXCEPTION 'Exact Task edit required' USING ERRCODE='22023';
    END IF;
-   due_date:=(p_input->>'dueDate')::date;
+   v_due_date:=(p_input->>'dueDate')::date;
   ELSIF p_command='personal.task.set_completion' THEN
    IF (p_input-ARRAY['taskId','expectedRevision','expectedStatus','done'])<>'{}'::jsonb
     OR jsonb_typeof(p_input->'done') IS DISTINCT FROM 'boolean' THEN
@@ -380,7 +380,7 @@ BEGIN
    OR p_input->>'taskId' !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
    RAISE EXCEPTION 'Exact Task identity required' USING ERRCODE='22023';
   END IF;
-  task_id:=(p_input->>'taskId')::uuid;
+  v_task_id:=(p_input->>'taskId')::uuid;
  ELSIF p_command='personal.assignment.sent.read' THEN
   IF (p_input-ARRAY['limit','beforeId'])<>'{}'::jsonb OR NOT(p_input ?& ARRAY['limit','beforeId'])
    OR jsonb_typeof(p_input->'limit') IS DISTINCT FROM 'number' OR p_input->>'limit' !~ '^[0-9]{1,3}$'
@@ -401,13 +401,13 @@ BEGIN
     RAISE EXCEPTION 'Exact Course identities required' USING ERRCODE='22023';
    END IF;
   END LOOP;
-  course_operation:=p_input->>'operation';course_id:=(p_input->>'courseId')::uuid;
-  unit_id:=(p_input->>'unitId')::uuid;course_revision:=(p_input->>'revisionId')::uuid;course_reference:=p_input->>'reference';
+  course_operation:=p_input->>'operation';v_course_id:=(p_input->>'courseId')::uuid;
+  v_unit_id:=(p_input->>'unitId')::uuid;course_revision:=(p_input->>'revisionId')::uuid;course_reference:=p_input->>'reference';
   IF course_operation NOT IN ('catalog','course_title_read','unit_title_read','unit_outline_read','course_material_read',
    'unit_material_read','composition_read','pending_proposals_read','revision_history_read','revision_compare')
-   OR ((course_operation='catalog') IS DISTINCT FROM (course_id IS NULL))
-   OR (course_operation IN ('unit_title_read','unit_material_read') AND unit_id IS NULL)
-   OR (course_operation NOT IN ('unit_title_read','unit_material_read','revision_history_read','revision_compare') AND unit_id IS NOT NULL)
+   OR ((course_operation='catalog') IS DISTINCT FROM (v_course_id IS NULL))
+   OR (course_operation IN ('unit_title_read','unit_material_read') AND v_unit_id IS NULL)
+   OR (course_operation NOT IN ('unit_title_read','unit_material_read','revision_history_read','revision_compare') AND v_unit_id IS NOT NULL)
    OR (course_operation='revision_compare' AND (course_revision IS NULL OR course_reference IS NULL))
    OR (course_operation<>'revision_compare' AND (course_revision IS NOT NULL OR course_reference IS NOT NULL)) THEN
    RAISE EXCEPTION 'Exact Course operation and target required' USING ERRCODE='22023';
@@ -453,7 +453,7 @@ BEGIN
    OR coalesce(length(btrim(p_input->>'relationship')),0)>150 THEN
    RAISE EXCEPTION 'Exact household member input required' USING ERRCODE='22023';
   END IF;
-  current_household:=(p_input->>'householdId')::uuid; member_id:=(p_input->>'memberId')::uuid;
+  current_household:=(p_input->>'householdId')::uuid; v_member_id:=(p_input->>'memberId')::uuid;
  END IF;
  SELECT * INTO STRICT ctx FROM atlas.resolve_practitioner_assistance_operation_v1(p_token_hash,p_grant,p_command);
  IF ctx.account_person_id IS DISTINCT FROM p_expected_account_person THEN
@@ -506,7 +506,7 @@ BEGIN
   -- The native creation core stores the task OWNER, not a human actor.
   -- Actual delegated actor is recorded by this same-transaction invocation.
   response:=atlas.create_atlas_task_initial_details_operation_core_v1(
-   ctx.account_user_id,ctx.account_principal_id,p_input->>'sentence',due_date,
+   ctx.account_user_id,ctx.account_principal_id,p_input->>'sentence',v_due_date,
    'practitioner:'||p_grant::text||':'||p_request_id::text,p_input->>'details');
   IF coalesce((response->>'ok')::boolean,false) IS NOT TRUE OR jsonb_typeof(response->'task') IS DISTINCT FROM 'object'
    OR NOT EXISTS(SELECT 1 FROM atlas.task_entries t WHERE t.id=(response->'task'->>'id')::uuid
@@ -516,11 +516,11 @@ BEGIN
   END IF;
  WHEN 'personal.task.read' THEN
   -- Account scope is not permission to disclose another owner's shared Task.
-  IF NOT EXISTS(SELECT 1 FROM atlas.task_entries t WHERE t.id=task_id
+  IF NOT EXISTS(SELECT 1 FROM atlas.task_entries t WHERE t.id=v_task_id
    AND t.owner_user_id=ctx.account_user_id AND t.principal_id=ctx.account_principal_id) THEN
    RAISE EXCEPTION 'Owned Task unavailable' USING ERRCODE='42501';
   END IF;
-  response:=atlas.read_personal_task_text_date_operation_core_v1(ctx.account_user_id,ctx.account_principal_id,task_id);
+  response:=atlas.read_personal_task_text_date_operation_core_v1(ctx.account_user_id,ctx.account_principal_id,v_task_id);
   IF response IS NULL OR jsonb_typeof(response) IS DISTINCT FROM 'object' THEN
    RAISE EXCEPTION 'Canonical Task receipt unavailable' USING ERRCODE='PT409';
   END IF;
@@ -540,29 +540,29 @@ BEGIN
    AND t.owner_user_id=ctx.account_user_id AND t.principal_id=ctx.account_principal_id);
   response:=jsonb_set(response,'{items}',filtered)||jsonb_build_object('ok',true,'ownedOriginalsOnly',true);
  WHEN 'personal.task.update','personal.task.set_completion','personal.task.remove' THEN
-  SELECT * INTO original FROM atlas.task_entries t WHERE t.id=task_id
+  SELECT * INTO original FROM atlas.task_entries t WHERE t.id=v_task_id
    AND t.owner_user_id=ctx.account_user_id AND t.principal_id=ctx.account_principal_id FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'Owned Task unavailable' USING ERRCODE='42501'; END IF;
-  IF original.amendment_revision IS DISTINCT FROM revision OR original.status IS DISTINCT FROM p_input->>'expectedStatus' THEN
+  IF original.amendment_revision IS DISTINCT FROM v_revision OR original.status IS DISTINCT FROM p_input->>'expectedStatus' THEN
    RAISE EXCEPTION 'Task changed; read again' USING ERRCODE='PT409';
   END IF;
   -- Do not attribute shared Work events or another Person's completion
   -- to the owner. Shared operations need their actor-aware native contract.
-  IF original.archived_at IS NOT NULL OR EXISTS(SELECT 1 FROM atlas.personal_task_assignment_revisions_v1 x WHERE x.task_id=task_id) THEN
+  IF original.archived_at IS NOT NULL OR EXISTS(SELECT 1 FROM atlas.personal_task_assignment_revisions_v1 x WHERE x.task_id=v_task_id) THEN
    RAISE EXCEPTION 'Shared or archived Task requires its own governed operation' USING ERRCODE='42501';
   END IF;
   IF p_command='personal.task.update' THEN
-   response:=atlas.amend_personal_task_text_date_operation_core_v1(ctx.account_user_id,ctx.account_principal_id,task_id,revision,p_input->>'sentence',due_date);
-   IF response->>'taskId' IS DISTINCT FROM task_id::text THEN RAISE EXCEPTION 'Task edit receipt unavailable' USING ERRCODE='PT409'; END IF;
+   response:=atlas.amend_personal_task_text_date_operation_core_v1(ctx.account_user_id,ctx.account_principal_id,v_task_id,v_revision,p_input->>'sentence',v_due_date);
+   IF response->>'taskId' IS DISTINCT FROM v_task_id::text THEN RAISE EXCEPTION 'Task edit receipt unavailable' USING ERRCODE='PT409'; END IF;
   ELSIF p_command='personal.task.set_completion' THEN
-   response:=atlas.set_atlas_task_done_operation_core_v1(ctx.account_user_id,ctx.account_principal_id,task_id,desired_done);
-   IF response->'task'->>'id' IS DISTINCT FROM task_id::text
+   response:=atlas.set_atlas_task_done_operation_core_v1(ctx.account_user_id,ctx.account_principal_id,v_task_id,desired_done);
+   IF response->'task'->>'id' IS DISTINCT FROM v_task_id::text
     OR response->'task'->>'status' IS DISTINCT FROM CASE WHEN desired_done THEN 'done' ELSE 'open' END THEN
     RAISE EXCEPTION 'Task completion receipt unavailable' USING ERRCODE='PT409';
    END IF;
   ELSE
-   response:=atlas.delete_unlinked_personal_task_operation_core_v1(ctx.account_user_id,ctx.account_principal_id,task_id);
-   IF response->>'deletedTaskId' IS DISTINCT FROM task_id::text OR EXISTS(SELECT 1 FROM atlas.task_entries t WHERE t.id=task_id) THEN
+   response:=atlas.delete_unlinked_personal_task_operation_core_v1(ctx.account_user_id,ctx.account_principal_id,v_task_id);
+   IF response->>'deletedTaskId' IS DISTINCT FROM v_task_id::text OR EXISTS(SELECT 1 FROM atlas.task_entries t WHERE t.id=v_task_id) THEN
     RAISE EXCEPTION 'Task removal receipt unavailable' USING ERRCODE='PT409';
    END IF;
   END IF;
@@ -579,18 +579,18 @@ BEGIN
    RAISE EXCEPTION 'Selected Household changed' USING ERRCODE='42501';
   END IF;
   -- Never modify the identity of an independently connected Person.
-  IF member_id IS NOT NULL THEN
-   PERFORM 1 FROM atlas.household_members m WHERE m.id=member_id AND m.household_id=current_household
+  IF v_member_id IS NOT NULL THEN
+   PERFORM 1 FROM atlas.household_members m WHERE m.id=v_member_id AND m.household_id=current_household
     AND m.active AND m.person_id IS NULL AND m.user_id IS NULL AND m.household_role IS DISTINCT FROM 'principal' FOR UPDATE;
-   IF NOT FOUND OR EXISTS(SELECT 1 FROM atlas.household_member_identity_links l WHERE l.household_member_id=member_id AND l.link_state='active') THEN
+   IF NOT FOUND OR EXISTS(SELECT 1 FROM atlas.household_member_identity_links l WHERE l.household_member_id=v_member_id AND l.link_state='active') THEN
     RAISE EXCEPTION 'Unlinked display member required' USING ERRCODE='42501';
    END IF;
   END IF;
   response:=atlas.personal_household_upsert_member_operation_core_v1(ctx.account_user_id,
-   jsonb_build_object('memberId',member_id,'displayName',p_input->>'displayName','relationship',p_input->>'relationship',
+   jsonb_build_object('memberId',v_member_id,'displayName',p_input->>'displayName','relationship',p_input->>'relationship',
     'requestKey','practitioner:'||p_grant::text||':'||p_request_id::text),current_household);
   IF coalesce((response->>'ok')::boolean,false) IS NOT TRUE OR jsonb_typeof(response->'member') IS DISTINCT FROM 'object'
-   OR (member_id IS NOT NULL AND response->'member'->>'id' IS DISTINCT FROM member_id::text)
+   OR (v_member_id IS NOT NULL AND response->'member'->>'id' IS DISTINCT FROM v_member_id::text)
    OR NOT EXISTS(SELECT 1 FROM atlas.household_members m WHERE m.id=(response->'member'->>'id')::uuid AND m.household_id=current_household) THEN
    RAISE EXCEPTION 'Household member receipt unavailable' USING ERRCODE='PT409';
   END IF;
@@ -601,10 +601,10 @@ BEGIN
  WHEN 'personal.assignment.read' THEN
   -- The entrusted account's original only; an incoming shared Task does not
   -- expand consent into another owner's notebook.
-  IF NOT EXISTS(SELECT 1 FROM atlas.task_entries t WHERE t.id=task_id AND t.owner_user_id=ctx.account_user_id AND t.principal_id=ctx.account_principal_id) THEN
+  IF NOT EXISTS(SELECT 1 FROM atlas.task_entries t WHERE t.id=v_task_id AND t.owner_user_id=ctx.account_user_id AND t.principal_id=ctx.account_principal_id) THEN
    RAISE EXCEPTION 'Owned original unavailable' USING ERRCODE='42501'; END IF;
-  response:=atlas.read_personal_task_assignment_operation_core_v1(ctx.account_user_id,ctx.account_principal_id,task_id);
-  IF response->>'taskId' IS DISTINCT FROM task_id::text OR response->>'ownerPersonId' IS DISTINCT FROM ctx.account_person_id::text
+  response:=atlas.read_personal_task_assignment_operation_core_v1(ctx.account_user_id,ctx.account_principal_id,v_task_id);
+  IF response->>'taskId' IS DISTINCT FROM v_task_id::text OR response->>'ownerPersonId' IS DISTINCT FROM ctx.account_person_id::text
    OR response->>'actorPersonId' IS DISTINCT FROM ctx.account_person_id::text OR response->>'isOriginalOwner' IS DISTINCT FROM 'true' THEN
    RAISE EXCEPTION 'Assignment read receipt unavailable' USING ERRCODE='PT409'; END IF;
  WHEN 'personal.assignment.sent.read' THEN
@@ -621,15 +621,15 @@ BEGIN
      AND c.created_by_person_entity_id=ctx.account_person_id AND c.ledger_id IS NULL);
    response:=jsonb_set(response,'{courses}',filtered);
   ELSE
-   course_id:=atlas.require_delegated_private_course_v1(course_id,ctx.account_person_id,false);
-   IF unit_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM atlas.teaching_course_units u WHERE u.unit_id=unit_id AND u.course_id=course_id) THEN
+   v_course_id:=atlas.require_delegated_private_course_v1(v_course_id,ctx.account_person_id,false);
+   IF v_unit_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM atlas.teaching_course_units u WHERE u.unit_id=v_unit_id AND u.course_id=v_course_id) THEN
     RAISE EXCEPTION 'Authorized Unit required' USING ERRCODE='42501'; END IF;
    IF course_operation='unit_material_read' THEN
-    response:=atlas.private_course_unit_read_operation_core_v1(course_id,unit_id);
+    response:=atlas.private_course_unit_read_operation_core_v1(v_course_id,v_unit_id);
    ELSE
-    response:=atlas.private_course_management_read_core_v1(course_id,course_operation,unit_id,course_revision,course_reference);
+    response:=atlas.private_course_management_read_core_v1(v_course_id,course_operation,v_unit_id,course_revision,course_reference);
    END IF;
-   IF response->>'courseId' IS DISTINCT FROM course_id::text THEN RAISE EXCEPTION 'Course read receipt unavailable' USING ERRCODE='PT409'; END IF;
+   IF response->>'courseId' IS DISTINCT FROM v_course_id::text THEN RAISE EXCEPTION 'Course read receipt unavailable' USING ERRCODE='PT409'; END IF;
   END IF;
   IF jsonb_typeof(response) IS DISTINCT FROM 'object' THEN RAISE EXCEPTION 'Course source unavailable' USING ERRCODE='PT409'; END IF;
   response:=response||jsonb_build_object('ok',true);
