@@ -1,4 +1,14 @@
 BEGIN;
+-- Account-local preparation, not direct Foundry workspace access.
+-- A proposal is held in the existing command invocation; only the signed
+-- recipient can adopt it into their own native Foundry evidence history.
+INSERT INTO atlas.agent_command_definitions
+ (command_key,command_version,label,scope_kind,execution_class,confirmation_requirement,handler_key,status,input_contract,target_contract,metadata)
+VALUES ('personal.onboarding.evidence.prepare',1,'Prepare source material for my review','personal','prepare','none',
+ 'personal.onboarding.evidence.prepare.v1','active',
+ '{"action":"execute","contractVersion":"atlas_delegated_command_transport_v1","additionalProperties":false}'::jsonb,
+ '{"kind":"principal","required":[]}'::jsonb,
+ '{"receipt":"atlas_practitioner_evidence_proposal_v1","authority":"account_owner_practitioner_assistance_v1"}'::jsonb);
 -- Held candidate: account-owner consent for an existing practitioner carrier.
 -- No real identities, no data seeds, no credentials, no replacement of owner anchor.
 -- Operational invocation is a separate acceptance gate. These routines establish
@@ -7,6 +17,7 @@ BEGIN;
 CREATE FUNCTION atlas.practitioner_assistance_profile_v1()
 RETURNS text[] LANGUAGE sql IMMUTABLE SET search_path TO 'pg_catalog' AS $$
  SELECT ARRAY[
+  'personal.onboarding.evidence.prepare',
   'personal.assignment.people.read','personal.assignment.read','personal.assignment.sent.read',
   'personal.household.members.read','personal.household.member.upsert',
   'personal.task.create','personal.task.read','personal.task.remove','personal.task.search',
@@ -282,7 +293,7 @@ CREATE FUNCTION atlas.practitioner_assistance_implemented_commands_v1()
 RETURNS text[] LANGUAGE sql IMMUTABLE SET search_path TO 'pg_catalog' AS $$
  SELECT ARRAY['personal.task.create','personal.task.read','personal.task.search','personal.task.update',
   'personal.task.set_completion','personal.task.remove','personal.household.members.read',
-  'personal.household.member.upsert','teaching.private.course.catalog']::text[];
+  'personal.household.member.upsert','teaching.private.course.catalog','personal.onboarding.evidence.prepare']::text[];
 $$;
 
 CREATE FUNCTION public.execute_practitioner_assistance_service_v1(
@@ -292,7 +303,7 @@ DECLARE ctx record; inv atlas.agent_command_invocations%ROWTYPE; cred uuid;
   k text; target jsonb; authority jsonb; provenance jsonb; response jsonb;
   begin_result jsonb; completion_result jsonb; task_id uuid; due_date date;
   original atlas.task_entries%ROWTYPE; revision bigint; desired_done boolean; filtered jsonb;
-  current_household uuid; member_id uuid;
+  current_household uuid; member_id uuid; piece jsonb;
 BEGIN
  IF p_request_id IS NULL OR p_expected_account_person IS NULL OR p_command IS NULL
  OR NOT (p_command=ANY(atlas.practitioner_assistance_implemented_commands_v1()))
@@ -359,6 +370,32 @@ BEGIN
   ELSIF (p_input-ARRAY['taskId','expectedRevision','expectedStatus'])<>'{}'::jsonb THEN
    RAISE EXCEPTION 'Exact Task removal required' USING ERRCODE='22023';
   END IF;
+ ELSIF p_command='personal.onboarding.evidence.prepare' THEN
+  IF (p_input-ARRAY['title','sourceRef','originalAuthor','originalText','segments'])<>'{}'::jsonb
+   OR NOT(p_input ?& ARRAY['title','sourceRef','originalAuthor','originalText','segments'])
+   OR jsonb_typeof(p_input->'title') IS DISTINCT FROM 'string'
+   OR length(btrim(p_input->>'title')) NOT BETWEEN 1 AND 150
+   OR jsonb_typeof(p_input->'sourceRef') IS DISTINCT FROM 'string'
+   OR length(btrim(p_input->>'sourceRef')) NOT BETWEEN 1 AND 1000
+   OR jsonb_typeof(p_input->'originalAuthor') NOT IN ('string','null')
+   OR coalesce(length(btrim(p_input->>'originalAuthor')),0)>150
+   OR jsonb_typeof(p_input->'originalText') IS DISTINCT FROM 'string'
+   OR length(btrim(p_input->>'originalText'))<1 OR length(p_input->>'originalText')>18000
+   OR jsonb_typeof(p_input->'segments') IS DISTINCT FROM 'array' THEN
+   RAISE EXCEPTION 'Exact attributed source material required' USING ERRCODE='22023';
+  END IF;
+  IF jsonb_array_length(p_input->'segments') NOT BETWEEN 1 AND 24 THEN
+   RAISE EXCEPTION 'Between 1 and 24 source segments required' USING ERRCODE='22023';
+  END IF;
+  FOR piece IN SELECT value FROM jsonb_array_elements(p_input->'segments') LOOP
+   IF jsonb_typeof(piece) IS DISTINCT FROM 'object' OR (piece-ARRAY['text','kind'])<>'{}'::jsonb
+    OR jsonb_typeof(piece->'text') IS DISTINCT FROM 'string'
+    OR length(btrim(piece->>'text'))<1 OR length(piece->>'text')>4000
+    OR strpos(p_input->>'originalText',piece->>'text')=0
+    OR coalesce(piece->>'kind','') NOT IN ('place','recurrence','commercial','operating_instruction','work','observation','relationship','unresolved') THEN
+    RAISE EXCEPTION 'Segments must quote original source; suggested kinds only' USING ERRCODE='22023';
+   END IF;
+  END LOOP;
  ELSIF p_command IN ('personal.household.members.read','teaching.private.course.catalog') THEN
   IF p_input<>'{}'::jsonb THEN RAISE EXCEPTION 'Empty read input required' USING ERRCODE='22023'; END IF;
  ELSIF p_command='personal.household.member.upsert' THEN
@@ -515,6 +552,14 @@ BEGIN
    OR NOT EXISTS(SELECT 1 FROM atlas.household_members m WHERE m.id=(response->'member'->>'id')::uuid AND m.household_id=current_household) THEN
    RAISE EXCEPTION 'Household member receipt unavailable' USING ERRCODE='PT409';
   END IF;
+ WHEN 'personal.onboarding.evidence.prepare' THEN
+  -- No workspace query, source-custody grant or canonical Foundry mutation.
+  -- The actual input and practitioner identity are held in the existing
+  -- invocation and append-only command_requested event. The recipient
+  -- decides independently whether to capture the source as evidence.
+  response:=jsonb_build_object('ok',true,'contractVersion','atlas_practitioner_evidence_proposal_v1',
+   'proposalId',inv.id,'title',p_input->>'title','state','prepared_for_owner_review',
+   'canonicalMutation',false,'foundryAccess',false);
  WHEN 'teaching.private.course.catalog' THEN
   response:=atlas.private_course_catalog_operation_core_v1(ctx.account_person_id);
   IF jsonb_typeof(response->'courses') IS DISTINCT FROM 'array' THEN
@@ -543,5 +588,88 @@ REVOKE ALL ON FUNCTION public.execute_practitioner_assistance_service_v1(text,uu
  FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.execute_practitioner_assistance_service_v1(text,uuid,uuid,text,uuid,jsonb)
  TO service_role;
+
+
+-- Recipient-owned review of previously entrusted material. The review survives
+-- revocation: revocation stops new practitioner work, not the owner's access
+-- to already-delivered source material. No other account may inspect it.
+CREATE FUNCTION public.list_practitioner_evidence_proposals_self_api_v1()
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
+DECLARE owner_id uuid:=atlas.practitioner_assistance_owner_v1(); items jsonb;
+BEGIN
+ SELECT coalesce(jsonb_agg(jsonb_build_object(
+  'proposalId',i.id,'preparedAt',i.completed_at,'source',i.input,
+  'practitionerPersonId',e.evidence->'practitionerAssistance'->>'practitionerPersonId',
+  'adoptedWorkspaceId',f.workspace_id,'adoptedEntryId',f.event_id
+ ) ORDER BY i.completed_at DESC,i.id),'[]'::jsonb)
+ INTO items FROM (
+  SELECT * FROM atlas.agent_command_invocations
+  WHERE principal_id=owner_id AND command_key='personal.onboarding.evidence.prepare'
+   AND command_version=1 AND invocation_state='succeeded'
+   AND result->>'contractVersion'='atlas_practitioner_evidence_proposal_v1'
+  ORDER BY completed_at DESC,id LIMIT 80
+ ) i JOIN atlas.delegated_agent_authorizations a ON a.id=i.authorization_id AND a.principal_id=owner_id
+  AND a.basis->>'practitionerAssistanceProfile'='account_onboarding_v1'
+ JOIN atlas.agent_command_invocation_events e ON e.invocation_id=i.id AND e.event_kind='command_requested'
+  AND e.evidence->'practitionerAssistance'->>'accountGrantId'=a.id::text
+ LEFT JOIN foundry.events f ON f.event_id='foundry-reality-intake-'||i.id::text
+  AND EXISTS(SELECT 1 FROM foundry.workspace_authority_registry_v1 w WHERE w.workspace_id=f.workspace_id AND w.owner_principal_id=owner_id)
+ WHERE e.evidence->'practitionerAssistance'->>'accountPrincipalId'=owner_id::text;
+ RETURN jsonb_build_object('contractVersion','atlas_practitioner_evidence_proposals_v1','items',items);
+END;
+$$;
+
+-- An actual signed owner chooses the existing workspace. Native signed
+-- capture records the human who accepted this evidence, not a fabricated
+-- practitioner Auth session. Preserve the exact original text, attribution
+-- as supplied (not verified authorship), and immutable proposal reference.
+CREATE FUNCTION public.adopt_practitioner_evidence_proposal_self_api_v1(p_proposal uuid,p_workspace text)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
+DECLARE owner_id uuid:=atlas.practitioner_assistance_owner_v1(); i atlas.agent_command_invocations%ROWTYPE;
+ provenance jsonb; original_text text; receipt jsonb;
+BEGIN
+ IF p_proposal IS NULL OR p_workspace IS NULL OR length(p_workspace)>180 THEN
+  RAISE EXCEPTION 'Exact proposal and workspace required' USING ERRCODE='22023';
+ END IF;
+ SELECT inv.* INTO i FROM atlas.agent_command_invocations inv
+ JOIN atlas.delegated_agent_authorizations a ON a.id=inv.authorization_id AND a.principal_id=owner_id
+ WHERE inv.id=p_proposal AND inv.principal_id=owner_id AND inv.command_key='personal.onboarding.evidence.prepare'
+  AND inv.command_version=1 AND inv.invocation_state='succeeded'
+  AND inv.result->>'contractVersion'='atlas_practitioner_evidence_proposal_v1'
+  AND a.basis->>'practitionerAssistanceProfile'='account_onboarding_v1';
+ IF NOT FOUND THEN RAISE EXCEPTION 'Prepared evidence unavailable' USING ERRCODE='42501'; END IF;
+ SELECT e.evidence->'practitionerAssistance' INTO STRICT provenance
+ FROM atlas.agent_command_invocation_events e WHERE e.invocation_id=i.id AND e.event_kind='command_requested'
+  AND e.evidence->'practitionerAssistance'->>'accountPrincipalId'=owner_id::text
+  AND e.evidence->'practitionerAssistance'->>'accountGrantId'=i.authorization_id::text;
+ IF NOT EXISTS(SELECT 1 FROM foundry.workspace_authority_registry_v1 w
+  WHERE w.workspace_id=p_workspace AND w.owner_principal_id=owner_id AND w.revoked_at IS NULL
+  AND w.suspended_at IS NULL AND w.custody_review_state NOT IN ('revoked','suspended')) THEN
+  RAISE EXCEPTION 'Owned active workspace required' USING ERRCODE='42501';
+ END IF;
+ original_text:='Practitioner-prepared source; accepted for unresolved evidence by signed workspace owner.'
+  || E'\nProposal: '||i.id::text||E'\nPractitioner Person: '||(provenance->>'practitionerPersonId')
+  ||E'\nTitle: '||(i.input->>'title')||E'\nSource reference: '||(i.input->>'sourceRef')
+  ||E'\nAttributed original author (as supplied): '||coalesce(i.input->>'originalAuthor','Unspecified')
+  ||E'\n\nOriginal text follows verbatim:\n'||(i.input->>'originalText');
+ receipt:=atlas.capture_foundry_reality_input_self_api_v1(p_workspace,i.id,original_text,
+  i.input->'segments','authorized_source_reference',NULL);
+ IF coalesce((receipt->>'ok')::boolean,false) IS NOT TRUE
+  OR receipt->>'workspaceId' IS DISTINCT FROM p_workspace
+  OR receipt->>'entryId' IS DISTINCT FROM ('foundry-reality-intake-'||i.id::text)
+  OR NOT EXISTS(SELECT 1 FROM foundry.events f WHERE f.workspace_id=p_workspace
+   AND f.event_id=receipt->>'entryId' AND f.envelope->'payload'->>'original_text'=original_text
+   AND f.envelope->'payload'->>'author_principal_id'=owner_id::text) THEN
+  RAISE EXCEPTION 'Native evidence receipt unavailable' USING ERRCODE='PT409';
+ END IF;
+ RETURN jsonb_build_object('contractVersion','atlas_practitioner_evidence_adoption_v1','proposalId',i.id,
+  'workspaceId',p_workspace,'entryId',receipt->>'entryId','replayed',receipt->'replayed',
+  'canonicalMutation',false,'foundryAccess',false);
+END;
+$$;
+REVOKE ALL ON FUNCTION public.list_practitioner_evidence_proposals_self_api_v1(),
+ public.adopt_practitioner_evidence_proposal_self_api_v1(uuid,text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.list_practitioner_evidence_proposals_self_api_v1(),
+ public.adopt_practitioner_evidence_proposal_self_api_v1(uuid,text) TO authenticated;
 
 COMMIT;
