@@ -4965,6 +4965,11 @@ if [ "$signed_los_domos_preparation" = true ]; then
   [[ "$database_url" =~ ^postgresql://postgres:postgres@127[.]0[.]0[.]1:[0-9]+/postgres$ ]]
   test "$(psql "$database_url" -X -Atqc 'select count(*) from auth.users')" = 0
   python3 "$repo_root/scripts/prepare-los-domos-clone-only.py" --pilot "$los_domos_root" --identity "$repo_root/los-domos-identity" --composition "$candidate_migration" --postconditions "$candidate_validation" --verify
+  # The schema-only snapshot omits installed command registry data. Rebuild only exact source-owned configuration, not user data.
+  phase="Los Domos exact installed command catalog fixture"
+  python3 "$repo_root/scripts/prepare-los-domos-clone-only.py" --pilot "$los_domos_root" --identity "$repo_root/los-domos-identity" --composition "$candidate_migration" --postconditions "$candidate_validation" --verify --catalog-fixture "$artifacts_dir/los-domos-command-catalog.sql"
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$artifacts_dir/los-domos-command-catalog.sql" >"$artifacts_dir/los-domos-command-catalog.log" 2>&1
+  phase="Los Domos focused signed preparation prerequisite fixture"
   psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$los_domos_root/validation/fixtures/20261023142430_shared_existing_person_new_auth_claim_v1.sql" >"$artifacts_dir/los-domos-fixture.log" 2>&1
   phase="Los Domos fictional signed admission prerequisite"
   (cd "$project_dir"; python3 "$los_domos_root/candidates/shared_atlas_pilot_integrated_acceptance_v1/signed_probe.py" --principal-practitioner --db-url "$database_url" --output "$artifacts_dir/los-domos-admission.txt") >"$artifacts_dir/los-domos-admission.log" 2>&1
