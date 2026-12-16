@@ -295,7 +295,7 @@ def main():
     deny_write(removal,"42501")
     signed={"p_course":new_course,"p_request":removal["p_request"],"p_base_revision":1,"p_members":[]}
     rpc("shared_teaching_confirm_composition_removal_self_v1",signed,"outsider",403)
-    rpc("shared_teaching_confirm_composition_removal_self_v1",signed)
+    rpc("shared_teaching_confirm_composition_removal_self_v1",signed,expected=204)
     check(srv(writer,removal)["receipt"]["members"]==[],"exact removal approval works for new Course")
     check(len(read("unit_outline_read",new_course)["units"])==2,"removal does not delete original Units")
     check(read("pending_proposals_read",new_course)["proposals"]==[],"pending proposal read")
