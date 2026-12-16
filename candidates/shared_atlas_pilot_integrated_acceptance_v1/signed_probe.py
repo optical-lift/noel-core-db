@@ -37,7 +37,7 @@ def expect_db_denial(db,q,code):
 def expect_rpc_denial(api,key,token,name,args,code):
  status,out=w.rpc(api,key,token,name,args)
  check(status>=400 and isinstance(out,dict) and out.get("code")==code,name+" expected "+code+"; status "+str(status))
-def run_institutional_pilot(db,api,key,signed,reviewer,reviewer_person):
+def run_institutional_pilot(db,api,key,signed,reviewer,reviewer_person,principal_practitioner=False):
  # Same actual signed sessions and restored schema as the passing connection test.
  # Owner is a fixture sponsor, not the new Ledger governor. Practitioner is
  # independent. The distinct existing no-seat fictional Person may practice
@@ -47,8 +47,9 @@ def run_institutional_pilot(db,api,key,signed,reviewer,reviewer_person):
  practitioner_token,practitioner_claims=c1.sign_in(api,key,"pilot-reviewer")
  check(practitioner_claims["sub"]==reviewer and practitioner_claims.get("session_id"),"Genuine assigned practitioner session required")
  check(sql(db,f"select count(*) from auth.sessions where id='{practitioner_claims['session_id']}'::uuid and user_id='{reviewer}'::uuid")=="1","Practitioner provider session absent")
- sql(db,f"""insert into atlas.implementation_practitioners(human_user_id,authorization_basis)
- values('{c1.NO_SEAT}','{{"fixture":"independent unassigned practitioner"}}');""")
+ if not principal_practitioner:
+  sql(db,f"""insert into atlas.implementation_practitioners(human_user_id,authorization_basis)
+  values('{c1.NO_SEAT}','{{"fixture":"independent unassigned practitioner"}}');""")
  sponsor=signed["owner"];foreign=signed["no-seat"];outsider=signed["outsider"]
  check(sql(db,f"select count(*) from reality.auth_person_bindings where auth_user_id='{c1.NO_SEAT}' and person_entity_id='{foreign_person}' and binding_state='active'")=="1","Unassigned practitioner fixture binding")
  subject=str(uuid.uuid4());claim=str(uuid.uuid4())
@@ -75,6 +76,22 @@ def run_institutional_pilot(db,api,key,signed,reviewer,reviewer_person):
  created=json.loads(sql(db,stmt));case=created["implementationCaseId"]
  check(created.get("state")=="awaiting_setup_human" and created.get("purchaseCreated") is False and created.get("ledgerCreated") is False,"Incorrect pending institutional case")
  check(json.loads(sql(db,stmt)).get("idempotent") is True,"Institutional approval replay failed")
+ if principal_practitioner:
+  check(sql(db,f"select atlas.institutional_pilot_case_practitioner_current_internal_v1('{case}','{reviewer}','{reviewer_person}')")=="t","Exact assigned Principal role")
+  check(sql(db,f"select atlas.institutional_pilot_case_practitioner_current_internal_v1('{uuid.uuid4()}','{reviewer}','{reviewer_person}')")=="f","No unrelated case role")
+  check(sql(db,f"select atlas.institutional_pilot_case_practitioner_current_internal_v1('{case}','{c1.NO_SEAT}','{foreign_person}')")=="f","Unassigned legacy practitioner has no case role")
+  check(sql(db,f"select count(*) from atlas.implementation_practitioners where human_user_id='{reviewer}' and status='active'")=="0","No global vendor authority for case Principal")
+  st,out=w.rpc(api,key,practitioner_token,"implementation_workbench_self_api_v2",{})
+  check(st==200 and isinstance(out,dict) and out.get("ok") is False,"Principal cannot enter legacy vendor workbench")
+  sql(db,f"""begin;
+  update atlas.implementation_case_participants set active=false,ended_at=now()
+  where implementation_case_id='{case}' and relationship_kind='practitioner';
+  do $test$ begin
+   if atlas.institutional_pilot_case_practitioner_current_internal_v1('{case}','{reviewer}','{reviewer_person}') then
+    raise exception 'Ended exact assignment unexpectedly current';
+   end if;
+  end; $test$; rollback;""")
+  print("PASS exact Principal case assignment, unrelated actor/case denial, legacy isolation and assignment withdrawal")
  expect_db_denial(db,proposal(approval,subject,"different-operations"),"23505")
  expect_db_denial(db,proposal(str(uuid.uuid4()),subject,"initial-operations"),"23505")
  read="read_institutional_pilot_sponsor_self_api_v1"
@@ -140,7 +157,7 @@ def run_institutional_pilot(db,api,key,signed,reviewer,reviewer_person):
  print("PASS signed institutional sponsor consent and exact held native onboarding; denial, replay, decline, legacy isolation, revocation and no authority grant")
 
 def main():
- p=argparse.ArgumentParser();p.add_argument("--db-url",required=True);p.add_argument("--output",required=True);a=p.parse_args()
+ p=argparse.ArgumentParser();p.add_argument("--db-url",required=True);p.add_argument("--output",required=True);p.add_argument("--principal-practitioner",action="store_true");a=p.parse_args()
  db=a.db_url
  check(bool(re.fullmatch(r"postgres(ql)?://[^@]+@127[.]0[.]0[.]1:[0-9]+/postgres",db)),"Local DB only")
  env={}
@@ -179,8 +196,6 @@ def main():
  insert into atlas.people(id,display_name,status) values('{reviewer_person}','Fictional Pilot Reviewer','active');
  insert into reality.auth_person_bindings(auth_user_id,person_entity_id,binding_state,binding_basis)
  values('{reviewer}','{reviewer_person}','active','{{"cloneFixture":true}}');
- insert into atlas.implementation_practitioners(human_user_id,authorization_basis)
- values('{reviewer}','{{"fixture":"canonical fictional practitioner"}}');
  insert into auth.users(id,aud,role,instance_id,email,encrypted_password,email_confirmed_at,created_at,updated_at,
  confirmation_token,recovery_token,email_change,email_change_token_new,email_change_token_current,phone_change,phone_change_token,reauthentication_token,
  raw_app_meta_data,raw_user_meta_data)
@@ -191,6 +206,30 @@ def main():
  values(gen_random_uuid(),'{address}','{applicant}',jsonb_build_object('sub','{applicant}','email','{address}'),'email',now(),now());
  notify pgrst,'reload schema';
  """)
+ if a.principal_practitioner:
+  check(sql(db,"select to_regprocedure('atlas.institutional_pilot_case_practitioner_current_internal_v1(uuid,uuid,uuid)') is not null")=="t","Exact case role correction required")
+  reviewer_principal="e5200000-0000-4000-8000-000000000117"
+  # Fictional Principal established before case admission; independent vendor
+  # reviews first-time identity under the original unchanged admission path.
+  sql(db,f"""
+  insert into atlas.person_auth_credentials(person_id,credential_kind,auth_user_id,status,provenance)
+  values('{reviewer_person}','supabase_auth_user','{reviewer}','active','{{"cloneFixture":true}}');
+  insert into atlas.principals(id,user_id,person_id,stable_key,name,status)
+  values('{reviewer_principal}','{reviewer}','{reviewer_person}','fictional-pilot-preparation-principal','Fictional pilot practitioner','active');
+  insert into atlas.personal_atlas_access_grants(principal_id,grant_kind,basis)
+  select '{reviewer_principal}','disposable_test','{{"cloneOnly":true}}'
+  where not exists(select 1 from atlas.personal_atlas_access_grants where principal_id='{reviewer_principal}');
+  insert into personal.atlases(person_entity_id,atlas_state,native)
+  select '{reviewer_person}','active',true where not exists(select 1 from personal.atlases where person_entity_id='{reviewer_person}');
+  insert into atlas.implementation_practitioners(human_user_id,authorization_basis)
+  values('{c1.NO_SEAT}','{{"fixture":"independent identity reviewer and unassigned institutional practitioner"}}');
+  """)
+  expect_db_denial(db,f"insert into atlas.implementation_practitioners(human_user_id,authorization_basis) values('{reviewer}','{{}}')","23514")
+  identity_reviewer,identity_reviewer_person=c1.NO_SEAT,"e5200000-0000-4000-8000-000000000104"
+ else:
+  sql(db,f"""insert into atlas.implementation_practitioners(human_user_id,authorization_basis)
+  values('{reviewer}','{{"fixture":"canonical fictional practitioner"}}');""")
+  identity_reviewer,identity_reviewer_person=reviewer,reviewer_person
  recipient,claims=c1.sign_in(api,key,"pilot-new")
  check(claims["sub"]==applicant and claims.get("session_id"),"Actual recipient token required")
  check(sql(db,f"select count(*) from auth.sessions where id='{claims['session_id']}'::uuid and user_id='{applicant}'::uuid")=="1","Actual provider session missing")
@@ -203,7 +242,7 @@ def main():
  approval=str(uuid.uuid4())
  case=json.loads(sql(db,f"""select atlas.prepare_first_time_person_admission_internal_v1(
  '{approval}','clone-only:fictional-approval','clone-only:separate fictional identity',
- '{applicant}','Fictional Pilot Contractor','{reviewer}','{reviewer_person}',
+ '{applicant}','Fictional Pilot Contractor','{identity_reviewer}','{identity_reviewer_person}',
  'verified_video_call',now()+interval '1 day')"""))["caseId"]
  check(yes(api,key,recipient,discover,{}).get("admission",{}).get("caseId")==case,"Ordinary sign-in did not discover own case")
  check(yes(api,key,signed["outsider"],discover,{}).get("state")=="none","Foreign case disclosed")
@@ -237,6 +276,6 @@ def main():
  sql(db,f"delete from auth.sessions where id='{claims['session_id']}'::uuid")
  deny(api,key,recipient,next_conn,{})
  print("PASS genuine signed connection discovery, consent, replay, source denial and revoked session")
- run_institutional_pilot(db,api,key,signed,reviewer,reviewer_person)
+ run_institutional_pilot(db,api,key,signed,reviewer,reviewer_person,a.principal_practitioner)
  Path(a.output).write_text("PASS first-time identity and connection against EXISTING fictional Ledger; signed institutional consent and exact held native onboarding. NOT PROVEN: new Ledger activation, full indirect legacy privacy, browser, Work, production.\n")
 if __name__=="__main__":main()

@@ -487,4 +487,92 @@ REVOKE ALL ON FUNCTION public.enroll_pilot_preparation_self_api_v1(uuid,text,tim
 GRANT EXECUTE ON FUNCTION public.enroll_pilot_preparation_self_api_v1(uuid,text,timestamptz),
  public.decide_pilot_evidence_review_self_api_v1(uuid,text,uuid,text,text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.prepare_pilot_evidence_service_v1(text,uuid,uuid,text,uuid,jsonb) TO service_role;
+-- Current-schema role reconciliation. The legacy vendor credential and the
+-- Personal Atlas Principal credential remain mutually exclusive. The private
+-- source custodian may explicitly assign either existing canonical human to
+-- this exact pilot case; the assignment is not global vendor authority.
+CREATE FUNCTION atlas.institutional_pilot_practitioner_credential_mode_internal_v1(p_auth uuid,p_person uuid)
+RETURNS text LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path=''
+AS $fn$
+DECLARE principal_id uuid; legacy_current boolean;
+BEGIN
+ IF NOT atlas.institutional_pilot_actor_current_internal_v1(p_auth,p_person) THEN RETURN NULL; END IF;
+ legacy_current:=atlas.institutional_pilot_practitioner_current_internal_v1(p_auth,p_person);
+ SELECT p.id INTO principal_id FROM atlas.principals p
+ WHERE p.user_id=p_auth AND p.person_id=p_person AND p.status='active' FOR SHARE;
+ IF FOUND THEN
+  IF legacy_current OR EXISTS(SELECT 1 FROM atlas.implementation_practitioners p
+    WHERE p.human_user_id=p_auth AND p.status='active') OR
+    (SELECT count(*) FROM atlas.principals p WHERE p.user_id=p_auth AND p.status='active')<>1
+  THEN RETURN NULL; END IF;
+  RETURN 'principal';
+ END IF;
+ IF legacy_current AND NOT EXISTS(SELECT 1 FROM atlas.principals p
+     WHERE p.user_id=p_auth AND p.status='active') THEN RETURN 'vendor'; END IF;
+ RETURN NULL;
+END;
+$fn$;
+CREATE FUNCTION atlas.institutional_pilot_case_practitioner_current_internal_v1(p_case uuid,p_auth uuid,p_person uuid)
+RETURNS boolean LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path=''
+AS $fn$
+DECLARE c atlas.implementation_cases%ROWTYPE; credential_mode text;
+BEGIN
+ SELECT * INTO c FROM atlas.implementation_cases x
+ WHERE x.id=p_case AND x.case_origin='institutional_pilot'
+ AND x.pilot_practitioner_auth_id=p_auth AND x.pilot_practitioner_person_id=p_person FOR SHARE;
+ IF NOT FOUND THEN RETURN false; END IF;
+ credential_mode:=atlas.institutional_pilot_practitioner_credential_mode_internal_v1(p_auth,p_person);
+ IF credential_mode IS NULL THEN RETURN false; END IF;
+ PERFORM 1 FROM atlas.implementation_case_participants p
+ WHERE p.implementation_case_id=c.id AND p.relationship_kind='practitioner'
+ AND p.human_user_id=p_auth AND p.active AND p.ended_at IS NULL
+ AND p.basis->>'source'='institutional_pilot_admission_v1'
+ AND p.basis->>'approvalId'=c.pilot_approval_id::text
+ AND p.basis->>'personId'=p_person::text AND p.basis->>'credentialMode'=credential_mode FOR SHARE;
+ IF NOT FOUND THEN RETURN false; END IF;
+ RETURN (SELECT count(*) FROM atlas.implementation_case_participants p
+ WHERE p.implementation_case_id=c.id AND p.relationship_kind='practitioner'
+ AND p.active AND p.ended_at IS NULL)=1;
+END;
+$fn$;
+REVOKE ALL ON FUNCTION atlas.institutional_pilot_practitioner_credential_mode_internal_v1(uuid,uuid),atlas.institutional_pilot_case_practitioner_current_internal_v1(uuid,uuid,uuid)
+ FROM PUBLIC,anon,authenticated,service_role;
+-- Replace only the pinned held call sites. Preserve every existing function's
+-- identity, ownership, privileges and metadata; refuse any further source drift.
+DO $case_practitioner_patch$
+DECLARE x record; oid_value regprocedure; src text; body text; before_meta jsonb; after_meta jsonb; n integer;
+BEGIN
+ FOR x IN SELECT * FROM (VALUES
+  ('atlas.admit_institutional_pilot_case_internal_v1(uuid,text,uuid,text,text,uuid,uuid,uuid,uuid,timestamptz)','a457a5829323b3bd1d1fe6d588c52e7c','aa2a3948def872df21b6df3780f20e41',ARRAY['NOT atlas.institutional_pilot_practitioner_current_internal_v1(p_practitioner_auth,p_practitioner_person)','''personId'',p_practitioner_person));'],ARRAY['atlas.institutional_pilot_practitioner_credential_mode_internal_v1(p_practitioner_auth,p_practitioner_person) IS NULL','''personId'',p_practitioner_person,''credentialMode'',atlas.institutional_pilot_practitioner_credential_mode_internal_v1(p_practitioner_auth,p_practitioner_person)));']),
+  ('atlas.read_institutional_pilot_sponsor_internal_v1(uuid)','9d27dcc24ae4add65ced2be8eeb45861','96aef115396b0b222502cb0373c2d623',ARRAY['atlas.institutional_pilot_practitioner_current_internal_v1(v_case.pilot_practitioner_auth_id,v_case.pilot_practitioner_person_id)'],ARRAY['atlas.institutional_pilot_case_practitioner_current_internal_v1(v_case.id,v_case.pilot_practitioner_auth_id,v_case.pilot_practitioner_person_id)']),
+  ('atlas.respond_institutional_pilot_sponsor_internal_v1(uuid,text)','14e3ea892f41f9434caf9125531de9c9','7fb65bfe47696edf2a8f18e5d2e7e7fa',ARRAY['atlas.institutional_pilot_practitioner_current_internal_v1(v_case.pilot_practitioner_auth_id,v_case.pilot_practitioner_person_id)'],ARRAY['atlas.institutional_pilot_case_practitioner_current_internal_v1(v_case.id,v_case.pilot_practitioner_auth_id,v_case.pilot_practitioner_person_id)']),
+  ('atlas.institutional_pilot_native_case_actor_internal_v1(uuid)','187512a7f9df1e90f496db7da9453707','f16f5b65a98e5526c7940fe00f36c265',ARRAY['atlas.institutional_pilot_practitioner_current_internal_v1(v_actor,c.pilot_practitioner_person_id)'],ARRAY['atlas.institutional_pilot_case_practitioner_current_internal_v1(c.id,v_actor,c.pilot_practitioner_person_id)']),
+  ('atlas.pilot_activation_source_current_internal_v1(uuid,uuid)','42187553bf22fb011df00e8ea0e69691','c95e5eba8f9dd7e98e03340c327ee2a2',ARRAY['atlas.institutional_pilot_practitioner_current_internal_v1(c.pilot_practitioner_auth_id,c.pilot_practitioner_person_id)'],ARRAY['atlas.institutional_pilot_case_practitioner_current_internal_v1(c.id,c.pilot_practitioner_auth_id,c.pilot_practitioner_person_id)']),
+  ('atlas.prepare_reviewed_pilot_activation_internal_v1(uuid,uuid,uuid,text,uuid,text,uuid,text,uuid,text,text,timestamptz)','c5a11d5ef6f7861e743211450f414288','415a5e62b8173ba851035ce2e6242afc',ARRAY['atlas.institutional_pilot_practitioner_current_internal_v1(c.pilot_practitioner_auth_id,p_reviewer)'],ARRAY['atlas.institutional_pilot_case_practitioner_current_internal_v1(c.id,c.pilot_practitioner_auth_id,p_reviewer)']),
+  ('atlas.pilot_evidence_review_actor_context_internal_v1(uuid,text,uuid,uuid,boolean)','98cdcef17fdb3213df87c46356a7aee8','bc5ccece5104b9371fad63e20f470456',ARRAY['atlas.institutional_pilot_practitioner_current_internal_v1(c.pilot_practitioner_auth_id,c.pilot_practitioner_person_id)'],ARRAY['atlas.institutional_pilot_case_practitioner_current_internal_v1(c.id,c.pilot_practitioner_auth_id,c.pilot_practitioner_person_id)']),
+  ('public.read_pilot_preparation_self_api_v1(uuid,text)','12f68dbcab9cb1bec1d96d4d92430016','7f66b4810a59c8940ab42808db7fd126',ARRAY['''caseId'',p_case,''phase'',p_phase,''eligible'',eligible,''grants'',items,''approvalDelegated'',false);
+END;'],ARRAY['''caseId'',p_case,''phase'',p_phase,''eligible'',eligible,''grants'',items,''approvalDelegated'',false);
+EXCEPTION WHEN no_data_found OR too_many_rows THEN RAISE EXCEPTION ''Current exact owner carrier unavailable'' USING ERRCODE=''42501'';
+END;'])
+ ) AS p(signature,before_hash,after_hash,old_fragments,new_fragments)
+ LOOP
+  oid_value:=to_regprocedure(x.signature);
+  SELECT pg_get_functiondef(p.oid),p.prosrc,to_jsonb(p)-'prosrc'
+   INTO STRICT src,body,before_meta FROM pg_proc p WHERE p.oid=oid_value;
+  IF md5(body) IS DISTINCT FROM x.before_hash THEN RAISE EXCEPTION 'Pilot case role source drift: %',x.signature; END IF;
+  FOR n IN 1..cardinality(x.old_fragments) LOOP
+   IF (length(body)-length(replace(body,x.old_fragments[n],'')))/length(x.old_fragments[n])<>1
+   THEN RAISE EXCEPTION 'Pilot case role insertion point drift: %',x.signature; END IF;
+   body:=replace(body,x.old_fragments[n],x.new_fragments[n]);
+   src:=replace(src,x.old_fragments[n],x.new_fragments[n]);
+  END LOOP;
+  IF md5(body) IS DISTINCT FROM x.after_hash THEN RAISE EXCEPTION 'Pilot case role reconciliation drift: %',x.signature; END IF;
+  EXECUTE src;
+  SELECT to_jsonb(p)-'prosrc' INTO STRICT after_meta FROM pg_proc p WHERE p.oid=oid_value;
+  IF after_meta IS DISTINCT FROM before_meta OR (SELECT prosrc FROM pg_proc WHERE oid=oid_value) IS DISTINCT FROM body
+  THEN RAISE EXCEPTION 'Pilot case role wrapper changed: %',x.signature; END IF;
+ END LOOP;
+END;
+$case_practitioner_patch$;
+
 COMMIT;

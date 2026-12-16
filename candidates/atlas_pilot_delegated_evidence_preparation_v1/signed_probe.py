@@ -84,7 +84,12 @@ def main():
     api,key=auth.local_status()
     service=(local.get("SERVICE_ROLE_KEY") or local.get("SUPABASE_SERVICE_ROLE_KEY") or "").strip().strip('"')
     check(bool(service),"Local service role required")
-    sql=lambda q:auth.sql(db,q)
+    def sql(q):
+        result=subprocess.run(["psql",db,"-X","-A","-t","-v","ON_ERROR_STOP=1","-v","VERBOSITY=verbose","-c",q],capture_output=True,text=True)
+        if result.returncode:
+            match=re.search(r"\b(?:ERROR|FATAL):\s+([A-Z0-9]{5}):",result.stderr)
+            raise RuntimeError("Disposable SQL failed, SQLSTATE "+(match.group(1) if match else "unavailable"))
+        return result.stdout.strip()
     verify_fixture_users(sql)
     check(sql("select count(*) from atlas.delegated_agent_authorizations")=="0" and sql("select count(*) from atlas.delegated_agent_credentials")=="0" and sql("select count(*) from atlas.delegated_agent_carriers")=="0","Fresh disposable carrier custody required")
     check(sql("select count(*) from atlas.institutional_pilot_activation_reviews where activated_ledger_id is not null")=="1","Exact prior fictional activation required")
@@ -109,18 +114,13 @@ def main():
     def no(name,params,role,code="42501"):
         status,v=rpc(name,params,role)
         check(status>=400 and isinstance(v,dict) and v.get("code")==code,f"{name} expected {code}, HTTP {status}, SQL code {v.get('code') if isinstance(v,dict) else 'nonobject'}")
-    # Bind the already verified fixture practitioner to their own canonical
-    # Principal, never a fabricated Auth session. Only disposable fixture data.
-    principal=uid()
-    sql(f"""insert into atlas.principals(id,user_id,person_id,stable_key,name,status)
-    select '{principal}','{user}','{person}','fictional-pilot-preparation-principal','Fictional pilot practitioner','active'
-    where not exists(select 1 from atlas.principals where user_id='{user}' and status='active');""")
+    # The earlier witness assigned this already-existing Principal by exact
+    # case admission; do not create a new Principal or a second credential here.
+    check(sql(f"select atlas.institutional_pilot_case_practitioner_current_internal_v1('{cid}','{user}','{person}')")=="t","Exact current principal case role")
+    check(sql(f"select count(*) from atlas.implementation_practitioners where human_user_id='{user}' and status='active'")=="0","No legacy vendor credential")
     principal=str(uuid.UUID(sql(f"select id from atlas.principals where user_id='{user}' and person_id='{person}' and status='active'")))
-    sql(f"""insert into atlas.personal_atlas_access_grants(principal_id,grant_kind,basis)
-      select '{principal}','disposable_test','{{"cloneOnly":true}}' where not exists(select 1 from atlas.personal_atlas_access_grants where principal_id='{principal}');
-    insert into personal.atlases(person_entity_id,atlas_state,native) select '{person}','active',true
-      where not exists(select 1 from personal.atlases where person_entity_id='{person}');
-    insert into atlas.delegated_agent_carriers(stable_key,display_name,carrier_kind,provider_key,metadata)
+    check(sql(f"select count(*) from atlas.personal_atlas_access_grants where principal_id='{principal}' and state='active'")=="1","Existing active Personal Atlas fixture")
+    sql(f"""insert into atlas.delegated_agent_carriers(stable_key,display_name,carrier_kind,provider_key,metadata)
       values('chatgpt_atlas_private','Fictional private Atlas carrier','ai_agent','openai',
         jsonb_build_object('pluginId','plugin_asdk_app_sites_4c5c75d7fb808191a0f80e42ba2ce6e1','ownerPrincipalId','{principal}'));""")
     anchor=yes("shared_atlas_operational_connection_enroll_self_v1",{})["authorizationId"]
@@ -148,7 +148,9 @@ def main():
     check(yes(enroll,params)["grantId"]==grant,"Exact enrollment replay")
     check(yes(ctx_rpc,{"p_token_hash":digest},"service")==context_before,"Existing operational context unchanged")
     check(yes(accounts,{"p_token_hash":digest},"service")["items"]==[],"Account discovery unaffected")
-    check(yes(read,case_args,"outsider")["grants"]==[] and yes(read,dict(case_args,p_case=uid()),"outsider")["eligible"] is False,"No unrelated grant or case disclosure")
+    no(read,case_args,"outsider")
+    missing=yes(read,dict(case_args,p_case=uid()))
+    check(missing["grants"]==[] and missing["eligible"] is False,"No unrelated grant or case disclosure")
     check(yes(read,case_args)["grants"][0]["grantId"]==grant,"Signed exact grant readback")
     no(revoke,{"p_grant":grant},"owner");no(revoke,{"p_grant":grant},"outsider")
     prepare="prepare_pilot_evidence_service_v1";decide="decide_pilot_evidence_review_self_api_v1";submit="submit_pilot_evidence_review_self_api_v1"

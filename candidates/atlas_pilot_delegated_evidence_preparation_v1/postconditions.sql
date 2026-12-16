@@ -20,3 +20,21 @@ BEGIN
  THEN RAISE EXCEPTION 'Held source seeded grant or packet'; END IF;
 END;
 $proof$;
+
+-- The new case-scoped helpers must remain private. Preserve the canonical
+-- credential separation trigger on both legacy authority tables.
+DO $case_role_proof$
+DECLARE s text;
+BEGIN
+ FOREACH s IN ARRAY ARRAY['atlas.institutional_pilot_practitioner_credential_mode_internal_v1(uuid,uuid)','atlas.institutional_pilot_case_practitioner_current_internal_v1(uuid,uuid,uuid)']
+ LOOP
+  IF to_regprocedure(s) IS NULL OR has_function_privilege('anon',s,'EXECUTE')
+   OR has_function_privilege('authenticated',s,'EXECUTE') OR has_function_privilege('service_role',s,'EXECUTE')
+  THEN RAISE EXCEPTION 'Private case practitioner role ACL mismatch'; END IF;
+ END LOOP;
+ IF (SELECT count(*) FROM pg_trigger t WHERE t.tgfoid=to_regprocedure('atlas.enforce_practitioner_principal_identity_separation_v1()')
+  AND t.tgrelid IN ('atlas.principals'::regclass,'atlas.implementation_practitioners'::regclass)
+  AND t.tgenabled IN ('O','A') AND NOT t.tgisinternal)<>2
+ THEN RAISE EXCEPTION 'Legacy credential separation trigger missing'; END IF;
+END;
+$case_role_proof$;

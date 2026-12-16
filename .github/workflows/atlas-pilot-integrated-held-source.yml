@@ -109,7 +109,7 @@ jobs:
               assert parse_sql((root/name).read_text())
           src=(root/'candidate.sql').read_text()
           matches=list(re.finditer(r'CREATE(?: OR REPLACE)? FUNCTION (?:atlas|public)\.[a-z_0-9]+\s*\([\s\S]*?AS \$fn\$[\s\S]*?\$fn\$;',src,re.I))
-          assert len(matches)==11,len(matches)
+          assert len(matches)==13,len(matches)
           for m in matches:
               fn=m.group()
               if not re.search(r'LANGUAGE plpgsql',fn,re.I):continue
