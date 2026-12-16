@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'candidates/atlas_connected_person_assignment_operation_cores_v1/**'
+      - 'candidates/atlas_account_owner_practitioner_assistance_*'
       - '.github/workflows/connected-person-assignment-held-source.yml'
 permissions:
   contents: read
@@ -15,7 +16,7 @@ jobs:
       - name: Exact native and delegated source contract
         run: node --test candidates/atlas_connected_person_assignment_operation_cores_v1/source-contract.test.mjs
       - name: Compile genuine local signed acceptance driver
-        run: python3 -m py_compile candidates/atlas_connected_person_assignment_operation_cores_v1/signed_assignment_local.py
+        run: python3 -m py_compile candidates/atlas_connected_person_assignment_operation_cores_v1/signed_assignment_local.py candidates/atlas_account_owner_practitioner_assistance_signed_local.py
       - name: Parse held SQL using pinned PostgreSQL grammar
         run: |
           python3 -m pip install --disable-pip-version-check pglast==8.7
@@ -27,5 +28,9 @@ jobs:
               statements=parse_sql((root/name).read_text())
               assert statements, name
               print(f"PASS outer SQL grammar: {name}, {len(statements)} statements")
+          practitioner=Path("candidates/atlas_account_owner_practitioner_assistance_v1.sql")
+          statements=parse_sql(practitioner.read_text())
+          assert statements, practitioner
+          print(f"PASS outer SQL grammar: {practitioner.name}, {len(statements)} statements")
           print("Source checks only; no PostgreSQL execution or signed acceptance.")
           PY
