@@ -76,7 +76,7 @@ BEGIN
   'carrierId',p_carrier,'practitionerPersonId',c.practitioner_person_id,
   'practitionerName',c.practitioner_name,'profile','account_onboarding_v1',
   'consentableCommands',to_jsonb(atlas.practitioner_assistance_profile_v1()),
-  'fullProfileImplemented',false,
+  'fullProfileImplemented',true,
   'accountOwnerPrincipalId',owner_id,'grantsAccess',false);
 END;
 $$;
@@ -295,7 +295,7 @@ RETURNS text[] LANGUAGE sql IMMUTABLE SET search_path TO 'pg_catalog' AS $$
   'personal.task.set_completion','personal.task.remove','personal.household.members.read',
   'personal.household.member.upsert','teaching.private.course.catalog','personal.onboarding.evidence.prepare',
   'personal.assignment.people.read','personal.assignment.read','personal.assignment.sent.read',
-  'teaching.private.course.authoring.read']::text[];
+  'teaching.private.course.authoring.read','teaching.private.course.create','teaching.private.course.authoring.write']::text[];
 $$;
 
 CREATE FUNCTION public.execute_practitioner_assistance_service_v1(
@@ -307,6 +307,8 @@ DECLARE ctx record; inv atlas.agent_command_invocations%ROWTYPE; cred uuid;
   original atlas.task_entries%ROWTYPE; v_revision bigint; desired_done boolean; filtered jsonb;
   current_household uuid; v_member_id uuid; piece jsonb;
   v_course_id uuid; v_unit_id uuid; course_revision uuid; course_reference text; course_operation text;
+  course_expected_revision integer; course_payload jsonb; course_keys text[]; course_receipt jsonb;
+  practitioner_user uuid; course_unit atlas.teaching_course_units%ROWTYPE; unit_revision atlas.teaching_course_unit_revisions%ROWTYPE;
 BEGIN
  IF p_request_id IS NULL OR p_expected_account_person IS NULL OR p_command IS NULL
  OR NOT (p_command=ANY(atlas.practitioner_assistance_implemented_commands_v1()))
@@ -412,6 +414,68 @@ BEGIN
    OR (course_operation<>'revision_compare' AND (course_revision IS NOT NULL OR course_reference IS NOT NULL)) THEN
    RAISE EXCEPTION 'Exact Course operation and target required' USING ERRCODE='22023';
   END IF;
+ ELSIF p_command IN ('teaching.private.course.create','teaching.private.course.authoring.write') THEN
+  IF p_command='teaching.private.course.create' THEN
+   IF (p_input-'title')<>'{}'::jsonb OR jsonb_typeof(p_input->'title') IS DISTINCT FROM 'string' THEN
+    RAISE EXCEPTION 'Exact Course title required' USING ERRCODE='22023'; END IF;
+   course_operation:='course_create';course_payload:=p_input;
+  ELSE
+   IF (p_input-ARRAY['operation','courseId','unitId','expectedRevision','payload'])<>'{}'::jsonb
+    OR NOT(p_input ?& ARRAY['operation','courseId','unitId','expectedRevision','payload'])
+    OR jsonb_typeof(p_input->'operation') IS DISTINCT FROM 'string'
+    OR jsonb_typeof(p_input->'payload') IS DISTINCT FROM 'object'
+    OR jsonb_typeof(p_input->'courseId') NOT IN ('string','null')
+    OR jsonb_typeof(p_input->'unitId') NOT IN ('string','null')
+    OR jsonb_typeof(p_input->'expectedRevision') NOT IN ('number','null')
+    OR (p_input->>'courseId' IS NOT NULL AND p_input->>'courseId' !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
+    OR (p_input->>'unitId' IS NOT NULL AND p_input->>'unitId' !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
+    OR (p_input->>'expectedRevision' IS NOT NULL AND p_input->>'expectedRevision' !~ '^[0-9]{1,4}$')
+   THEN RAISE EXCEPTION 'Exact Course write required' USING ERRCODE='22023'; END IF;
+   course_operation:=p_input->>'operation';v_course_id:=(p_input->>'courseId')::uuid;
+   v_unit_id:=(p_input->>'unitId')::uuid;course_expected_revision:=(p_input->>'expectedRevision')::integer;
+   course_payload:=p_input->'payload';
+  END IF;
+  course_keys:=CASE course_operation
+   WHEN 'course_create' THEN ARRAY['title']
+   WHEN 'unit_create' THEN ARRAY['kind','title']
+   WHEN 'course_title_save' THEN ARRAY['title','expectedTitle']
+   WHEN 'unit_title_save' THEN ARRAY['title','expectedTitle']
+   WHEN 'course_material_save' THEN ARRAY['text']
+   WHEN 'unit_material_save' THEN ARRAY['text']
+   WHEN 'unit_move' THEN ARRAY['position']
+   WHEN 'composition_save' THEN ARRAY['members']
+   WHEN 'unit_subsection_save' THEN ARRAY['baseText','selectionStart','selectionEnd','replacement']
+   WHEN 'revision_recover' THEN ARRAY['revisionId']
+   ELSE NULL END;
+  IF course_keys IS NULL OR NOT(course_payload ?& course_keys) OR course_payload-course_keys<>'{}'::jsonb
+   OR ((course_operation='course_create') IS DISTINCT FROM (v_course_id IS NULL))
+   OR ((course_operation IN ('unit_title_save','unit_material_save','unit_move','unit_subsection_save','revision_recover')) IS DISTINCT FROM (v_unit_id IS NOT NULL))
+   OR ((course_operation IN ('course_create','unit_create')) IS DISTINCT FROM (course_expected_revision IS NULL))
+  THEN RAISE EXCEPTION 'Exact operation and target required' USING ERRCODE='22023'; END IF;
+  IF course_payload?'title' AND (jsonb_typeof(course_payload->'title') IS DISTINCT FROM 'string'
+   OR course_payload->>'title'<>btrim(course_payload->>'title') OR length(course_payload->>'title') NOT BETWEEN 1 AND 150
+   OR course_payload->>'title' ~ '[[:cntrl:]]') THEN RAISE EXCEPTION 'Invalid title' USING ERRCODE='22023'; END IF;
+  IF course_payload?'expectedTitle' AND (jsonb_typeof(course_payload->'expectedTitle') IS DISTINCT FROM 'string'
+    OR length(course_payload->>'expectedTitle')>150) THEN RAISE EXCEPTION 'Exact previous title required' USING ERRCODE='22023'; END IF;
+  IF course_payload?'text' AND (jsonb_typeof(course_payload->'text') IS DISTINCT FROM 'string'
+    OR length(course_payload->>'text')>CASE WHEN course_operation='course_material_save' THEN 40000 ELSE 20000 END)
+  THEN RAISE EXCEPTION 'Invalid manuscript text' USING ERRCODE='22023'; END IF;
+  IF course_operation='unit_create' AND (jsonb_typeof(course_payload->'kind') IS DISTINCT FROM 'string'
+    OR course_payload->>'kind' NOT IN ('lesson','assignment')) THEN RAISE EXCEPTION 'Invalid Unit kind' USING ERRCODE='22023'; END IF;
+  IF course_operation='composition_save' THEN
+   IF jsonb_typeof(course_payload->'members') IS DISTINCT FROM 'array' THEN RAISE EXCEPTION 'Composition array required' USING ERRCODE='22023'; END IF;
+   IF jsonb_array_length(course_payload->'members')>100 THEN RAISE EXCEPTION 'Composition exceeds bounds' USING ERRCODE='22023'; END IF;
+  END IF;
+  IF course_operation='unit_move' AND (jsonb_typeof(course_payload->'position') IS DISTINCT FROM 'number'
+   OR course_payload->>'position' !~ '^[1-9][0-9]{0,9}$') THEN RAISE EXCEPTION 'Integer position required' USING ERRCODE='22023'; END IF;
+  IF course_operation='unit_subsection_save' AND (jsonb_typeof(course_payload->'baseText') IS DISTINCT FROM 'string'
+   OR jsonb_typeof(course_payload->'replacement') IS DISTINCT FROM 'string'
+   OR jsonb_typeof(course_payload->'selectionStart') IS DISTINCT FROM 'number' OR course_payload->>'selectionStart' !~ '^[0-9]{1,5}$'
+   OR jsonb_typeof(course_payload->'selectionEnd') IS DISTINCT FROM 'number' OR course_payload->>'selectionEnd' !~ '^[0-9]{1,5}$')
+  THEN RAISE EXCEPTION 'Exact subsection witness required' USING ERRCODE='22023'; END IF;
+  IF course_operation='revision_recover' AND (jsonb_typeof(course_payload->'revisionId') IS DISTINCT FROM 'string'
+   OR course_payload->>'revisionId' !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
+  THEN RAISE EXCEPTION 'Exact historical revision required' USING ERRCODE='22023'; END IF;
  ELSIF p_command='personal.onboarding.evidence.prepare' THEN
   IF (p_input-ARRAY['title','sourceRef','originalAuthor','originalText','segments'])<>'{}'::jsonb
    OR NOT(p_input ?& ARRAY['title','sourceRef','originalAuthor','originalText','segments'])
@@ -633,6 +697,53 @@ BEGIN
   END IF;
   IF jsonb_typeof(response) IS DISTINCT FROM 'object' THEN RAISE EXCEPTION 'Course source unavailable' USING ERRCODE='PT409'; END IF;
   response:=response||jsonb_build_object('ok',true);
+ WHEN 'teaching.private.course.create','teaching.private.course.authoring.write' THEN
+  -- Owner-side entitlement and Course custody are distinct from the
+  -- practitioner who authors the new revision. No fabricated signed claims.
+  IF NOT titus.authoring_grant_current_active_v1(ctx.account_person_id) THEN
+   RAISE EXCEPTION 'Current account owner Titus authoring access required' USING ERRCODE='42501'; END IF;
+  SELECT p.user_id INTO STRICT practitioner_user FROM atlas.principals p
+   WHERE p.id=ctx.practitioner_principal_id AND p.person_id=ctx.practitioner_person_id AND p.status='active';
+  IF atlas.personal_task_ready_person_v1(practitioner_user) IS DISTINCT FROM ctx.practitioner_person_id THEN
+   RAISE EXCEPTION 'Practitioner identity no longer current' USING ERRCODE='42501'; END IF;
+  IF course_operation='course_create' THEN
+   -- The native founding tuple is the immutable private Course custody
+   -- identity. Link it directly to this canonical invocation (not an
+   -- arbitrary client request), whose event records the actual practitioner.
+   course_receipt:=atlas.private_course_create_operation_core_v1(ctx.account_user_id,ctx.account_person_id,inv.id,course_payload->>'title');
+   v_course_id:=(course_receipt->>'courseId')::uuid;
+   PERFORM atlas.require_delegated_private_course_v1(v_course_id,ctx.account_person_id,false);
+   IF NOT EXISTS(SELECT 1 FROM atlas.teaching_courses c WHERE c.id=v_course_id AND c.create_request_id=inv.id
+    AND c.created_by_person_entity_id=ctx.account_person_id AND c.created_by_auth_user_id=ctx.account_user_id) THEN
+    RAISE EXCEPTION 'Course founding custody receipt unavailable' USING ERRCODE='PT409'; END IF;
+  ELSE
+   v_course_id:=atlas.require_delegated_private_course_v1(v_course_id,ctx.account_person_id,true);
+   IF v_unit_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM atlas.teaching_course_units u WHERE u.unit_id=v_unit_id AND u.course_id=v_course_id) THEN
+    RAISE EXCEPTION 'Authorized Unit required' USING ERRCODE='42501'; END IF;
+   -- Standing assistance is not the separate human decision to remove
+   -- composition members. Existing owner confirmation path stays untouched.
+   IF course_operation='composition_save' AND atlas.sk101_composition_removes_members_v1(v_course_id,course_expected_revision,course_payload->'members') THEN
+    RAISE EXCEPTION 'Owner signed composition removal required' USING ERRCODE='42501'; END IF;
+   IF course_operation='unit_create' THEN
+    PERFORM atlas.private_course_unit_create_operation_core_v1(v_course_id,practitioner_user,ctx.practitioner_person_id,v_course_id,inv.id,course_payload->>'kind',course_payload->>'title');
+    SELECT * INTO STRICT course_unit FROM atlas.teaching_course_units u WHERE u.course_id=v_course_id AND u.create_request_id=inv.id
+     AND u.created_by_person_entity_id=ctx.practitioner_person_id AND u.created_by_auth_user_id=practitioner_user;
+    v_unit_id:=course_unit.unit_id;
+    course_receipt:=jsonb_build_object('contractVersion','atlas_private_course_unit_create_v1','unitId',v_unit_id,'kind',course_unit.kind,'title',course_unit.title,'position',course_unit.display_position);
+   ELSIF course_operation='unit_material_save' THEN
+    PERFORM atlas.private_course_unit_save_operation_core_v1(v_course_id,practitioner_user,ctx.practitioner_person_id,v_unit_id,inv.id,course_expected_revision,course_payload->>'text');
+    SELECT * INTO STRICT unit_revision FROM atlas.teaching_course_unit_revisions r WHERE r.unit_id=v_unit_id AND r.edit_request_id=inv.id
+     AND r.recorded_by_person_entity_id=ctx.practitioner_person_id AND r.recorded_by_auth_user_id=practitioner_user;
+    course_receipt:=jsonb_build_object('contractVersion','atlas_private_course_unit_save_v1','unitId',v_unit_id,'revisionId',unit_revision.revision_id,
+     'revisionNumber',unit_revision.revision_number,'textLength',length(unit_revision.body_text));
+   ELSE
+    course_receipt:=atlas.private_course_management_write_core_v1(v_course_id,practitioner_user,ctx.practitioner_person_id,course_operation,v_unit_id,inv.id,course_expected_revision,course_payload);
+   END IF;
+  END IF;
+  IF v_course_id IS NULL OR jsonb_typeof(course_receipt) IS DISTINCT FROM 'object' THEN
+   RAISE EXCEPTION 'Canonical Course receipt unavailable' USING ERRCODE='PT409'; END IF;
+  response:=jsonb_build_object('ok',true,'contractVersion','atlas_private_course_authoring_write_v1','operation',course_operation,
+   'courseId',v_course_id,'unitId',v_unit_id,'requestId',inv.id,'receipt',course_receipt);
  WHEN 'personal.onboarding.evidence.prepare' THEN
   -- No workspace query, source-custody grant or canonical Foundry mutation.
   -- The actual input and practitioner identity are held in the existing
