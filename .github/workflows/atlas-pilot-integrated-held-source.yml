@@ -9,6 +9,7 @@ on:
       - 'candidates/atlas_los_domos_operational_pilot_v1/**'
       - 'candidates/shared_atlas_pilot_reviewed_authority_admission_v1/**'
       - 'candidates/atlas_pilot_signed_evidence_review_v1/**'
+      - 'candidates/atlas_pilot_delegated_evidence_preparation_v1/**'
       - '.github/workflows/atlas-pilot-integrated-held-source.yml'
 permissions:
   contents: read
@@ -99,5 +100,13 @@ jobs:
           print('PASS held signed evidence review grammar; runtime and custody acceptance pending')
           PY
           python -m py_compile candidates/atlas_pilot_signed_evidence_review_v1/activation_probe.py candidates/atlas_pilot_signed_evidence_review_v1/operations_probe.py candidates/atlas_pilot_signed_evidence_review_v1/legacy_privacy_probe.py
+          python - <<'PY'
+          from pathlib import Path
+          from pglast import parse_sql
+          root=Path('candidates/atlas_pilot_delegated_evidence_preparation_v1/')
+          for name in ('candidate.sql','postconditions.sql'):
+              assert parse_sql((root/name).read_text())
+          print('PASS held delegated evidence preparation outer SQL; no runtime claim')
+          PY
           bash -n candidates/shared_atlas_pilot_integrated_acceptance_v1/run-local-only.sh
           echo 'Source check only; no schema clone, no signed behavior and no production release.'
