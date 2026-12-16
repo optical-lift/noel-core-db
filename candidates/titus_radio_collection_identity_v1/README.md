@@ -1,0 +1,7 @@
+# Radio collection identity v1 — held source
+
+Purpose: publisher-controlled presentation of the existing audio collection. Explicit publisher label, verified publication-cover selection, optional publication type and series. No default fabricated values, no new artwork storage or independent upload, no ownership, payment, subscription or public-sharing changes.
+
+Use existing signed owner and subscriber readers for exact catalog authorization; shared relay reuses current share-page decision. The projection suppresses selected artwork if the selected publication is not visible in that exact catalog. No raw Storage coordinates. The browser may load an existing authorized cover slot only. A current owner may clear or revise fields with request-id replay and expected revision protection. Existing v1 descriptions/title/order remain authoritative and unchanged.
+
+The new fields are independent of the existing title/description/order revision stream. Existing application readers and writers continue to operate. No production installation authorized. Required before release: signed owner/outsider/replay/stale revision/invalid cover/active and ended subscriber assertions, shared relay positive/negative and cover omission when selected recording becomes private, existing signed Radio lifecycle, and exact numbered migration validation. The included witness is a prepared extension, not a passed test. Wire into the established disposable signed journey rather than creating a new parallel release path. Separate production authorization required.
