@@ -356,5 +356,13 @@ if [[ "$browser_mode" == true ]]; then
   phase="local signed prior Journal and two-Person positive browser journey"
   python3 "$atlas_root/scripts/local-acceptance/run-browser.py" "$database_url" "$local_api_port" "$artifacts_dir" "$repo_root" "$(git -C "$repo_root" rev-parse HEAD)" "$atlas_sha"
   test -s "$artifacts_dir/browser-acceptance.json"
+  if [[ "$signed_review" == 1 ]]; then
+    python3 - "$artifacts_dir/browser-acceptance.json" <<'PY'
+import json,sys
+with open(sys.argv[1]) as f: receipt=json.load(f)
+if receipt.get('signedEvidenceReviewBrowser') is not True:
+    raise SystemExit('Signed evidence-review browser acceptance missing')
+PY
+  fi
   phase="completed fictional signed governor and contractor Work journey and positive browser journey"
 fi
