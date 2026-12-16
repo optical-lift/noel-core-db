@@ -71,6 +71,108 @@ def verify_fixture_users(sql):
       and not exists(select 1 from auth.sessions where user_id='{RETIRED}')
       )""")=="t","Exact retired identity must have no active authentication or session")
 
+
+def verify_ledger_work_regression(db,sql,api,key,yes,no,rpc,digest,principal,person,context_before):
+    """Same disposable clone and anchor; exact fictional legacy Ledger only."""
+    org,ledger=auth.ORG,auth.LEDGER_A
+    owner_principal="e5200000-0000-4000-8000-000000000111"
+    applicant="e5200000-0000-4000-8000-000000000009"
+    check(sql(f"select count(*) from atlas.organizations where id='{org}' and stable_key='c1-validation-organization'")=="1","Exact fictional nonpilot organization")
+    check(sql(f"select count(*) from atlas.ledgers where id='{ledger}' and stable_key='c1-validation-legacy-a'")=="1","Exact fictional nonpilot Ledger")
+    check(sql(f"select count(*) from atlas.principal_ledger_authorities where principal_id='{owner_principal}' and ledger_id='{ledger}' and authority_kind='root_governing' and status='active'")=="1","Exact prior fictional Ledger root")
+    check(sql(f"select count(*) from atlas.principal_ledger_authorities where principal_id='{principal}' and status='active'")=="0","No prior governing authority for pilot practitioner")
+    recipient=str(uuid.UUID(sql(f"select person_entity_id from reality.auth_person_bindings where auth_user_id='{applicant}' and binding_state='active' and retired_at is null")))
+    check(sql(f"select atlas.person_has_native_ledger_connection_v1('{org}','{ledger}','{recipient}')")=="t","Previously signed fictional recipient connection")
+    # This is the established supplemental Ledger Work fixture pattern, not a
+    # product admission mechanism. Replace ONLY the exact synthetic C1 root,
+    # after pilot preparation/judgment is complete, and reuse the same carrier.
+    sql(f"""begin;
+    update atlas.principal_ledger_authorities set status='ended',ended_at=now()
+    where principal_id='{owner_principal}' and ledger_id='{ledger}' and authority_kind='root_governing' and status='active';
+    insert into ledger.seats(id,ledger_id,person_entity_id,seat_state,seat_basis)
+    values(gen_random_uuid(),'{ledger}','{person}','active','{{"cloneFixture":true}}');
+    insert into atlas.principal_ledger_authorities(id,principal_id,ledger_id,authority_kind,status,basis)
+    values(gen_random_uuid(),'{principal}','{ledger}','root_governing','active','fictional_guard_regression');
+    insert into atlas.work_result_contract_policies(contract_key,source_domain,acceptance_mode,active,description)
+    select 'ordinary_company_work_worker_attestation_v1','organization','worker_attestation',true,'Fictional responsible Person attests completion'
+    where not exists(select 1 from atlas.work_result_contract_policies where contract_key='ordinary_company_work_worker_attestation_v1');
+    commit;""")
+    counts={t:sql("select count(*) from "+t) for t in ("atlas.task_entries","atlas.pilot_evidence_review_packets_v1","reality.responsibility_relations","atlas.delegated_agent_credentials","atlas.delegated_agent_carriers")}
+    base={"p_token_hash":digest,"p_organization_id":org,"p_ledger_id":ledger}
+    create_rpc="shared_atlas_ledger_work_create_service_v1"
+    change_rpc="shared_atlas_ledger_work_reassign_service_v1"
+    request={**base,"p_sentence":"Fictional guard regression original","p_recipient_person_id":recipient,
+             "p_execution_date":None,"p_source_action_id":uid(),"p_details":None}
+    no(create_rpc,request,"service")
+    grant=yes("shared_atlas_ledger_work_enroll_self_v1",{"p_ledger_id":ledger})["authorizationId"]
+    first=yes(create_rpc,request,"service")
+    work=str(uuid.UUID(first["workItemId"]));allocation=str(uuid.UUID(first["allocationId"]))
+    check(first["oneCanonicalWorkIdentity"] is True and first["responsiblePersonId"]==recipient and first["planId"] is None,"Undated delegated original")
+    check(yes(create_rpc,request,"service")["workItemId"]==work,"Exact original replay")
+    dated_request=dict(request,p_sentence="Fictional dated guard regression original",p_execution_date="2030-11-04",p_source_action_id=uid())
+    dated=yes(create_rpc,dated_request,"service")
+    check(dated["workItemId"]!=work and dated["planId"] and dated["executionDate"]=="2030-11-04" and dated["responsiblePersonId"]==recipient,"Dated delegated original")
+    worker,claims=auth.sign_in(api,key,"pilot-new")
+    check(claims.get("sub")==applicant and claims.get("session_id"),"Genuine signed non-governing worker")
+    check(sql(f"select count(*) from auth.sessions where id='{str(uuid.UUID(claims['session_id']))}' and user_id='{applicant}'")=="1","Persisted worker provider session")
+    change={**base,"p_work_item_id":work,"p_expected_allocation_id":allocation,"p_target_person_id":person,
+            "p_reason":"Fictional allocation guard reassignment","p_source_action_id":uid()}
+    status,value=auth.rpc(api,key,change_rpc,change,worker)
+    check(status>=400 and isinstance(value,dict) and (value.get("code")=="42501" or (status==404 and value.get("code")=="PGRST202")),"Signed worker cannot invoke service writer")
+    signed_change={k:v for k,v in change.items() if k!="p_token_hash"}
+    status,value=auth.rpc(api,key,"work_focus_owner_reassign_direct_self_api_v1",signed_change,worker)
+    check(status>=400 and isinstance(value,dict) and value.get("code")=="42501","Signed worker cannot exercise root reassignment")
+    # Exact established DB ACL negative witness: genuine claims, forged local
+    # transaction context. No JWT fabrication in any application RPC.
+    action=uid()
+    context={"authorizationId":grant,"command":"ledger.work.reassign","recipientPersonId":person,
+             "requestId":action,"tokenHash":digest,"workItemId":work}
+    basis={"contractVersion":"exact_work_responsibility_establishment_v2","basisKind":"ledger_connection_direct_assignment",
+           "organizationId":org,"nativeLedgerId":ledger,"workItemId":work,"assigneePersonId":person,
+           "senderPersonId":person,"sourceActionId":action,"decisionReason":"Fictional spoof",
+           "previousAllocationId":allocation,"authorizationBasis":"governor_accepted_native_intake"}
+    quote=lambda value:"'"+json.dumps(value).replace("'","''")+"'"
+    allocation_count=sql(f"select count(*) from atlas.work_allocations where work_item_id='{work}'")
+    for role,jwt in (("authenticated",claims),("anon",{"role":"anon"})):
+        statement=f"""
+BEGIN;
+SET LOCAL ROLE {role};
+SELECT set_config('request.jwt.claims',{quote(jwt)},true) IS NOT NULL;
+SELECT set_config('atlas.delegated_ledger_work_context',{quote(context)},true) IS NOT NULL;
+DO $test$
+BEGIN
+ BEGIN
+  PERFORM atlas.operational_ledger_work_trigger_authority_v1('{org}','{ledger}','{work}','{person}','{person}','{action}');
+  RAISE EXCEPTION 'Private authority helper was callable';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+ BEGIN
+  INSERT INTO atlas.work_allocations(organization_id,work_item_id,assignee_canonical_person_id,allocation_role,state,
+   allocated_at,establishment_basis_kind,establishment_basis,metadata)
+  VALUES('{org}','{work}','{person}','responsible','active',now(),'ledger_connection_direct_assignment',
+   {quote(basis)}::jsonb,'{{"source":"native_ledger_intake_responsibility_v1","workerAttestedAsSelf":false}}');
+  RAISE EXCEPTION 'Direct allocation write unexpectedly admitted';
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $test$;
+ROLLBACK;
+"""
+        run=subprocess.run(["psql",db,"-X","-v","ON_ERROR_STOP=1","-q"],input=statement,capture_output=True,text=True)
+        check(run.returncode==0,role+" fabricated context/direct write denial failed")
+    check(sql(f"select count(*) from atlas.work_allocations where work_item_id='{work}'")==allocation_count,"Denied direct writes preserved allocations")
+    revised=yes(change_rpc,change,"service")
+    check(revised["workItemId"]==work and revised["previousAllocationId"]==allocation
+          and revised["newAllocationId"]!=allocation and revised["originalWorkPreserved"] is True,"Delegated reassignment preserves original and history")
+    check(yes(change_rpc,change,"service")["newAllocationId"]==revised["newAllocationId"],"Reassignment replay")
+    no(change_rpc,dict(change,p_source_action_id=uid()),"service","40001")
+    check(sql(f"select count(*) from atlas.work_allocations where work_item_id='{work}'")=="2","Exactly two historical allocations")
+    check(sql(f"select count(*) from atlas.work_items where id='{work}'")=="1","One original Work identity")
+    yes("shared_atlas_ledger_work_revoke_self_v1",{"p_authorization_id":grant})
+    no(create_rpc,dict(request,p_source_action_id=uid()),"service")
+    check(all(sql("select count(*) from "+t)==n for t,n in counts.items()),"Ledger Work regression preserves personal Tasks, pilot custody and carrier")
+    check(yes("shared_atlas_operational_connection_context_service_v1",{"p_token_hash":digest},"service")==context_before,"Independent Ledger grant revocation preserves operational anchor")
+    check(sql(f"select count(*) from atlas.work_items where metadata::text like '%{digest}%'")=="0","No credential digest in Work source")
+    check(sql(f"select count(*) from atlas.work_allocations where metadata::text like '%{digest}%' or establishment_basis::text like '%{digest}%'")=="0","No credential digest in allocation source")
+    print("PASS focused delegated Ledger Work undated/dated creation, reassignment, replay, stale allocation, signed/anonymous spoof denial and independent revocation",flush=True)
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--db-url",required=True)
@@ -183,7 +285,8 @@ def main():
     check(int(sql("select count(*) from reality.responsibility_relations"))==int(before["reality.responsibility_relations"])+1,"Only signed decision establishes reviewed authority")
     check(all(sql("select count(*) from "+t)==n for t,n in before.items() if t!="reality.responsibility_relations"),"Decision created unrelated operational rows")
     check(yes(ctx_rpc,{"p_token_hash":digest},"service")==context_before,"Existing anchor after enrollment and revocation")
-    Path(args.output).write_text("PASS focused fictional delegated preparation, exact case/phase, denial, provenance, signed human decision after revocation, replay and anchor/account context. No actual institutional custody, browser, production or exhaustive compatibility claim.\n")
+    verify_ledger_work_regression(db,sql,api,key,yes,no,rpc,digest,principal,person,context_before)
+    Path(args.output).write_text("PASS focused fictional delegated preparation, exact case/phase, denial, provenance, signed human decision after revocation, replay and anchor/account context. PASS focused delegated Ledger Work create/reassign and spoof denial regression. No actual institutional custody, browser, production or exhaustive compatibility claim.\n")
     print("PASS focused fictional delegated preparation and signed human decision")
 if __name__=="__main__":
     import sys
