@@ -46,6 +46,11 @@ BEGIN
    OR x.responsibility_key<>'institutional_ledger_establishment' OR x.scope IS DISTINCT FROM v_scope
    OR x.establishment_basis IS DISTINCT FROM v_basis))
  THEN RAISE EXCEPTION 'Decision already used for different authority' USING ERRCODE='23505'; END IF;
+ IF (SELECT count(*) FROM reality.responsibility_relations x
+ WHERE x.carrier_person_entity_id=c.pilot_sponsor_person_id AND x.responsibility_key='institutional_ledger_establishment'
+ AND x.jurisdiction_kind='entity' AND x.jurisdiction_entity_id=c.pilot_subject_entity_id
+ AND x.relation_state IN ('active','paused'))>1
+ THEN RAISE EXCEPTION 'Multiple existing authority relations require reconciliation' USING ERRCODE='23505'; END IF;
  SELECT * INTO rr FROM reality.responsibility_relations x
  WHERE x.carrier_person_entity_id=c.pilot_sponsor_person_id AND x.responsibility_key='institutional_ledger_establishment'
  AND x.jurisdiction_kind='entity' AND x.jurisdiction_entity_id=c.pilot_subject_entity_id
@@ -124,6 +129,11 @@ BEGIN
   AND (x.carrier_person_entity_id IS DISTINCT FROM c.pilot_sponsor_person_id OR x.responsibility_key<>'institutional_pilot_operations'
    OR x.scope IS DISTINCT FROM v_scope OR x.establishment_basis IS DISTINCT FROM v_basis))
  THEN RAISE EXCEPTION 'Decision already used for different authority' USING ERRCODE='23505'; END IF;
+ IF (SELECT count(*) FROM reality.responsibility_relations x
+ WHERE x.carrier_person_entity_id=c.pilot_sponsor_person_id AND x.responsibility_key='institutional_pilot_operations'
+ AND x.jurisdiction_kind='entity' AND x.jurisdiction_entity_id=c.pilot_subject_entity_id
+ AND x.relation_state IN ('active','paused'))>1
+ THEN RAISE EXCEPTION 'Multiple existing authority relations require reconciliation' USING ERRCODE='23505'; END IF;
  SELECT * INTO rr FROM reality.responsibility_relations x WHERE x.carrier_person_entity_id=c.pilot_sponsor_person_id
  AND x.responsibility_key='institutional_pilot_operations' AND x.jurisdiction_kind='entity'
  AND x.jurisdiction_entity_id=c.pilot_subject_entity_id AND x.relation_state IN ('active','paused') FOR UPDATE;
@@ -194,6 +204,10 @@ AS $fn$
  WHERE rr.establishment_kind='reviewed_institutional_pilot_operations_v1'
  AND rr.establishment_basis->>'activationReviewId'=r.id::text
  AND rr.establishment_basis->>'implementationCaseId'=c.id::text
+ AND rr.establishment_basis->>'governingRelationId'=r.governing_relation_id::text
+ AND rr.source_person_entity_id=c.pilot_practitioner_person_id
+ AND jsonb_typeof(rr.establishment_basis->'permittedOperations')='array'
+ AND (rr.establishment_basis->'permittedOperations') ? p_operation
  AND CASE WHEN jsonb_typeof(rr.establishment_basis->'validUntilEpoch')='number'
      THEN (rr.establishment_basis->>'validUntilEpoch')::numeric>extract(epoch from now())
      ELSE false END

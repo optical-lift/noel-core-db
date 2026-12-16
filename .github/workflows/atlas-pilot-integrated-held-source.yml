@@ -64,7 +64,7 @@ jobs:
           for name in ('candidate.sql','postconditions.sql'):
               assert parse_sql((root/name).read_text())
           src=(root/'candidate.sql').read_text()
-          functions=list(re.finditer(r'CREATE FUNCTION atlas\\.(?:prepare_reviewed_pilot_activation|admit_reviewed_pilot_operations)_internal_v1\\s*\\([\\s\\S]*?\\$fn\\$[\\s\\S]*?\\$fn\\$;',src,re.I))
+          functions=list(re.finditer(r'CREATE FUNCTION atlas\.(?:prepare_reviewed_pilot_activation|admit_reviewed_pilot_operations)_internal_v1\s*\([\s\S]*?\$fn\$[\s\S]*?\$fn\$;',src,re.I))
           assert len(functions)==2
           for m in functions:
               fn=m.group()
@@ -73,7 +73,7 @@ jobs:
               except Exception as exc:
                   if 'LookupExplicitNamespace only supports pg_catalog and public' not in str(exc):
                       raise
-                  parse_plpgsql(re.sub(r'\\b(?:atlas|reality)\\.','public.',fn,flags=re.I))
+                  parse_plpgsql(re.sub(r'\b(?:atlas|reality)\.','public.',fn,flags=re.I))
           print('PASS held reviewed authority admission SQL grammar; not runtime or evidence acceptance')
           PY
           bash -n candidates/shared_atlas_pilot_integrated_acceptance_v1/run-local-only.sh
