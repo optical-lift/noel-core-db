@@ -178,7 +178,7 @@ GRANT EXECUTE ON FUNCTION public.inspect_practitioner_assistance_self_api_v1(uui
 CREATE FUNCTION atlas.practitioner_assistance_current_v1(p_grant uuid,p_anchor uuid)
 RETURNS TABLE(account_principal_id uuid,account_user_id uuid,account_person_id uuid,
  practitioner_principal_id uuid,practitioner_person_id uuid,carrier_id uuid,allowed_commands text[])
-LANGUAGE sql STABLE SET search_path TO 'pg_catalog' AS $
+LANGUAGE sql STABLE SET search_path TO 'pg_catalog' AS $$
  SELECT owner.id,owner.user_id,owner.person_id,practitioner.id,practitioner.person_id,
   a.carrier_id,a.allowed_command_keys
  FROM atlas.delegated_agent_authorizations a
@@ -200,12 +200,12 @@ LANGUAGE sql STABLE SET search_path TO 'pg_catalog' AS $
  AND a.max_execution_class='commit' AND a.denied_command_keys=ARRAY[]::text[]
  AND a.confirmation_policy='{"forceAllCommits":false}'::jsonb
  AND cardinality(a.allowed_command_keys)>0 AND a.allowed_command_keys <@ atlas.practitioner_assistance_profile_v1();
-$;
+$$;
 
 -- No account directory: only accounts whose owners actually granted this
 -- carrier assistance. No credential values or client Auth user IDs returned.
 CREATE FUNCTION public.list_practitioner_assisted_accounts_service_v1(p_token_hash text)
-RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
 DECLARE anchor record; items jsonb;
 BEGIN
  SELECT * INTO STRICT anchor FROM atlas.operational_connection_actor_service_v1(p_token_hash,'operational.context.discover');
@@ -227,7 +227,7 @@ BEGIN
  AND a.basis->>'practitionerPrincipalId'=anchor.principal_id::text;
  RETURN jsonb_build_object('contractVersion','atlas_practitioner_assisted_accounts_v1','items',items);
 END;
-$;
+$$;
 
 -- Internal selector for subsequent reviewed domain adapters. It takes a
 -- grant ID, not a caller-supplied account identity. The grant lock serializes
@@ -236,7 +236,7 @@ $;
 CREATE FUNCTION atlas.resolve_practitioner_assistance_operation_v1(p_token_hash text,p_grant uuid,p_command text)
 RETURNS TABLE(grant_id uuid,anchor_id uuid,account_principal_id uuid,account_user_id uuid,
  account_person_id uuid,practitioner_principal_id uuid,practitioner_person_id uuid,carrier_id uuid)
-LANGUAGE plpgsql SET search_path TO 'pg_catalog' AS $
+LANGUAGE plpgsql SET search_path TO 'pg_catalog' AS $$
 DECLARE anchor record; ctx record; decision jsonb;
 BEGIN
  SELECT * INTO STRICT anchor FROM atlas.operational_connection_actor_service_v1(p_token_hash,'operational.context.discover');
@@ -255,7 +255,7 @@ BEGIN
  RETURN QUERY SELECT p_grant,anchor.authorization_id,ctx.account_principal_id,ctx.account_user_id,
   ctx.account_person_id,ctx.practitioner_principal_id,ctx.practitioner_person_id,ctx.carrier_id;
 END;
-$;
+$$;
 
 REVOKE ALL ON FUNCTION atlas.practitioner_assistance_current_v1(uuid,uuid),
  atlas.resolve_practitioner_assistance_operation_v1(text,uuid,text)
@@ -268,13 +268,13 @@ GRANT EXECUTE ON FUNCTION public.list_practitioner_assisted_accounts_service_v1(
 -- All other consented operations remain unavailable until their canonical
 -- owner/actor provenance and disclosure contracts are integrated.
 CREATE FUNCTION atlas.practitioner_assistance_implemented_commands_v1()
-RETURNS text[] LANGUAGE sql IMMUTABLE SET search_path TO 'pg_catalog' AS $
+RETURNS text[] LANGUAGE sql IMMUTABLE SET search_path TO 'pg_catalog' AS $$
  SELECT ARRAY['personal.task.create','personal.task.read']::text[];
-$;
+$$;
 
 CREATE FUNCTION public.execute_practitioner_assistance_service_v1(
  p_token_hash text,p_grant uuid,p_expected_account_person uuid,p_command text,p_request_id uuid,p_input jsonb)
-RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'pg_catalog' AS $$
 DECLARE ctx record; inv atlas.agent_command_invocations%ROWTYPE; cred uuid;
   k text; target jsonb; authority jsonb; provenance jsonb; response jsonb;
   begin_result jsonb; completion_result jsonb; task_id uuid; due_date date;
@@ -290,7 +290,7 @@ BEGIN
    OR NOT (p_input?'dueDate')
    OR jsonb_typeof(p_input->'dueDate') NOT IN ('string','null')
    OR (p_input?'details' AND jsonb_typeof(p_input->'details') NOT IN ('string','null'))
-   OR (jsonb_typeof(p_input->'dueDate')='string' AND p_input->>'dueDate' !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2})
+   OR (jsonb_typeof(p_input->'dueDate')='string' AND p_input->>'dueDate' !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
    OR length(btrim(p_input->>'sentence')) NOT BETWEEN 1 AND 500
    OR coalesce(length(p_input->>'details'),0)>10000 THEN
    RAISE EXCEPTION 'Exact personal Task create payload required' USING ERRCODE='22023';
@@ -298,7 +298,7 @@ BEGIN
   due_date:=(p_input->>'dueDate')::date;
  ELSIF p_command='personal.task.read' THEN
   IF (p_input-'taskId')<>'{}'::jsonb OR jsonb_typeof(p_input->'taskId') IS DISTINCT FROM 'string'
-   OR p_input->>'taskId' !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12} THEN
+   OR p_input->>'taskId' !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
    RAISE EXCEPTION 'Exact Task identity required' USING ERRCODE='22023';
   END IF;
   task_id:=(p_input->>'taskId')::uuid;
@@ -383,7 +383,7 @@ BEGIN
   'accountPersonId',ctx.account_person_id,'practitionerPersonId',ctx.practitioner_person_id,
   'replayed',false,'result',response);
 END;
-$;
+$$;
 REVOKE ALL ON FUNCTION atlas.practitioner_assistance_implemented_commands_v1()
  FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION public.execute_practitioner_assistance_service_v1(text,uuid,uuid,text,uuid,jsonb)
