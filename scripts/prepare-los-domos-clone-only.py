@@ -71,6 +71,60 @@ def checked(root,path,sha):
     actual=hashlib.sha1(b"blob "+str(len(b)).encode()+b"\0"+b).hexdigest()
     assert actual==sha,"Exact source mismatch: "+path
     return b
+
+# Schema-only snapshots intentionally omit these installed non-user rows.
+# Recover only the exact source INSERT for each installed command family;
+# never restore production data or replay either migration.
+CATALOG_SOURCES=[
+ ("supabase/migrations/20261214012727_shared_atlas_operational_connection_v1.sql",
+  "524b1378ada778b7814224ebcf89cc97ddfc0132",
+  ["operational.context.discover","personal.task.search","personal.task.read",
+   "personal.task.create","personal.task.update","personal.task.set_completion","personal.task.remove"]),
+ ("supabase/migrations/20261215041741_shared_atlas_delegated_ledger_work_v1.sql",
+  "3dbc32ad42f41a242ef61ec6a4d6f2f074df3dff",
+  ["ledger.work.ledgers.read","ledger.work.people.read","ledger.work.create",
+   "ledger.work.read","ledger.work.list","ledger.work.reassign"])
+]
+def catalog_fixture(root):
+    parts=["-- Disposable configuration only, from immutable installed migrations.\nBEGIN;\n",
+           """DO $catalog_preflight$ BEGIN
+ IF (SELECT count(*) FROM auth.users)<>0
+ OR (SELECT count(*) FROM atlas.delegated_agent_authorizations)<>0
+ OR (SELECT count(*) FROM atlas.delegated_agent_credentials)<>0
+ OR (SELECT count(*) FROM atlas.delegated_agent_carriers)<>0
+ OR (SELECT count(*) FROM atlas.agent_command_definitions)<>1
+ OR NOT EXISTS(SELECT 1 FROM atlas.agent_command_definitions
+    WHERE command_key='institutional.pilot.evidence.prepare' AND command_version=1 AND status='active')
+ THEN RAISE EXCEPTION 'Expected exact empty disposable clone plus held preparation definition'; END IF;
+ END $catalog_preflight$;\n"""]
+    keys=[]
+    for path,sha,expected in CATALOG_SOURCES:
+        source=checked(root,path,sha).decode()
+        statements=re.findall(r"(?im)^INSERT INTO atlas\.agent_command_definitions\b[\s\S]*?;",source)
+        assert len(statements)==1,path
+        statement=statements[0]
+        actual=re.findall(r"\('((?:operational\.context|personal\.task|ledger\.work)\.[a-z_.]+)'",statement)
+        assert actual==expected,(path,actual)
+        # Keywords such as 'update' are legitimate literal command actions.
+        structural=re.sub(r"'(?:[^']|'')*'","''",statement)
+        assert not re.search(r"\b(?:UPDATE|DELETE|ALTER|DROP|TRUNCATE|EXECUTE)\b",structural,re.I),path
+        parts.extend(["-- Exact installed command registration from "+path+"; blob "+sha+"\n",statement,"\n"])
+        keys.extend(expected)
+    keys.append("institutional.pilot.evidence.prepare")
+    quoted=",".join("'"+k+"'" for k in keys)
+    parts.append(f"""DO $catalog_postcondition$ BEGIN
+ IF (SELECT count(*) FROM atlas.agent_command_definitions)<>14
+ OR (SELECT count(*) FROM atlas.agent_command_definitions WHERE command_version=1 AND status='active'
+ AND command_key IN ({quoted}))<>14
+ OR (SELECT count(*) FROM auth.users)<>0
+ OR (SELECT count(*) FROM atlas.delegated_agent_authorizations)<>0
+ OR (SELECT count(*) FROM atlas.delegated_agent_credentials)<>0
+ OR (SELECT count(*) FROM atlas.delegated_agent_carriers)<>0
+ THEN RAISE EXCEPTION 'Exact disposable command configuration mismatch'; END IF;
+ END $catalog_postcondition$;
+ COMMIT;\n""")
+    return "".join(parts).encode()
+
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--pilot",type=Path,required=True)
@@ -78,6 +132,7 @@ def main():
     p.add_argument("--composition",type=Path,required=True)
     p.add_argument("--postconditions",type=Path,required=True)
     p.add_argument("--verify",action="store_true")
+    p.add_argument("--catalog-fixture",type=Path)
     a=p.parse_args()
     roots={"pilot":a.pilot.resolve(),"identity":a.identity.resolve()}
     for name,root in roots.items():
@@ -97,5 +152,9 @@ def main():
     else:
         a.composition.write_bytes(expected)
         a.postconditions.write_bytes(post)
+    if a.catalog_fixture:
+        assert a.verify and a.catalog_fixture.name=="los-domos-command-catalog.sql","Catalog fixture only after exact composition verification"
+        a.catalog_fixture.write_bytes(catalog_fixture(roots["pilot"]))
+        print("PASS exact seven operational and six Ledger Work command registrations generated for disposable fixture")
     print("PASS five exact held packages, intermediate structural checks, six pinned fixture/witness sources; disposable only")
 if __name__=="__main__":main()
