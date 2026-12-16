@@ -119,5 +119,6 @@ jobs:
                   parse_plpgsql(re.sub(r'\b(?:atlas|reality|auth)\.','public.',fn,flags=re.I))
           print('PASS held delegated evidence preparation SQL/function grammar; no runtime claim')
           PY
+          python -m py_compile candidates/atlas_pilot_delegated_evidence_preparation_v1/signed_probe.py
           bash -n candidates/shared_atlas_pilot_integrated_acceptance_v1/run-local-only.sh
           echo 'Source check only; no schema clone, no signed behavior and no production release.'
