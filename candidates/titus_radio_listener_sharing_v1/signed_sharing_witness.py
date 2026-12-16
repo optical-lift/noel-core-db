@@ -1,0 +1,84 @@
+"""Additional sharing assertions in the existing disposable signed Radio journey."""
+import json
+import subprocess
+import urllib.parse
+
+def exercise_sharing(api, native, http, tokens, program, publication, receipt, directory, require, uid):
+    # Read only local ephemeral CLI credentials. Never accept hosted credentials,
+    # print the key, or use it to perform owner commands.
+    require(api=="http://127.0.0.1:55321","local sharing witness only")
+    values={}
+    for line in subprocess.run(["supabase","status","-o","env"],check=True,capture_output=True,text=True).stdout.splitlines():
+        if "=" in line:
+            key,value=line.split("=",1); values[key.strip()]=value.strip().strip('"')
+    relay=values.get("SERVICE_ROLE_KEY") or values.get("SUPABASE_SERVICE_ROLE_KEY")
+    require(bool(relay),"local relay credential required")
+    endpoint="/rest/v1/rpc/titus_radio_share_settings_self_api_v1"
+    page_path="/rest/v1/rpc/titus_radio_shared_listener_page_api_v1"
+    asset_path="/rest/v1/rpc/titus_radio_shared_listener_asset_api_v1"
+    def setting(scope,target,mode=None,revision=None,role="publisher-a",deny=None):
+        code,raw=http.call(endpoint,{"p_scope":scope,"p_target_id":target,"p_mode":mode,"p_expected_revision":revision},tokens[role])
+        x=json.loads(raw)
+        if deny:
+            require(code>=400 and x.get("code")==deny,"owner sharing denial "+deny)
+            return None
+        require(code==200 and x["scope"]==scope and x["targetId"]==target,"owner sharing receipt")
+        return x
+    def relay_call(path,args):
+        code,raw=native.request(api,relay,path,"POST",relay,json.dumps(args).encode(),"application/json",{})
+        require(code==200,"relay request failed "+str(code))
+        return json.loads(raw)
+    def page(key): return relay_call(page_path,{"p_share_key":key})
+    def permit(key,pub,slot): return relay_call(asset_path,{"p_share_key":key,"p_publication_id":pub,"p_slot_id":slot})
+    require(setting("recording",publication)["mode"]=="private","existing recording private by default")
+    require(setting("program",program)["shareKey"] is None,"existing program private by default")
+    for role in ("publisher-b","listener","outsider"):
+        setting("recording",publication,"unlisted",0,role,"42501")
+        setting("program",program,"public",0,role,"42501")
+    require(page(uid()) is None,"unknown key cannot disclose metadata")
+    require(permit(uid(),publication,receipt["slots"][0]["slotId"]) is None,"unknown key cannot disclose asset")
+    recording=setting("recording",publication,"unlisted",0)
+    key=recording["shareKey"]; require(recording["revision"]==1 and bool(key),"explicit unlisted recording")
+    require(setting("recording",publication,"unlisted",1)==recording,"same-mode replay")
+    setting("recording",publication,"public",0,deny="23505")
+    shared=page(key)
+    require(shared["scope"]=="recording" and shared["mode"]=="unlisted" and len(shared["recordings"])==1 and shared["recordings"][0]["publicationId"]==publication,"unlisted shared page")
+    expected={s["slotId"]:s for s in receipt["slots"] if s["role"] in ("continuous_audio","class_audio","cover_art","companion_pdf","publication_metadata")}
+    require({m["slotId"] for m in shared["recordings"][0]["members"]}==set(expected),"exact share member projection")
+    for slot in expected.values():
+        sid=slot["slotId"]; p=permit(key,publication,sid)
+        require(p["artifactSha256"]==slot["sha256"] and p["byteSize"]==slot["byteSize"] and p["role"]==slot["role"],"exact relay permit")
+        require(permit(key,uid(),sid) is None and permit(key,publication,uid()) is None,"cross-publication and unknown slot denied")
+        path="/storage/v1/object/authenticated/"+p["storageBucket"]+"/"+urllib.parse.quote(p["storagePath"],safe="/")
+        original=(directory/slot["name"]).read_bytes(); n=min(128,len(original))
+        code,raw=native.request(api,relay,path,"GET",relay,None,None,{"Range":f"bytes=0-{n-1}"})
+        require(code==206 and raw==original[:n],"relay exact range")
+        code,_=native.request(api,http.key if hasattr(http,"key") else values["ANON_KEY"],path)
+        require(code in (400,401,403,404),"anonymous direct private Storage denied")
+    for path in (page_path,asset_path):
+        body={"p_share_key":key}
+        if path==asset_path:body.update(p_publication_id=publication,p_slot_id=next(iter(expected)))
+        for role in (None,"listener","publisher-b"):
+            code,_=http.call(path,body,tokens[role] if role else None)
+            require(code in (400,401,403,404),"direct relay RPC forbidden")
+    public_program=setting("program",program,"public",0)
+    pk=public_program["shareKey"]
+    require(page(pk)["recordings"]==[],"public program cannot list unlisted recordings")
+    unlisted_program=setting("program",program,"unlisted",1)
+    uk=unlisted_program["shareKey"]
+    require(page(pk) is None and len(page(uk)["recordings"])==1,"unlisted program lists explicit unlisted recordings; old key invalid")
+    public=setting("recording",publication,"public",1); new_key=public["shareKey"]
+    require(page(key) is None and page(new_key)["mode"]=="public","recording mode rotates link")
+    require(page(uk)["recordings"][0]["shareKey"]==new_key,"program current recording key")
+    private=setting("recording",publication,"private",2)
+    require(private["shareKey"] is None and page(new_key) is None and page(uk)["recordings"]==[],"private revocation and program exclusion")
+    active=setting("recording",publication,"unlisted",3)
+    active_key=active["shareKey"]
+    require(active_key not in (key,new_key) and page(active_key) is not None,"new link after revocation")
+    require(setting("program",program,"private",2)["shareKey"] is None and page(uk) is None,"program link revoked")
+    print("PASS signed sharing settings, relay exact ranges, direct denial and program filtering",flush=True)
+    def after_withdrawal():
+        require(page(active_key) is None,"withdrawn recording link denied")
+        require(permit(active_key,publication,next(iter(expected))) is None,"withdrawn recording asset denied")
+        print("PASS publication withdrawal also revokes active shared delivery",flush=True)
+    return after_withdrawal

@@ -143,6 +143,7 @@ def main():
     p.add_argument("--worker-source-root",type=Path,required=True)
     p.add_argument("--output",type=Path,required=True)
     p.add_argument("--attachments",choices=("none","cover","pdf","both"),required=True)
+    p.add_argument("--sharing",action="store_true",help="exercise held listener sharing on the same disposable lifecycle")
     a=p.parse_args()
     require(not any(os.getenv(k) for k in probe.HOSTED),"hosted credentials forbidden")
     require(re.fullmatch(r"postgresql://postgres:postgres@127[.]0[.]0[.]1:[0-9]+/postgres",a.db_url),"local database required")
@@ -394,6 +395,11 @@ def main():
             for name in ("authorize_playback","authorize_written_read","completed_publication_members"):
                 cmd(role,name,pubreq,"42501")
         denied("listener");denied("outsider");denied("publisher-b")
+        sharing_after_withdrawal=None
+        if a.sharing:
+            sharing=load("sharing",ROOT/"candidates/titus_radio_listener_sharing_v1/signed_sharing_witness.py")
+            sharing_after_withdrawal=sharing.exercise_sharing(api,native,http,tokens,program,pid,receipt,directory,require,probe.uid)
+            denied("listener");denied("outsider");denied("publisher-b")
         def subscribe(program_id):
             offer=cmd("publisher-a","offer_subscription",dict(p_ledger_id=ledger,p_station_id=station,
                 p_program_id=program_id,p_recipient_id=packet["actors"]["listener"]["personId"],
@@ -593,6 +599,7 @@ def main():
             revoked=cmd("publisher-a","personal_right",revoke)
             require(cmd("publisher-a","personal_right",revoke)["rightId"]==revoked["rightId"],"withdrawal replay")
             require(catalog("listener")=={next_pid},"withdrawing old edition leaves revised publication entitled")
+            if sharing_after_withdrawal and prior_pid==pid: sharing_after_withdrawal()
             require(any(row["publicationId"]==prior_pid and row["state"]=="withdrawn" for row in register()["publications"]),"withdrawal recorded in owner register")
             for name in ("authorize_playback","authorize_written_read","completed_publication_members"):
                 cmd("listener",name,{"p_publication_id":prior_pid},"42501")
@@ -606,6 +613,7 @@ def main():
         require(sql("select count(*) from titus.radio_publication_receipts_v1")=="4","four immutable fictional publication receipts")
         require(sql("select count(distinct work_id) from titus.radio_personal_original_declarations_v1")=="1","one original Work")
         require(sql("select count(*) from titus.radio_personal_media_revision_intents_v1")=="3","three exact predecessor intents")
+    if a.sharing: print("PASS signed Radio listener sharing lifecycle",flush=True)
     a.output.write_text(json.dumps(dict(signedPersonalRadioAttachments="PASS",attachments=compositions,verifiedOriginals=len(manifest),mediaRevisions=3,
         producerPreviewAssets=preview_count,listenerPresentationAssets=len(members),unifiedPlace=True,personalCourse=True,
         subscriptionEnding=True,rightRevocation=True,livePublication=False,browserAcceptance=False,
