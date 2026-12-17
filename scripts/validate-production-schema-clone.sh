@@ -157,7 +157,7 @@ finish() {
   result=$?
   if [ "$local_started" = true ]; then
     if ! (cd "$project_dir" && supabase stop --no-backup) >>"$artifacts_dir/cleanup.log" 2>&1; then
-      if [ "${signed_los_domos_preparation:-false}" = true ]; then
+      if [ "${signed_los_domos_preparation:-false}" = true ] || [ "${signed_los_domos_intake:-false}" = true ]; then
         result=1
         phase="Los Domos disposable cleanup"
       fi
@@ -192,6 +192,31 @@ if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_atlas_los_domos_
   los_domos_root="$repo_root/candidate"
   python3 "$repo_root/scripts/prepare-los-domos-clone-only.py" --pilot "$los_domos_root" --identity "$repo_root/los-domos-identity" --composition "$candidate_migration" --postconditions "$candidate_validation" --verify
   signed_los_domos_preparation=true
+fi
+
+# Current production already contains the five pilot packages. Apply only the
+# exact held intake delta; run the established fictional signed prerequisite
+# and the focused new witness in the same disposable schema-only clone.
+signed_los_domos_intake=false
+if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_atlas_signed_institutional_pilot_intake_clone_only_v1[.]sql$ ]]; then
+  phase="Institutional intake exact held source preflight"
+  if [ "$lane" != atlas ] || [ -n "$candidate_fixture" ] || [ -z "$candidate_validation" ] ||
+     [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}${PGHOST:-}${PGHOSTADDR:-}${PGSERVICE:-}${PGOPTIONS:-}" ]; then
+    echo 'REFUSE non-exact or privileged institutional intake clone input' >&2; exit 2
+  fi
+  intake_root="$repo_root/candidate"
+  test "$(git -C "$intake_root" rev-parse HEAD)" = "98785808a09fd69a45aede1c8145226fd81303e1"
+  test "$(git hash-object "$intake_root/candidates/atlas_signed_institutional_pilot_intake_v1/candidate.sql")" = "dabe4fc1872ed18d26be04067b08dae740f93127"
+  test "$(git hash-object "$intake_root/candidates/atlas_signed_institutional_pilot_intake_v1/postconditions.sql")" = "e0fbe3f04c4ac8d0fe27428da9a82aee643ad6e8"
+  test "$(git hash-object "$intake_root/candidates/atlas_signed_institutional_pilot_intake_v1/signed_intake_probe.py")" = "c9da45aa8dba55755e4bb0f6c07c4ee9f2b5d5bf"
+  test "$(git hash-object "$intake_root/validation/fixtures/20261023142430_shared_existing_person_new_auth_claim_v1.sql")" = "c5d55518e647ca6471680e5487ad0e0e19fb92ab"
+  test "$(git hash-object "$intake_root/candidates/shared_atlas_pilot_integrated_acceptance_v1/signed_probe.py")" = "e76f79dbcd4568e7f76f9e1f0a546ecc4c629c54"
+  test "$(git hash-object "$intake_root/candidates/atlas_pilot_delegated_evidence_preparation_v1/signed_probe.py")" = "7ab7e434fe9b3836dfb79416cb2689646f7457d6"
+  test "$(git hash-object "$intake_root/scripts/validate-atlas-c1-signed-http.py")" = "1b82e698705e473280f1fc55b0e762bce243effb"
+  test "$(git hash-object "$intake_root/scripts/validate-atlas-work-prerequisite-signed-http.py")" = "eb3bbfb45848a7fca90cc503e153f1451d8d7471"
+  cmp "$candidate_migration" "$intake_root/candidates/atlas_signed_institutional_pilot_intake_v1/candidate.sql"
+  cmp "$candidate_validation" "$intake_root/candidates/atlas_signed_institutional_pilot_intake_v1/postconditions.sql"
+  signed_los_domos_intake=true
 fi
 
 # Exact generated Neim candidate only: no arbitrary executable candidate inputs.
@@ -2595,7 +2620,7 @@ while [ "$startup_attempt" -le "$startup_max_attempts" ]; do
   fi
 
   set +e
-  if [ "$t5_signed_study" = true ] || [ "$person_day_arbitration_probe" = true ] || [ "$signed_titus_institution_foundation" = true ] || [ "$signed_titus_institutional_classroom_matrix" = true ] || [ "${signed_neim_musician_probe:-false}" = true ] || [ "${signed_los_domos_preparation:-false}" = true ]; then
+  if [ "$t5_signed_study" = true ] || [ "$person_day_arbitration_probe" = true ] || [ "$signed_titus_institution_foundation" = true ] || [ "$signed_titus_institutional_classroom_matrix" = true ] || [ "${signed_neim_musician_probe:-false}" = true ] || [ "${signed_los_domos_preparation:-false}" = true ] || [ "${signed_los_domos_intake:-false}" = true ]; then
     supabase start -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor >"$startup_log" 2>&1
   elif [ "$signed_sk101_course_management_probe" = true ] || [ "$signed_sk101_admission_probe" = true ] || [ "$signed_sk101_draft_fence_probe" = true ] || [ "$signed_sk101_standing_management_probe" = true ]; then
     # Same disposable PostgreSQL/Auth/REST footprint as the existing signed Course proof.
@@ -5009,6 +5034,18 @@ if [ "$signed_los_domos_preparation" = true ]; then
   grep -q '^PASS focused fictional delegated preparation' "$artifacts_dir/los-domos-preparation.txt"
 fi
 
+if [ "$signed_los_domos_intake" = true ]; then
+  phase="Institutional intake fictional signed prerequisite"
+  [[ "$database_url" =~ ^postgresql://postgres:postgres@127[.]0[.]0[.]1:[0-9]+/postgres$ ]]
+  test "$(psql "$database_url" -X -Atqc 'select count(*) from auth.users')" = 0
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$intake_root/validation/fixtures/20261023142430_shared_existing_person_new_auth_claim_v1.sql" >"$artifacts_dir/intake-fixture.log" 2>&1
+  (cd "$project_dir"; python3 "$intake_root/candidates/shared_atlas_pilot_integrated_acceptance_v1/signed_probe.py" --principal-practitioner --db-url "$database_url" --output "$artifacts_dir/intake-prerequisite.txt") >"$artifacts_dir/intake-prerequisite.log" 2>&1
+  grep -q '^PASS' "$artifacts_dir/intake-prerequisite.txt"
+  phase="Institutional intake focused genuine signed witness"
+  (cd "$project_dir"; python3 "$intake_root/candidates/atlas_signed_institutional_pilot_intake_v1/signed_intake_probe.py" --db-url "$database_url" --output "$artifacts_dir/institutional-intake-signed.txt") >"$artifacts_dir/institutional-intake-signed.log" 2>&1
+  grep -q '^PASS signed exact intake' "$artifacts_dir/institutional-intake-signed.txt"
+fi
+
 phase="candidate domain schema lint"
 cd "$project_dir"
 run_lint candidate
@@ -5112,6 +5149,9 @@ if [ "$signed_legacy_queue_owner_probe" = true ]; then
 fi
 if [ "$signed_ledger_disposition_v2_probe" = true ]; then
   printf '\nSIGNED Ledger disposition v2: independent GoTrue worker/governor/outsider, follow-up recovery, edited/rejected same original, idempotent retry, root cutoff and true 42501 denials.\n' >> "$artifacts_dir/summary.md"
+fi
+if [ "$signed_los_domos_intake" = true ]; then
+  printf '\nInstitutional intake: current schema plus only exact held intake delta; genuine fictional signed prerequisite, scoped intake, denials, replay, sponsor consent, claim discovery, native onboarding and ended assignment. No production writes or actual authority. Activation/browser acceptance is separate.\n' >> "$artifacts_dir/summary.md"
 fi
 if [ "$signed_los_domos_preparation" = true ]; then
   printf '\nLos Domos: five held packages on current schema; genuine fictional admission/activation prerequisite and focused signed preparation, denial, replay, revocation and human judgment. Prior contractor/browser journey not repeated; no real custody, deployment or production authorization.\n' >> "$artifacts_dir/summary.md"

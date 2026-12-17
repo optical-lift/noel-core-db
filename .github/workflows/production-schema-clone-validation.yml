@@ -50,6 +50,17 @@ jobs:
                       raise SystemExit(f'duplicate conflicting field: {key}')
                   fields[key] = value
 
+          if title == 'Production schema validation request: Atlas institutional pilot signed intake':
+              expected = {'diagnostic_scope':'atlas_signed_institutional_pilot_intake_clone_only_v1',
+                          'release_lane':'atlas','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'98785808a09fd69a45aede1c8145226fd81303e1'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held institutional intake validation required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-atlas-signed-pilot-intake\nrelease_lane=atlas\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
           if title == 'Production schema validation request: Shared Los Domos pilot delegated preparation signed clone':
               expected = {'diagnostic_scope':'shared_atlas_los_domos_delegated_preparation_clone_only_v1',
                           'release_lane':'shared','production_target':'zirqkouammpwxlqfbsvf',
@@ -2070,6 +2081,30 @@ jobs:
             {
               echo "path=$candidate_migration"
               echo "actual_version=$version"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$MIGRATION_VERSION" == "held-atlas-signed-pilot-intake" ]]; then
+            test "$RELEASE_LANE" = atlas
+            test "$(git -C candidate rev-parse HEAD)" = "98785808a09fd69a45aede1c8145226fd81303e1"
+            test "$(git hash-object "candidate/candidates/atlas_signed_institutional_pilot_intake_v1/candidate.sql")" = "dabe4fc1872ed18d26be04067b08dae740f93127"
+            test "$(git hash-object "candidate/candidates/atlas_signed_institutional_pilot_intake_v1/postconditions.sql")" = "e0fbe3f04c4ac8d0fe27428da9a82aee643ad6e8"
+            scratch="$(mktemp -d "$RUNNER_TEMP/atlas-pilot-intake.XXXXXX")"
+            (cd "$scratch"; supabase init --force; supabase migration new atlas_signed_institutional_pilot_intake_clone_only_v1)
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_atlas_signed_institutional_pilot_intake_clone_only_v1.sql')
+            test "${#scratch_files[@]}" = 1
+            candidate_migration="${scratch_files[0]}"
+            version="$(basename "$candidate_migration" | cut -d_ -f1)"
+            [[ "$version" =~ ^[0-9]{14}$ ]]
+            post="$scratch/intake-postconditions.sql"
+            cp "candidate/candidates/atlas_signed_institutional_pilot_intake_v1/candidate.sql" "$candidate_migration"
+            cp "candidate/candidates/atlas_signed_institutional_pilot_intake_v1/postconditions.sql" "$post"
+            bash scripts/check-migration-release-lane.sh "$version" atlas "$candidate_migration"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$version"
+              echo "validation_path=$post"
             } >> "$GITHUB_OUTPUT"
             exit 0
           fi
