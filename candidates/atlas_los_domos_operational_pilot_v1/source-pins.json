@@ -1,0 +1,107 @@
+{
+  "releaseLane": "atlas",
+  "migrationName": "atlas_los_domos_operational_pilot_v1",
+  "candidateBlob": "6fc3f9ccee3cd0676d0ffaeea53c2b0c5b527c2a",
+  "postconditionsBlob": "1f36bd61c35a9c88917f5241461be047dad29894",
+  "sources": [
+    {
+      "commit": "9cf2b92ab80e4c0603bca453dcd747e67dd57eda",
+      "path": "candidates/atlas_noncommercial_institutional_pilot_admission_v1/candidate.sql",
+      "role": "pilot admission",
+      "blob": "6fb24a501bc837236dba68a44c73bbbd7c78a3aa"
+    },
+    {
+      "commit": "e1992073e79dc36f686bcb4a90a23c2ecf9760a9",
+      "path": "candidates/atlas_native_ledger_person_connection_consent_v1/candidate.sql",
+      "role": "native Person connection",
+      "blob": "cbdde1fbd3eaf2dc0cecd1d6037cfc046e54a49a"
+    },
+    {
+      "commit": "8cec9c4389b2063eb1b8f3b4ae5c28178a34f15c",
+      "path": "candidates/shared_atlas_pilot_native_ledger_activation_v1/candidate.sql",
+      "role": "native Ledger activation",
+      "blob": "362623546d813b81d8fba98bd24efb8b20cb2114"
+    },
+    {
+      "commit": "8cec9c4389b2063eb1b8f3b4ae5c28178a34f15c",
+      "path": "candidates/shared_atlas_pilot_operational_authority_v1/authority.sql",
+      "role": "pilot operation authority",
+      "blob": "3c168aaa9c400c4109b6b58082a6c9543b03e201"
+    },
+    {
+      "commit": "8cec9c4389b2063eb1b8f3b4ae5c28178a34f15c",
+      "path": "candidates/shared_atlas_pilot_operational_authority_v1/existing_work_operations.sql",
+      "role": "original Work operations",
+      "blob": "253b3e2be400a6e1c035396a7fce3eb431fe1a0e"
+    },
+    {
+      "commit": "8cec9c4389b2063eb1b8f3b4ae5c28178a34f15c",
+      "path": "candidates/shared_atlas_pilot_operational_authority_v1/existing_connection_operations.sql",
+      "role": "connection operations",
+      "blob": "5e956546ff657ff486dfe33fbe38c3a3aada4afb"
+    },
+    {
+      "commit": "8cec9c4389b2063eb1b8f3b4ae5c28178a34f15c",
+      "path": "candidates/shared_atlas_pilot_operational_authority_v1/pilot_operations.sql",
+      "role": "pilot operations",
+      "blob": "7a023c2b409d6bdfe06e5c01729cad036ea00de4"
+    },
+    {
+      "commit": "40dd5eb4d0779d4dd735354cd669841291fb56e5",
+      "path": "candidates/shared_atlas_pilot_operational_authority_v1/allocation_guard_current_schema.sql",
+      "role": "allocation guard",
+      "blob": "6301c03b9358d1a1149851266fd7ce61536e6349"
+    },
+    {
+      "commit": "8cec9c4389b2063eb1b8f3b4ae5c28178a34f15c",
+      "path": "candidates/shared_atlas_pilot_governor_encounter_v1/operational_authority_boundary.sql",
+      "role": "operation resolver boundary",
+      "blob": "f7a10ba727144f17e6d743059fca3f217e1a7bc7"
+    },
+    {
+      "commit": "8cec9c4389b2063eb1b8f3b4ae5c28178a34f15c",
+      "path": "candidates/shared_atlas_pilot_governor_encounter_v1/governor_readers.sql",
+      "role": "governor readers",
+      "blob": "5d0408b4c7a21c43ff1c20b3769d44d5d4484102"
+    },
+    {
+      "commit": "8cec9c4389b2063eb1b8f3b4ae5c28178a34f15c",
+      "path": "candidates/shared_atlas_pilot_governor_encounter_v1/standing_choices.sql",
+      "role": "standing scope choices",
+      "blob": "718e3ffb10a5944d9b8ac7d797ec76a8d06fa001"
+    },
+    {
+      "commit": "8cec9c4389b2063eb1b8f3b4ae5c28178a34f15c",
+      "path": "candidates/shared_atlas_pilot_governor_encounter_v1/connection_management.sql",
+      "role": "connection management",
+      "blob": "c50bb2741d6525803fcb27e921fbbc25abe80693"
+    }
+  ],
+  "postconditions": [
+    {
+      "commit": "9cf2b92ab80e4c0603bca453dcd747e67dd57eda",
+      "path": "candidates/atlas_noncommercial_institutional_pilot_admission_v1/postconditions.sql",
+      "role": "pilot admission",
+      "blob": "59b991adb910e3aeabe7fa4d6c7991442ccf8c7f"
+    },
+    {
+      "commit": "e1992073e79dc36f686bcb4a90a23c2ecf9760a9",
+      "path": "candidates/atlas_native_ledger_person_connection_consent_v1/postconditions.sql",
+      "role": "native Person connection",
+      "blob": "e40c80aa475d5e89f3e25c86b1cee5369219608a"
+    },
+    {
+      "commit": "8cec9c4389b2063eb1b8f3b4ae5c28178a34f15c",
+      "path": "candidates/shared_atlas_pilot_native_ledger_activation_v1/postconditions.sql",
+      "role": "native Ledger activation",
+      "blob": "70c324d480e8c71184a08ab338167f2518998990"
+    },
+    {
+      "commit": "8cec9c4389b2063eb1b8f3b4ae5c28178a34f15c",
+      "path": "candidates/shared_atlas_pilot_operational_authority_v1/postconditions.sql",
+      "role": "pilot operation authority",
+      "blob": "807333fe61da23ee99fdd788dc0187825b28c0f1"
+    }
+  ],
+  "governorPostconditionsBlob": "39b2f48d1aac2de0c55f42b586505687329058bd"
+}

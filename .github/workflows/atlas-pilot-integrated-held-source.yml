@@ -1,0 +1,126 @@
+name: Atlas pilot integrated held-source check
+on:
+  pull_request:
+    paths:
+      - 'candidates/shared_atlas_pilot_integrated_acceptance_v1/**'
+      - 'candidates/shared_atlas_pilot_native_ledger_activation_v1/**'
+      - 'candidates/shared_atlas_pilot_operational_authority_v1/**'
+      - 'candidates/shared_atlas_pilot_governor_encounter_v1/**'
+      - 'candidates/atlas_los_domos_operational_pilot_v1/**'
+      - 'candidates/shared_atlas_pilot_reviewed_authority_admission_v1/**'
+      - 'candidates/atlas_pilot_signed_evidence_review_v1/**'
+      - 'candidates/atlas_pilot_delegated_evidence_preparation_v1/**'
+      - '.github/workflows/atlas-pilot-integrated-held-source.yml'
+permissions:
+  contents: read
+jobs:
+  exact-source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch immutable held source objects, no production access
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin ea3a1f0bb8ed5df78c2705fd0bdce349bd80d634 9cf2b92ab80e4c0603bca453dcd747e67dd57eda e1992073e79dc36f686bcb4a90a23c2ecf9760a9 8cec9c4389b2063eb1b8f3b4ae5c28178a34f15c
+      - name: Verify exact bytes and outer PostgreSQL grammar
+        run: |
+          python -m pip install --disable-pip-version-check pglast==8.7
+          python candidates/shared_atlas_pilot_integrated_acceptance_v1/verify_sources.py --parse
+          python -m py_compile candidates/shared_atlas_pilot_integrated_acceptance_v1/signed_probe.py
+          python -m py_compile candidates/shared_atlas_pilot_native_ledger_activation_v1/signed_probe.py
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          from pglast import parse_sql,parse_plpgsql
+          root=Path('candidates/shared_atlas_pilot_native_ledger_activation_v1')
+          for name in ('candidate.sql','postconditions.sql'):
+              assert parse_sql((root/name).read_text())
+          src=(root/'candidate.sql').read_text()
+          matches=list(re.finditer(r'CREATE(?:\s+OR\s+REPLACE)?\s+FUNCTION\s+[a-z_]+\.[a-z_0-9]+\s*\([\s\S]*?\$fn\$[\s\S]*?\$fn\$;',src,re.I))
+          assert len(matches)==9, len(matches)
+          for m in matches:
+              fn=m.group()
+              if not re.search(r'\bLANGUAGE\s+plpgsql\b',fn,re.I):continue
+              try:parse_plpgsql(fn)
+              except Exception as exc:
+                  if 'LookupExplicitNamespace only supports pg_catalog and public' not in str(exc):raise
+                  parse_plpgsql(re.sub(r'\b(?:atlas|auth|ledger|reality|compatibility)\.','public.',fn,flags=re.I))
+          print('PASS activation SQL and function grammar; actual clone execution still required')
+          PY
+          python candidates/shared_atlas_pilot_operational_authority_v1/verify_sources.py
+          python candidates/shared_atlas_pilot_governor_encounter_v1/verify_sources.py
+          python candidates/atlas_los_domos_operational_pilot_v1/verify_sources.py --parse
+          python -m py_compile candidates/atlas_los_domos_operational_pilot_v1/verify_sources.py
+          python - <<'PY'
+          from pathlib import Path
+          from pglast import parse_sql, parse_plpgsql
+          import re
+          root=Path('candidates/shared_atlas_pilot_reviewed_authority_admission_v1/')
+          for name in ('candidate.sql','postconditions.sql'):
+              assert parse_sql((root/name).read_text())
+          src=(root/'candidate.sql').read_text()
+          functions=list(re.finditer(r'CREATE FUNCTION atlas\.(?:prepare_reviewed_pilot_activation|admit_reviewed_pilot_operations)_internal_v1\s*\([\s\S]*?\$fn\$[\s\S]*?\$fn\$;',src,re.I))
+          assert len(functions)==2
+          for m in functions:
+              fn=m.group()
+              try:
+                  parse_plpgsql(fn)
+              except Exception as exc:
+                  if 'LookupExplicitNamespace only supports pg_catalog and public' not in str(exc):
+                      raise
+                  parse_plpgsql(re.sub(r'\b(?:atlas|reality)\.','public.',fn,flags=re.I))
+          print('PASS held reviewed authority admission SQL grammar; not runtime or evidence acceptance')
+          PY
+          python -m py_compile candidates/shared_atlas_pilot_reviewed_authority_admission_v1/activation_probe.py candidates/shared_atlas_pilot_reviewed_authority_admission_v1/operations_probe.py
+          python - <<'PY'
+          from pathlib import Path
+          from pglast import parse_sql, parse_plpgsql
+          import re
+          root=Path('candidates/atlas_pilot_signed_evidence_review_v1/')
+          for name in ('candidate.sql','postconditions.sql'):
+              assert parse_sql((root/name).read_text())
+          src=(root/'candidate.sql').read_text()
+          functions=list(re.finditer(r'CREATE FUNCTION (?:atlas|public)\.[a-z_0-9]+\s*\([\s\S]*?\$fn\$[\s\S]*?\$fn\$;',src,re.I))
+          assert len(functions)==5
+          for m in functions:
+              fn=m.group()
+              try:
+                  parse_plpgsql(fn)
+              except Exception as exc:
+                  if 'LookupExplicitNamespace only supports pg_catalog and public' not in str(exc):
+                      raise
+                  parse_plpgsql(re.sub(r'\b(?:atlas|reality|auth)\.','public.',fn,flags=re.I))
+          print('PASS held signed evidence review grammar; runtime and custody acceptance pending')
+          PY
+          python -m py_compile candidates/atlas_pilot_signed_evidence_review_v1/activation_probe.py candidates/atlas_pilot_signed_evidence_review_v1/operations_probe.py candidates/atlas_pilot_signed_evidence_review_v1/legacy_privacy_probe.py
+          python - <<'PY'
+          from pathlib import Path
+          from pglast import parse_sql,parse_plpgsql
+          import re
+          root=Path('candidates/atlas_pilot_delegated_evidence_preparation_v1/')
+          for name in ('candidate.sql','postconditions.sql'):
+              assert parse_sql((root/name).read_text())
+          src=(root/'candidate.sql').read_text()
+          matches=list(re.finditer(r'CREATE(?: OR REPLACE)? FUNCTION (?:atlas|public)\.[a-z_0-9]+\s*\([\s\S]*?AS \$fn\$[\s\S]*?\$fn\$;',src,re.I))
+          assert len(matches)==13,len(matches)
+          for m in matches:
+              fn=m.group()
+              if not re.search(r'LANGUAGE plpgsql',fn,re.I):continue
+              try:parse_plpgsql(fn)
+              except Exception as exc:
+                  if 'LookupExplicitNamespace only supports pg_catalog and public' not in str(exc):raise
+                  parse_plpgsql(re.sub(r'\b(?:atlas|reality|auth)\.','public.',fn,flags=re.I))
+          print('PASS held delegated evidence preparation SQL/function grammar; no runtime claim')
+          PY
+          python -m py_compile candidates/atlas_pilot_delegated_evidence_preparation_v1/signed_probe.py
+          python candidates/atlas_pilot_delegated_evidence_preparation_v1/signed_probe.py --check-fixture-guard
+          python candidates/atlas_pilot_delegated_evidence_preparation_v1/verify_case_role_sources.py
+          bash -n candidates/shared_atlas_pilot_integrated_acceptance_v1/run-local-only.sh
+          echo 'Source check only; no schema clone, no signed behavior and no production release.'
