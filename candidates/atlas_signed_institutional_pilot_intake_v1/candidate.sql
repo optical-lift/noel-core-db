@@ -106,7 +106,8 @@ $fn$;
 CREATE FUNCTION public.read_institutional_pilot_cases_self_api_v1()
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=''
 AS $fn$
-DECLARE u uuid; person uuid; r record; items jsonb:='[]'::jsonb; role_name text; phases text[];
+DECLARE u uuid; person uuid; r record; items jsonb:='[]'::jsonb; role_name text; phases text[]; claim_ids uuid[]; claim_state text;
+ activation atlas.institutional_pilot_activation_reviews%ROWTYPE; activation_view jsonb; checked_case atlas.implementation_cases%ROWTYPE;
 BEGIN
  u:=atlas.existing_person_claim_signed_actor_v1();
  person:=atlas.current_person_id_v1();
@@ -122,7 +123,8 @@ BEGIN
  AND rr.scope @> jsonb_build_object('implementationCaseId',c.id,'boundaryKey',c.pilot_boundary_key)))
  ORDER BY c.opened_at DESC,c.id
  LOOP
-  role_name:=NULL; phases:=ARRAY[]::text[];
+  role_name:=NULL; phases:=ARRAY[]::text[]; claim_ids:=ARRAY[]::uuid[];
+  claim_state:='not_available'; activation_view:=NULL;
   IF r.pilot_practitioner_auth_id=u AND r.pilot_practitioner_person_id=person
    AND atlas.institutional_pilot_practitioner_current_internal_v1(u,person)
    AND EXISTS(SELECT 1 FROM atlas.implementation_case_participants p WHERE p.implementation_case_id=r.id
@@ -145,10 +147,37 @@ BEGIN
    EXCEPTION WHEN insufficient_privilege THEN NULL; END;
    IF role_name IS NULL AND cardinality(phases)>0 THEN role_name:='custodian'; END IF;
   END IF;
+  IF role_name='practitioner' AND r.state='in_implementation' AND r.pilot_native_onboarding_id IS NULL THEN
+   BEGIN
+    checked_case:=atlas.institutional_pilot_native_case_actor_internal_v1(r.id);
+    SELECT coalesce(array_agg(q.id ORDER BY q.id),ARRAY[]::uuid[]) INTO claim_ids
+    FROM reality.entity_claims q WHERE q.claimant_person_entity_id=checked_case.pilot_sponsor_person_id
+      AND q.claimed_entity_id=checked_case.pilot_subject_entity_id AND q.claim_state='verified' AND q.verified_at IS NOT NULL;
+    claim_state:=CASE cardinality(claim_ids) WHEN 0 THEN 'verified_claim_required' WHEN 1 THEN 'ready' ELSE 'claim_reconciliation_required' END;
+   EXCEPTION WHEN insufficient_privilege THEN claim_ids:=ARRAY[]::uuid[]; claim_state:='not_available'; END;
+  END IF;
+  IF role_name IN ('practitioner','sponsor') THEN
+   SELECT * INTO activation FROM atlas.institutional_pilot_activation_reviews a
+    WHERE a.implementation_case_id=r.id AND a.withdrawn_at IS NULL
+      AND (a.activated_ledger_id IS NOT NULL OR a.expires_at>clock_timestamp());
+   IF FOUND THEN
+    BEGIN
+     checked_case:=atlas.pilot_activation_source_current_internal_v1(r.id,activation.governing_relation_id);
+     activation_view:=jsonb_build_object('reviewId',activation.id,'decision',activation.sponsor_decision,
+       'ledgerActivated',activation.activated_ledger_id IS NOT NULL,
+       'mayActivate',role_name='practitioner' AND activation.sponsor_decision='accepted'
+         AND activation.activated_ledger_id IS NULL AND activation.expires_at>clock_timestamp(),
+       'mayReview',role_name='sponsor' AND activation.sponsor_decision IS NULL
+         AND activation.activated_ledger_id IS NULL AND activation.expires_at>clock_timestamp());
+    EXCEPTION WHEN insufficient_privilege THEN activation_view:=NULL; END;
+   END IF;
+  END IF;
   IF role_name IS NOT NULL THEN
    items:=items||jsonb_build_array(jsonb_build_object('caseId',r.id,'subjectName',r.subject_name,
     'state',r.state,'role',role_name,'sponsorDecision',r.pilot_sponsor_decision,
-    'nativeOnboardingAdmitted',r.pilot_native_onboarding_id IS NOT NULL,'reviewPhases',to_jsonb(phases)));
+    'nativeOnboardingAdmitted',r.pilot_native_onboarding_id IS NOT NULL,'reviewPhases',to_jsonb(phases),
+    'nativeClaimState',claim_state,'nativeClaimId',CASE WHEN claim_state='ready' THEN claim_ids[1] ELSE NULL END,
+    'activation',activation_view));
   END IF;
  END LOOP;
  RETURN jsonb_build_object('ok',true,'contractVersion','atlas_signed_pilot_cases_v1','items',items);
