@@ -47,7 +47,7 @@ BEGIN
  FROM reality.auth_person_bindings b JOIN reality.entities e ON e.id=b.person_entity_id
  WHERE b.person_entity_id=practitioner AND b.binding_state='active' AND b.retired_at IS NULL;
  IF NOT atlas.institutional_pilot_actor_current_internal_v1(sponsor_auth,sponsor)
- OR NOT atlas.institutional_pilot_practitioner_current_internal_v1(practitioner_auth,practitioner)
+ OR atlas.institutional_pilot_practitioner_credential_mode_internal_v1(practitioner_auth,practitioner) IS NULL
  THEN RAISE EXCEPTION 'Intake unavailable' USING ERRCODE='42501'; END IF;
  RETURN jsonb_build_object('relationId',rr.id,'subjectId',rr.jurisdiction_entity_id,
  'subjectName',subject_name,'sponsorPersonId',sponsor,'sponsorAuthId',sponsor_auth,
@@ -126,11 +126,12 @@ BEGIN
   role_name:=NULL; phases:=ARRAY[]::text[]; claim_ids:=ARRAY[]::uuid[];
   claim_state:='not_available'; activation_view:=NULL;
   IF r.pilot_practitioner_auth_id=u AND r.pilot_practitioner_person_id=person
-   AND atlas.institutional_pilot_practitioner_current_internal_v1(u,person)
+   AND atlas.institutional_pilot_case_practitioner_current_internal_v1(r.id,u,person)
    AND EXISTS(SELECT 1 FROM atlas.implementation_case_participants p WHERE p.implementation_case_id=r.id
     AND p.human_user_id=u AND p.relationship_kind='practitioner' AND p.active AND p.ended_at IS NULL)
   THEN role_name:='practitioner';
   ELSIF r.pilot_sponsor_auth_id=u AND r.pilot_sponsor_person_id=person
+   AND atlas.institutional_pilot_case_practitioner_current_internal_v1(r.id,r.pilot_practitioner_auth_id,r.pilot_practitioner_person_id)
    AND (r.state='awaiting_setup_human' AND r.pilot_consent_expires_at>now()
      OR EXISTS(SELECT 1 FROM atlas.implementation_case_participants p WHERE p.implementation_case_id=r.id
       AND p.human_user_id=u AND p.relationship_kind='setup_sponsor' AND p.active AND p.ended_at IS NULL AND p.verified_at IS NOT NULL))
