@@ -144,7 +144,13 @@ def main():
     p.add_argument("--output",type=Path,required=True)
     p.add_argument("--attachments",choices=("none","cover","pdf","both"),required=True)
     p.add_argument("--sharing",action="store_true",help="exercise held listener sharing on the same disposable lifecycle")
+    p.add_argument("--identity",action="store_true",help="exercise held collection identity on the same disposable lifecycle")
     a=p.parse_args()
+    require(not a.identity or (a.sharing and a.attachments=="both"),"identity requires existing full sharing and cover journey")
+    if a.identity:
+        identity_root=ROOT/"candidates/titus_radio_collection_identity_v1"
+        require(blob(identity_root/"candidate.sql")=="261862038b5f75ba308d31cd3997dc74b5b13235","exact identity candidate required")
+        require(blob(identity_root/"postconditions.sql")=="e0138fe8ede12881c0f865463facd4b5277508e9","exact identity postconditions required")
     require(not any(os.getenv(k) for k in probe.HOSTED),"hosted credentials forbidden")
     require(re.fullmatch(r"postgresql://postgres:postgres@127[.]0[.]0[.]1:[0-9]+/postgres",a.db_url),"local database required")
     require(blob(ROOT/"candidates/titus_radio_ordinary_personal_audio_v1/candidate.sql")=="a6706db6afcd12dbeaad077a5420618bdd32b3f9","exact ordinary intake source required")
@@ -395,10 +401,14 @@ def main():
             for name in ("authorize_playback","authorize_written_read","completed_publication_members"):
                 cmd(role,name,pubreq,"42501")
         denied("listener");denied("outsider");denied("publisher-b")
+        identity_subscribe=identity_end=identity_withdrawal=identity_shared=None
+        if a.identity:
+            identity=load("identity",identity_root/"signed_identity_witness.py")
+            identity_subscribe,identity_end,identity_withdrawal,identity_shared=identity.exercise_identity(http,tokens,program,pid,receipt,require,probe.uid)
         sharing_after_withdrawal=None
         if a.sharing:
             sharing=load("sharing",ROOT/"candidates/titus_radio_listener_sharing_v1/signed_sharing_witness.py")
-            sharing_after_withdrawal=sharing.exercise_sharing(api,native,http,tokens,program,pid,receipt,directory,require,probe.uid)
+            sharing_after_withdrawal=sharing.exercise_sharing(api,native,http,tokens,program,pid,receipt,directory,require,probe.uid,identity_check=identity_shared)
             denied("listener");denied("outsider");denied("publisher-b")
         def subscribe(program_id):
             offer=cmd("publisher-a","offer_subscription",dict(p_ledger_id=ledger,p_station_id=station,
@@ -412,6 +422,7 @@ def main():
         denied("listener")
         require(any(row["offerId"]==offer and row["state"]=="invited" for row in register()["invitations"]),"pending invitation register")
         sub=accept(offer)
+        if identity_subscribe: identity_subscribe()
         require(any(row["offerId"]==offer and row["state"]=="subscribed" for row in register()["invitations"]),"accepted subscription register")
         # Establish the stream independently of catalog and reject absent companion.
         # A readable MP3 must not disappear merely because no PDF exists.
@@ -502,6 +513,7 @@ def main():
         cmd("outsider","end_subscription",dict(p_subscription_id=sub,p_request_id=probe.uid()),"42501")
         cmd("listener","end_subscription",dict(p_subscription_id=sub,p_request_id=probe.uid()))
         require(library("listener")==[],"ended subscription removes library access")
+        if identity_end: identity_end()
         denied("listener")
         for sid,path in permits.items():
             cmd("listener","completed_publication_asset",{**pubreq,"p_slot_id":sid},"42501")
@@ -509,6 +521,7 @@ def main():
         cmd("listener","listening_cursor",{**pubreq,"p_position_seconds":None},"42501")
         # A second exact program offer proves independent rights withdrawal.
         accept(subscribe(program))
+        if identity_subscribe: identity_subscribe()
         require(catalog("listener")=={pid},"independent station subscription")
         # One signed journey covers all four independent attachment compositions.
         # Keep each immutable edition until the owner explicitly withdraws it.
@@ -600,6 +613,7 @@ def main():
             require(cmd("publisher-a","personal_right",revoke)["rightId"]==revoked["rightId"],"withdrawal replay")
             require(catalog("listener")=={next_pid},"withdrawing old edition leaves revised publication entitled")
             if sharing_after_withdrawal and prior_pid==pid: sharing_after_withdrawal()
+            if identity_withdrawal and prior_pid==pid: identity_withdrawal()
             require(any(row["publicationId"]==prior_pid and row["state"]=="withdrawn" for row in register()["publications"]),"withdrawal recorded in owner register")
             for name in ("authorize_playback","authorize_written_read","completed_publication_members"):
                 cmd("listener",name,{"p_publication_id":prior_pid},"42501")
@@ -614,7 +628,8 @@ def main():
         require(sql("select count(distinct work_id) from titus.radio_personal_original_declarations_v1")=="1","one original Work")
         require(sql("select count(*) from titus.radio_personal_media_revision_intents_v1")=="3","three exact predecessor intents")
     if a.sharing: print("PASS signed Radio listener sharing lifecycle",flush=True)
-    a.output.write_text(json.dumps(dict(signedPersonalRadioAttachments="PASS",attachments=compositions,verifiedOriginals=len(manifest),mediaRevisions=3,
+    if a.identity: print("PASS signed Radio collection identity lifecycle",flush=True)
+    a.output.write_text(json.dumps(dict(**({"signedCollectionIdentity":"PASS"} if a.identity else {}),signedPersonalRadioAttachments="PASS",attachments=compositions,verifiedOriginals=len(manifest),mediaRevisions=3,
         producerPreviewAssets=preview_count,listenerPresentationAssets=len(members),unifiedPlace=True,personalCourse=True,
         subscriptionEnding=True,rightRevocation=True,livePublication=False,browserAcceptance=False,
         offlineAuthorization=False,playbackEvidence=False))+"\n")
