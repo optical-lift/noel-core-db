@@ -446,6 +446,7 @@ signed_titus_person_first_probe=false
 signed_titus_ordinary_audio_probe=false
 signed_titus_audio_attachments_probe=false
 signed_titus_radio_sharing_probe=false
+signed_titus_radio_identity_probe=false
 signed_managed_completion_probe=false
 signed_worker_acquisition_probe=false
 signed_numbered_outbound_application_probe=false
@@ -900,13 +901,25 @@ if [ "$version" = 20261214185219 ] || [[ "$(basename "$candidate_migration")" =~
 fi
 
 # Exact completed-original publication candidate on installed intake and Radio.
-if [ "$version" = 20261215025717 ] || [ "$version" = 20261215153947 ] || [ "$version" = 20261215180052 ] || [ "$version" = 20261216044609 ] || [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_(shared_titus_person_first_clone_only_v1|shared_titus_ordinary_audio_clone_only_v1|shared_titus_personal_audio_attachments_clone_only_v1|shared_titus_radio_listener_sharing_clone_only_v1)[.]sql$ ]]; then
+if [ "$version" = 20261215025717 ] || [ "$version" = 20261215153947 ] || [ "$version" = 20261215180052 ] || [ "$version" = 20261216044609 ] || [ "$version" = 20261217183132 ] || [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_(shared_titus_person_first_clone_only_v1|shared_titus_ordinary_audio_clone_only_v1|shared_titus_personal_audio_attachments_clone_only_v1|shared_titus_radio_listener_sharing_clone_only_v1)[.]sql$ ]]; then
   phase="Person-first exact source and media preflight"
   completed_root="$repo_root/candidate"
   radio_worker_root="$repo_root/radio-worker-proof"
   personal_candidate_pin=9ad770c5628bfa4904da2c0bb32b3d35bf237940
   personal_post_pin=f2d4872647df558a14ed2ff75683316c9415e2a6
-  if [ "$version" = 20261216044609 ] || [ "$(basename "$candidate_migration")" = "${version}_shared_titus_radio_listener_sharing_clone_only_v1.sql" ]; then
+  if [ "$version" = 20261217183132 ]; then
+    test "$(basename "$candidate_migration")" = "${version}_shared_titus_radio_collection_identity_v1.sql"
+    test "$(git -C "$completed_root" rev-parse HEAD)" = de84d0c83c812535abdc41f67286239b17500d49
+    test "$(git hash-object "$completed_root/candidates/titus_radio_collection_identity_v1/candidate.sql")" = 261862038b5f75ba308d31cd3997dc74b5b13235
+    test "$(git hash-object "$completed_root/candidates/titus_radio_collection_identity_v1/postconditions.sql")" = e0138fe8ede12881c0f865463facd4b5277508e9
+    test "$(git hash-object "$completed_root/candidates/titus_radio_collection_identity_v1/signed_identity_witness.py")" = 26fc4c28a89d17f6c769ecd79fe0b4ab743c1703
+    test "$(git hash-object "$completed_root/candidates/titus_radio_listener_sharing_v1/signed_sharing_witness.py")" = cda65f4e49c782576fbdac8a77487388e817d039
+    test "$(git hash-object "$completed_root/scripts/verify-titus-personal-audio-attachments-signed.py")" = e031e9c0b9f5529c5606947a94a93f00d7a17d7f
+    personal_candidate_pin=261862038b5f75ba308d31cd3997dc74b5b13235
+    personal_post_pin=e0138fe8ede12881c0f865463facd4b5277508e9
+    signed_titus_radio_sharing_probe=true
+    signed_titus_radio_identity_probe=true
+  elif [ "$version" = 20261216044609 ] || [ "$(basename "$candidate_migration")" = "${version}_shared_titus_radio_listener_sharing_clone_only_v1.sql" ]; then
     if [ "$version" = 20261216044609 ]; then
       test "$(basename "$candidate_migration")" = "${version}_shared_titus_radio_listener_sharing_v1.sql"
       test "$(git -C "$completed_root" rev-parse HEAD)" = cddb2d763fb01be6d1bc80c5f28179c571ee1cda
@@ -981,6 +994,9 @@ if [ "$version" = 20261215025717 ] || [ "$version" = 20261215153947 ] || [ "$ver
   command -v ffprobe >/dev/null
   python3 "$completed_root/scripts/check-titus-person-first-assembly.py"
   python3 -m py_compile "$completed_root/scripts/verify-titus-person-first-signed.py"
+  if [ "$signed_titus_radio_identity_probe" = true ]; then
+    python3 -m py_compile "$completed_root/candidates/titus_radio_collection_identity_v1/signed_identity_witness.py"
+  fi
   if [ "$signed_titus_radio_sharing_probe" = true ]; then
     python3 -m py_compile "$completed_root/candidates/titus_radio_listener_sharing_v1/signed_sharing_witness.py" "$completed_root/scripts/verify-titus-personal-audio-attachments-signed.py"
   elif [ "$signed_titus_audio_attachments_probe" = true ]; then
@@ -4861,20 +4877,31 @@ if [ "$signed_radio_completed_intake_probe" = true ]; then
   grep -Fxq 'PASS signed fictional Person/institution foundation; native artifact admissions NOT executed' "$artifacts_dir/radio-completed-foundation.log"
   if [ "$signed_titus_radio_sharing_probe" = true ]; then
     phase="Radio signed sharing settings and relay lifecycle"
+    identity_args=()
+    if [ "$signed_titus_radio_identity_probe" = true ]; then
+      phase="Radio signed collection identity and sharing lifecycle"
+      identity_args=(--identity)
+    fi
     (cd "$project_dir"; python3 "$completed_root/scripts/verify-titus-personal-audio-attachments-signed.py" \
       --db-url "$database_url" --foundation "$runtime_dir/radio-completed-foundation.json" \
-      --worker-source-root "$radio_worker_root" --attachments both --sharing --output "$artifacts_dir/titus-combined-radio-signed-receipt.json") \
+      --worker-source-root "$radio_worker_root" --attachments both --sharing "${identity_args[@]}" --output "$artifacts_dir/titus-combined-radio-signed-receipt.json") \
       >"$artifacts_dir/titus-combined-radio-signed.log" 2>&1
     grep -Fxq 'PASS signed Radio listener sharing lifecycle' "$artifacts_dir/titus-combined-radio-signed.log"
     grep -Fxq 'PASS publication withdrawal also revokes active shared delivery' "$artifacts_dir/titus-combined-radio-signed.log"
-    python3 - "$artifacts_dir/titus-combined-radio-signed-receipt.json" <<'PY_SHARING_RADIO_RECEIPT'
+    if [ "$signed_titus_radio_identity_probe" = true ]; then
+      grep -Fxq 'PASS signed Radio collection identity lifecycle' "$artifacts_dir/titus-combined-radio-signed.log"
+    fi
+    python3 - "$artifacts_dir/titus-combined-radio-signed-receipt.json" "$signed_titus_radio_identity_probe" <<'PY_SHARING_RADIO_RECEIPT'
 import json,sys
 with open(sys.argv[1]) as stream:
     data=json.load(stream)
-assert data==dict(signedPersonalRadioAttachments="PASS",attachments=["both","pdf","none","cover"],
+expected=dict(signedPersonalRadioAttachments="PASS",attachments=["both","pdf","none","cover"],
     verifiedOriginals=4,mediaRevisions=3,producerPreviewAssets=4,listenerPresentationAssets=4,
     unifiedPlace=True,personalCourse=True,subscriptionEnding=True,rightRevocation=True,
     livePublication=False,browserAcceptance=False,offlineAuthorization=False,playbackEvidence=False)
+assert sys.argv[2] in ("true","false")
+if sys.argv[2]=="true": expected["signedCollectionIdentity"]="PASS"
+assert data==expected
 PY_SHARING_RADIO_RECEIPT
     echo 'PASS signed Radio sharing and combined lifecycle; disposable only'
   elif [ "$signed_titus_audio_attachments_probe" = true ]; then
