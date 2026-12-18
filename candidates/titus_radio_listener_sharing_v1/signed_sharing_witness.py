@@ -4,6 +4,37 @@ import subprocess
 import time
 import urllib.parse
 
+def require_direct_relay_denied(send, require, label, pause=time.sleep):
+    """Retry only identical read-only denial probes on transient transport errors.
+    No successful response, timeout or 5xx is ever accepted as denial.
+    """
+    for attempt in range(3):
+        try:
+            status, raw = send()
+        except TimeoutError:
+            print(label + ": timeout on attempt " + str(attempt+1), flush=True)
+            if attempt == 2:
+                raise
+            pause(2**attempt)
+            continue
+        if status in (400,401,403,404):
+            return
+        # Do not print a response body: it might contain protected metadata.
+        code = "unclassified"
+        try:
+            value = json.loads(raw)
+            if isinstance(value, dict):
+                candidate = value.get("code")
+                if isinstance(candidate,str) and (candidate in ("unavailable","unexpected_failure") or (len(candidate)==5 and candidate.isascii() and candidate.isalnum()) or (candidate.startswith("PGRST") and candidate[5:].isdigit() and len(candidate)==8)):
+                    code=candidate
+        except (ValueError,UnicodeError,TypeError):
+            pass
+        print(label + ": HTTP " + str(status) + "; code=" + code + "; attempt=" + str(attempt+1), flush=True)
+        if status not in (500,502,503,504) or attempt == 2:
+            require(False,label + ": denial not established; HTTP " + str(status))
+            return
+        pause(2**attempt)
+
 def exercise_sharing(api, native, http, tokens, program, publication, receipt, directory, require, uid, identity_check=None):
     # Read only local ephemeral CLI credentials. Never accept hosted credentials,
     # print the key, or use it to perform owner commands.
@@ -83,8 +114,9 @@ def exercise_sharing(api, native, http, tokens, program, publication, receipt, d
         body={"p_share_key":key}
         if path==asset_path:body.update(p_publication_id=publication,p_slot_id=next(iter(expected)))
         for role in (None,"listener","publisher-b"):
-            code,_=http.call(path,body,tokens[role] if role else None)
-            require(code in (400,401,403,404),"direct relay RPC forbidden")
+            require_direct_relay_denied(
+                lambda: http.call(path,body,tokens[role] if role else None),
+                require,"direct relay RPC forbidden ("+("page" if path==page_path else "asset")+", "+(role or "anon")+")")
     public_program=setting("program",program,"public",0)
     pk=public_program["shareKey"]
     require(page(pk)["recordings"]==[],"public program cannot list unlisted recordings")

@@ -966,7 +966,7 @@ jobs:
           # Exact numbered collection identity package; preserve the signed Radio lifecycle.
           if version == '20261217183132':
               expected = {'migration_version':'20261217183132','release_lane':'shared',
-                          'production_target':'zirqkouammpwxlqfbsvf','candidate_sha':'de84d0c83c812535abdc41f67286239b17500d49'}
+                          'production_target':'zirqkouammpwxlqfbsvf','candidate_sha':'b5b3bff0fab4147370abfb89b30c1adf5995711a'}
               if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
                   raise SystemExit('Exact owner-numbered Radio collection identity validation required')
 
@@ -1131,7 +1131,7 @@ jobs:
           # Exact held Titus source authority, catalog metadata only.
           if [[ "$SK101_VERSION" == held-titus-person-first || "$SK101_VERSION" == 20261215025717 || "$SK101_VERSION" == held-titus-ordinary-audio || "$SK101_VERSION" == 20261215153947 || "$SK101_VERSION" == held-titus-personal-audio-attachments || "$SK101_VERSION" == 20261215180052 || "$SK101_VERSION" == held-titus-radio-sharing || "$SK101_VERSION" == 20261216044609 || "$SK101_VERSION" == 20261217183132 ]]; then
             if [[ "$SK101_VERSION" == 20261217183132 ]]; then
-              [[ "$SK101_CANDIDATE" == de84d0c83c812535abdc41f67286239b17500d49 ]]
+              [[ "$SK101_CANDIDATE" == b5b3bff0fab4147370abfb89b30c1adf5995711a ]]
             elif [[ "$SK101_VERSION" == 20261216044609 ]]; then
               [[ "$SK101_CANDIDATE" == cddb2d763fb01be6d1bc80c5f28179c571ee1cda ]]
             elif [[ "$SK101_VERSION" == held-titus-radio-sharing ]]; then
@@ -1290,11 +1290,11 @@ jobs:
           if [[ "$MIGRATION_VERSION" == "held-titus-person-first" || "$MIGRATION_VERSION" == "20261215025717" || "$MIGRATION_VERSION" == "held-titus-ordinary-audio" || "$MIGRATION_VERSION" == "20261215153947" || "$MIGRATION_VERSION" == "held-titus-personal-audio-attachments" || "$MIGRATION_VERSION" == "20261215180052" || "$MIGRATION_VERSION" == "held-titus-radio-sharing" || "$MIGRATION_VERSION" == "20261216044609" || "$MIGRATION_VERSION" == "20261217183132" ]]; then
             test "$RELEASE_LANE" = shared
             if [[ "$MIGRATION_VERSION" == "20261217183132" ]]; then
-              test "$(git -C candidate rev-parse HEAD)" = de84d0c83c812535abdc41f67286239b17500d49
+              test "$(git -C candidate rev-parse HEAD)" = b5b3bff0fab4147370abfb89b30c1adf5995711a
               test "$(git hash-object candidate/candidates/titus_radio_collection_identity_v1/candidate.sql)" = 261862038b5f75ba308d31cd3997dc74b5b13235
               test "$(git hash-object candidate/candidates/titus_radio_collection_identity_v1/postconditions.sql)" = e0138fe8ede12881c0f865463facd4b5277508e9
               test "$(git hash-object candidate/candidates/titus_radio_collection_identity_v1/signed_identity_witness.py)" = 26fc4c28a89d17f6c769ecd79fe0b4ab743c1703
-              test "$(git hash-object candidate/candidates/titus_radio_listener_sharing_v1/signed_sharing_witness.py)" = cda65f4e49c782576fbdac8a77487388e817d039
+              test "$(git hash-object candidate/candidates/titus_radio_listener_sharing_v1/signed_sharing_witness.py)" = 569f7862c192ffcb49195cf9b5e181807bd6be54
               test "$(git hash-object candidate/scripts/verify-titus-personal-audio-attachments-signed.py)" = e031e9c0b9f5529c5606947a94a93f00d7a17d7f
             elif [[ "$MIGRATION_VERSION" == "held-titus-radio-sharing" || "$MIGRATION_VERSION" == "20261216044609" ]]; then
               if [[ "$MIGRATION_VERSION" == "20261216044609" ]]; then
