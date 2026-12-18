@@ -13,3 +13,14 @@ BEGIN
  THEN RAISE EXCEPTION 'Private admission carrier exposed'; END IF;
 END;
 $checks$;
+
+-- Assert the projection obtains its canonical case lock before calling locking helpers.
+DO $lock_order$
+DECLARE body text;
+BEGIN
+ SELECT prosrc INTO body FROM pg_proc WHERE oid='public.read_institutional_pilot_cases_self_api_v1()'::regprocedure;
+ IF position('ORDER BY c.id' in body)=0 OR position('FOR UPDATE OF c' in body)=0
+ OR position('FOR UPDATE OF c' in body)>=position('atlas.institutional_pilot_case_practitioner_current_internal_v1(' in body)
+ THEN RAISE EXCEPTION 'Case lock order contract missing'; END IF;
+END;
+$lock_order$;

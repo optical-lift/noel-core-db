@@ -121,7 +121,12 @@ BEGIN
  AND rr.responsibility_key='institutional_pilot_evidence_custody' AND rr.jurisdiction_entity_id=c.pilot_subject_entity_id
  AND rr.relation_state='active' AND rr.ended_at IS NULL
  AND rr.scope @> jsonb_build_object('implementationCaseId',c.id,'boundaryKey',c.pilot_boundary_key)))
- ORDER BY c.opened_at DESC,c.id
+ -- Canonical case checks acquire FOR SHARE and later FOR UPDATE on this
+ -- same row. Take the strongest required case lock before invoking them,
+ -- in immutable identity order across overlapping case lists. Do not
+ -- upgrade a shared row lock while a concurrent signed reader holds it.
+ ORDER BY c.id
+ FOR UPDATE OF c
  LOOP
   role_name:=NULL; phases:=ARRAY[]::text[]; claim_ids:=ARRAY[]::uuid[];
   claim_state:='not_available'; activation_view:=NULL;

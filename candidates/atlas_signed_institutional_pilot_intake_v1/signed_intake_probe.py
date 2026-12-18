@@ -6,6 +6,8 @@ The new candidate and clone-only postconditions must already be installed.
 """
 import argparse, importlib.util, json, os, re, subprocess, uuid
 from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 
 HERE=Path(__file__).resolve().parent
 spec=importlib.util.spec_from_file_location("prior",HERE.parent/"atlas_pilot_delegated_evidence_preparation_v1"/"signed_probe.py")
@@ -120,9 +122,23 @@ def main():
     check(yes(native,native_args,"pilot-reviewer")["nativeOnboardingId"]==n["nativeOnboardingId"],"Native replay")
     r=row("pilot-reviewer")
     check(r["nativeOnboardingAdmitted"] is True and "activation" in r["reviewPhases"] and r["activation"] is None,"Case-bound evidence review, no fabricated activation")
+    # Real simultaneous signed HTTP reads of overlapping case lists.
+    # No automatic retry: a deadlock/500 is a test failure.
+    roles=("owner","pilot-reviewer","owner","pilot-reviewer")
+    for iteration in range(4):
+        gate=Barrier(len(roles),timeout=15)
+        def concurrent_read(role):
+            gate.wait()
+            actual=row(role)
+            check(actual is not None and actual["role"]==("sponsor" if role=="owner" else "practitioner"),
+                  "Concurrent case projection mismatch")
+        with ThreadPoolExecutor(max_workers=len(roles)) as pool:
+            pending=[pool.submit(concurrent_read,role) for role in roles]
+            for result in pending:result.result(timeout=40)
+    print("PASS concurrent signed case projections without deadlock or retry")
     sql(f"update atlas.implementation_case_participants set active=false,ended_at=now() where implementation_case_id='{cid}' and relationship_kind='practitioner'")
     check(row("pilot-reviewer") is None and row("owner") is None,"Ended assignment blocks discovery")
     assert_protected()
-    Path(a.output).write_text("PASS signed exact intake, foreign/paused denial, replay, separate sponsor consent, claim discovery, native onboarding, ended assignment, no unrelated mutation\\n")
+    Path(a.output).write_text("PASS signed exact intake, foreign/paused denial, replay, separate sponsor consent, claim discovery, native onboarding, concurrent signed projections, ended assignment, no unrelated mutation\\n")
     print("PASS signed institutional intake and native onboarding fixture")
 if __name__=="__main__":main()

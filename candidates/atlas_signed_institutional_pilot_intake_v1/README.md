@@ -17,3 +17,7 @@ Actual current-schema signed disposable Moonwell witness is REQUIRED (not run he
 - actual signed HTTP/browser follow-through with phone-sized review, denial, retry and sign-out; use existing reviewed sealed baseline and the established Moonwell test runner. No fabricated JWT/session or live fixtures.
 
 The new relation establishment procedure, actual source custody and signed sponsor/native onboarding/activation navigation are further required. This held increment does not claim full journey acceptance.
+
+## Concurrent signed readback correction
+
+The phone acceptance returned HTTP 500 / PostgreSQL 40P01 at the practitioner case projection immediately after successful sponsor activation consent. The source acquires a shared case lock through the exact practitioner-assignment helper, then upgrades that same row via native, evidence or activation context helpers. Concurrent signed readers can deadlock during the upgrade. The new projection acquires its required exclusive case row locks in immutable ID order before calling any such helper; scope and all canonical authority rechecks remain unchanged. No retry or authorization bypass is used. The signed local probe adds simultaneous sponsor/practitioner projections, and the browser witness must exercise the same overlap at activation readback. This is a targeted source correction; runtime proof and any residual lock graph remain outstanding.
