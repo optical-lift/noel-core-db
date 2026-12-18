@@ -210,6 +210,14 @@ titus_after = "\n          if [[ \"$SK101_VERSION\" == held-titus-person-first |
 if exact_snapshot_step.count(titus_before_anchor) != 1 or exact_snapshot_step.count(neim_after_anchor) != 1:
     errors.append('Prior protected Titus catalog snapshot preimage changed.')
 exact_snapshot_step = exact_snapshot_step.replace(titus_before_anchor, titus_before + titus_before_anchor, 1).replace(neim_after_anchor, neim_after_anchor + titus_after, 1)
+# Extend the exact snapshot exception only for the two installed Radio relay RPCs.
+radio_before_anchor = "            titus_source_acl before\n          fi"
+radio_before = "            titus_source_acl before\n            if [[ \"$SK101_VERSION\" == 20261217183132 ]]; then\n              [[ \"$(git hash-object scripts/radio-relay-acl-snapshot.sql)\" == eb6dfa38aca66b9b489fb05b982cbac61619b4c4 ]]\n              radio_relay_source_acl() {\n                PGOPTIONS=\"-c default_transaction_read_only=on\" \\\n                  psql \"$NOEL_CORE_DATABASE_URL\" -X -qAt -v ON_ERROR_STOP=1 \\\n                  -f scripts/radio-relay-acl-snapshot.sql >\"$titus_acl_artifacts/radio-relay-source-$1.json\"\n              }\n              radio_relay_source_acl before\n            fi\n          fi"
+radio_after_anchor = "            cmp \"$titus_acl_artifacts/titus-authority-source-before.json\" \"$titus_acl_artifacts/titus-authority-source-after.json\"\n          fi"
+radio_after = "            cmp \"$titus_acl_artifacts/titus-authority-source-before.json\" \"$titus_acl_artifacts/titus-authority-source-after.json\"\n            if [[ \"$SK101_VERSION\" == 20261217183132 ]]; then\n              radio_relay_source_acl after\n              cmp \"$titus_acl_artifacts/radio-relay-source-before.json\" \"$titus_acl_artifacts/radio-relay-source-after.json\"\n            fi\n          fi"
+if exact_snapshot_step.count(radio_before_anchor) != 1 or exact_snapshot_step.count(radio_after_anchor) != 1:
+    errors.append('Prior exact protected Radio relay ACL snapshot preimage changed.')
+exact_snapshot_step = exact_snapshot_step.replace(radio_before_anchor, radio_before, 1).replace(radio_after_anchor, radio_after, 1)
 if workflow.count(exact_snapshot_step) != 1:
     errors.append('Exact combined protected SK101/ordinary Work/unscheduled Result/Neim/Titus read-only catalog snapshot step missing or changed.')
 workflow_without_sk101_snapshot = workflow.replace(exact_snapshot_step, '', 1)
