@@ -1158,6 +1158,15 @@ jobs:
                 -f scripts/titus-person-first-authority-snapshot.sql >"$titus_acl_artifacts/titus-authority-source-$1.json"
             }
             titus_source_acl before
+            if [[ "$SK101_VERSION" == 20261217183132 ]]; then
+              [[ "$(git hash-object scripts/radio-relay-acl-snapshot.sql)" == eb6dfa38aca66b9b489fb05b982cbac61619b4c4 ]]
+              radio_relay_source_acl() {
+                PGOPTIONS="-c default_transaction_read_only=on" \
+                  psql "$NOEL_CORE_DATABASE_URL" -X -qAt -v ON_ERROR_STOP=1 \
+                  -f scripts/radio-relay-acl-snapshot.sql >"$titus_acl_artifacts/radio-relay-source-$1.json"
+              }
+              radio_relay_source_acl before
+            fi
           fi
           # Exact ordinary Work source ACL catalog only; read-only and owner-gated.
           if [[ "$SK101_VERSION" == held-ordinary-native-work || "$SK101_VERSION" == held-ordinary-native-work-unscheduled ]]; then
@@ -1203,6 +1212,10 @@ jobs:
           if [[ "$SK101_VERSION" == held-titus-person-first || "$SK101_VERSION" == 20261215025717 || "$SK101_VERSION" == held-titus-ordinary-audio || "$SK101_VERSION" == 20261215153947 || "$SK101_VERSION" == held-titus-personal-audio-attachments || "$SK101_VERSION" == 20261215180052 || "$SK101_VERSION" == held-titus-radio-sharing || "$SK101_VERSION" == 20261216044609 || "$SK101_VERSION" == 20261217183132 ]]; then
             titus_source_acl after
             cmp "$titus_acl_artifacts/titus-authority-source-before.json" "$titus_acl_artifacts/titus-authority-source-after.json"
+            if [[ "$SK101_VERSION" == 20261217183132 ]]; then
+              radio_relay_source_acl after
+              cmp "$titus_acl_artifacts/radio-relay-source-before.json" "$titus_acl_artifacts/radio-relay-source-after.json"
+            fi
           fi
           if [[ "$SK101_VERSION" == 20261213190836 ]]; then
             neim_source_acl after

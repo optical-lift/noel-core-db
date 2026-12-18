@@ -3243,6 +3243,27 @@ if [ "$signed_titus_person_first_probe" = true ]; then
   titus_authority_snapshot parity
   python3 "$repo_root/scripts/compare-titus-person-first-authority.py" "$titus_authority_source" \
     "$artifacts_dir/titus-authority-parity.json" parity >>"$artifacts_dir/titus-authority-compare.log" 2>&1
+  if [ "$version" = 20261217183132 ]; then
+    phase="Radio exact installed relay ACL source versus clone parity"
+    [[ "$database_url" == "postgresql://postgres:postgres@127.0.0.1:${local_database_port}/postgres" ]]
+    (( local_database_port >= 38000 && local_database_port <= 60999 ))
+    test -z "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}"
+    relay_snapshot="$repo_root/scripts/radio-relay-acl-snapshot.sql"
+    relay_compare="$repo_root/scripts/compare-radio-relay-acl.py"
+    test "$(git hash-object "$relay_snapshot")" = eb6dfa38aca66b9b489fb05b982cbac61619b4c4
+    test "$(git hash-object "$relay_compare")" = 4fe40db7abd132062ae10cbc68634e668d15e727
+    python3 "$relay_compare" --self-test
+    relay_source="$artifacts_dir/radio-relay-source-before.json"
+    cmp "$relay_source" "$artifacts_dir/radio-relay-source-after.json"
+    radio_relay_local_acl() {
+      psql "$database_url" -X -qAt -v ON_ERROR_STOP=1 -f "$relay_snapshot" >"$artifacts_dir/radio-relay-local-$1.json"
+    }
+    radio_relay_local_acl restored
+    python3 "$relay_compare" "$relay_source" "$artifacts_dir/radio-relay-local-restored.json" before >"$artifacts_dir/radio-relay-local-repair.sql"
+    psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$artifacts_dir/radio-relay-local-repair.sql" >"$artifacts_dir/radio-relay-local-repair.log" 2>&1
+    radio_relay_local_acl parity
+    python3 "$relay_compare" "$relay_source" "$artifacts_dir/radio-relay-local-parity.json" parity
+  fi
   restore_radio_completed_intake_storage_parity
   phase="restore exact released completed publication Storage read policies"
   released_publication="$repo_root/supabase/migrations/20261214210410_shared_radio_completed_publication_v1.sql"
@@ -3778,6 +3799,11 @@ if [ "$signed_titus_person_first_probe" = true ]; then
     "$artifacts_dir/titus-authority-after-candidate.json" post >"$artifacts_dir/titus-authority-post-check.log" 2>&1
   if [ "$signed_titus_radio_sharing_probe" = true ]; then
     cmp "$titus_authority_source" "$artifacts_dir/titus-authority-after-candidate.json"
+    if [ "$version" = 20261217183132 ]; then
+      phase="Radio post-candidate relay ACL readback"
+      radio_relay_local_acl after-candidate
+      python3 "$relay_compare" "$relay_source" "$artifacts_dir/radio-relay-local-after-candidate.json" parity
+    fi
   elif [ "$signed_titus_audio_attachments_probe" = true ]; then
     python3 - "$titus_authority_source" "$artifacts_dir/titus-authority-after-candidate.json" <<'PY_COMBINED_RADIO_AUTHORITY'
 import json,sys
