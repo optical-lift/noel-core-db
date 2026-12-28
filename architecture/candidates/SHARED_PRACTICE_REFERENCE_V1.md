@@ -10,3 +10,9 @@ Noel owns reference publication; Atlas supplies current canonical Person and sig
 6. Host must revalidate on entry, resume and before use after access change, discard in-memory projection and thread on denial. No persistent cache; already delivered material cannot be remotely recalled.
 ## Release gates
 Generate numbered migration via canonical CLI on Moonwell, review schema ownership and shared lane, verify clone signed negatives and CI, obtain exact production authorization. No live DDL or grants from conversation. Atlas Product Map admission and browser acceptance separately required. This source is a review candidate outside migration directory, not executable release.
+
+## Evidence and remaining signed checks · 2026-12-27
+
+PostgreSQL 17.10 isolated tests passed with mock identity, including cross-revision references, publication uniqueness and direct table privilege checks. The signed probe seed produced the exact expected JSON under mock identity. Atlas consumed that response in isolated Chromium.
+
+The proposed practice_reference_signed.py probe reuses the existing signed HTTP helpers. It requires the protected disposable Supabase clone, the reviewed candidate and only the five synthetic users from validation/fixtures/20261023142430_shared_existing_person_new_auth_claim_v1.sql. Keep the mock fixture out of this clone. The probe changes synthetic credentials, publication, membership and session state. Destroy the clone after every run including failure. It is outside the protected workflow pending exact source admission. Signed HTTP, binding retirement, production schema and host integration remain unverified.
