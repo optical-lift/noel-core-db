@@ -16,7 +16,7 @@ create table practice_reference.revisions (
  approved_at timestamptz,
  approval_receipt text,
  is_current boolean not null default false,
- check(not is_current or (approved_at is not null and nullif(btrim(approval_receipt),'') is not null))
+ check((approved_at is null and approval_receipt is null and not is_current) or (approved_at is not null and nullif(btrim(approval_receipt),'') is not null))
 );
 create unique index practice_reference_one_current on practice_reference.revisions(is_current) where is_current;
 create table practice_reference.nodes (
@@ -64,8 +64,43 @@ alter table practice_reference.edges enable row level security;
 alter table practice_reference.pathways enable row level security;
 alter table practice_reference.destinations enable row level security;
 revoke all on all tables in schema practice_reference from public, anon, authenticated, service_role;
--- No publication or membership write API in this slice. Approved revisions must be
--- immutable under the future separately reviewed authoring transaction.
+-- No publication or membership write API in this slice.
+
+-- Freeze reviewed content, including against concurrent draft edits.
+create function practice_reference.guard_revision_v1() returns trigger
+language plpgsql set search_path=pg_catalog as $
+begin
+ if old.approved_at is not null then
+  if tg_op='DELETE' then raise exception 'approved revision is immutable' using errcode='55000'; end if;
+  if (new.revision_id,new.root_id,new.approved_at,new.approval_receipt) is distinct from
+     (old.revision_id,old.root_id,old.approved_at,old.approval_receipt) then
+   raise exception 'approved revision is immutable' using errcode='55000';
+  end if;
+ end if;
+ if tg_op='DELETE' then return old; end if;
+ return new;
+end $;
+create trigger freeze_revision before update or delete on practice_reference.revisions
+for each row execute function practice_reference.guard_revision_v1();
+create function practice_reference.guard_content_v1() returns trigger
+language plpgsql set search_path=pg_catalog as $
+declare rid uuid; approved timestamptz;
+begin
+ if tg_op='UPDATE' and new.revision_id<>old.revision_id then
+  raise exception 'revision reassignment forbidden' using errcode='55000';
+ end if;
+ if tg_op='DELETE' then rid:=old.revision_id; else rid:=new.revision_id; end if;
+ select approved_at into approved from practice_reference.revisions where revision_id=rid for update;
+ if approved is not null then raise exception 'approved content is immutable' using errcode='55000'; end if;
+ if tg_op='DELETE' then return old; end if;
+ return new;
+end $;
+create trigger freeze_nodes before insert or update or delete on practice_reference.nodes for each row execute function practice_reference.guard_content_v1();
+create trigger freeze_edges before insert or update or delete on practice_reference.edges for each row execute function practice_reference.guard_content_v1();
+create trigger freeze_pathways before insert or update or delete on practice_reference.pathways for each row execute function practice_reference.guard_content_v1();
+create trigger freeze_destinations before insert or update or delete on practice_reference.destinations for each row execute function practice_reference.guard_content_v1();
+revoke all on function practice_reference.guard_revision_v1(),practice_reference.guard_content_v1() from public,anon,authenticated,service_role;
+
 create function practice_reference.read_self_v1() returns jsonb
 language plpgsql security definer set search_path = pg_catalog as $$
 declare u uuid; p uuid; r uuid; root text;
