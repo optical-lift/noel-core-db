@@ -2,7 +2,9 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 image="${PRACTICE_TEST_IMAGE:-postgres:17}"
-docker image inspect "$image" >/dev/null || { echo "Existing local PostgreSQL image required; no image pulled."; exit 2; }
+command -v docker >/dev/null || { echo "Docker CLI not found." >&2; exit 2; }
+docker info >/dev/null || { echo "Cannot reach Docker. Start Docker Desktop and wait for it to finish starting, then retry." >&2; exit 2; }
+docker image inspect "$image" >/dev/null || { echo "Cannot inspect local image $image. No image pulled." >&2; exit 2; }
 cid="$(docker run --pull never --network none --rm -d -e POSTGRES_HOST_AUTH_METHOD=trust "$image")"
 trap 'docker stop "$cid" >/dev/null 2>&1 || true' EXIT
 for i in {1..60}; do

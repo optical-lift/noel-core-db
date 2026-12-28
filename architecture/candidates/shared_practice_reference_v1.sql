@@ -68,7 +68,7 @@ revoke all on all tables in schema practice_reference from public, anon, authent
 
 -- Freeze reviewed content, including against concurrent draft edits.
 create function practice_reference.guard_revision_v1() returns trigger
-language plpgsql set search_path=pg_catalog as $
+language plpgsql set search_path=pg_catalog as $$
 begin
  if old.approved_at is not null then
   if tg_op='DELETE' then raise exception 'approved revision is immutable' using errcode='55000'; end if;
@@ -79,11 +79,11 @@ begin
  end if;
  if tg_op='DELETE' then return old; end if;
  return new;
-end $;
+end $$;
 create trigger freeze_revision before update or delete on practice_reference.revisions
 for each row execute function practice_reference.guard_revision_v1();
 create function practice_reference.guard_content_v1() returns trigger
-language plpgsql set search_path=pg_catalog as $
+language plpgsql set search_path=pg_catalog as $$
 declare rid uuid; approved timestamptz;
 begin
  if tg_op='UPDATE' and new.revision_id<>old.revision_id then
@@ -94,7 +94,7 @@ begin
  if approved is not null then raise exception 'approved content is immutable' using errcode='55000'; end if;
  if tg_op='DELETE' then return old; end if;
  return new;
-end $;
+end $$;
 create trigger freeze_nodes before insert or update or delete on practice_reference.nodes for each row execute function practice_reference.guard_content_v1();
 create trigger freeze_edges before insert or update or delete on practice_reference.edges for each row execute function practice_reference.guard_content_v1();
 create trigger freeze_pathways before insert or update or delete on practice_reference.pathways for each row execute function practice_reference.guard_content_v1();
