@@ -13,6 +13,10 @@ def project(library, selection):
     bio = library["biological_operation_coverage"]["source_records"]
     concepts = library["concepts"]
     nodes, terms, edges, paths = {}, [], [], []
+    for field in ("subjects", "pages", "charts", "pairs", "pathways"):
+        values = selection[field]
+        if not isinstance(values, list) or len(values) != len(set(values)):
+            raise ValueError("Expected distinct selected IDs")
     allowed = set(selection["subjects"])
     if not allowed or not allowed.issubset(concepts):
         raise ValueError("Choose existing subject identities")
@@ -142,3 +146,42 @@ def project(library, selection):
     return dict(reviewOnly=True, coverage=coverage, rootId="master", nodes=list(nodes.values()),
                 terms=terms, pathways=paths, orderedEdges=edges,
                 searchOnly=sorted(set(nodes) - reached))
+
+
+def review_changes(draft, previous=None):
+    """Compare review output with a trusted prior graph supplied in memory.
+
+    Output stays in private editorial custody. Never a receipt or write command.
+    Includes ordering of destinations, child links, aliases and citations.
+    """
+    if draft.get("reviewOnly") is not True:
+        raise ValueError("Expected an editorial draft")
+    if previous is not None and draft["rootId"] != previous["rootId"]:
+        raise ValueError("Different roots require explicit reconciliation")
+
+    def index(items):
+        result = {obj["id"]: obj for obj in items}
+        if len(result) != len(items):
+            raise ValueError("Duplicate graph identity")
+        return result
+
+    def compare(field):
+        old = index(previous[field]) if previous is not None else {}
+        new = index(draft[field])
+        return dict(
+            additions=[new[k] for k in sorted(new.keys() - old.keys())],
+            outsideSelection=sorted(old.keys() - new.keys()),
+            changes=[dict(id=k, before=old[k], after=new[k])
+                     for k in sorted(old.keys() & new.keys()) if old[k] != new[k]])
+
+    changes = {key: compare(key) for key in ("nodes", "terms", "pathways")}
+    coverage = draft["coverage"]
+    needs_attention = [field for field in ("missingPages", "missingCategories",
+                                             "missingComparisons") if coverage[field]]
+    if draft["searchOnly"]:
+        needs_attention.append("searchOnly")
+    if any(delta["outsideSelection"] for delta in changes.values()):
+        needs_attention.append("partialScope")
+    return dict(reviewOnly=True, changes=changes, coverage=coverage,
+                searchOnly=draft["searchOnly"], attention=needs_attention,
+                baselineProvided=previous is not None)
