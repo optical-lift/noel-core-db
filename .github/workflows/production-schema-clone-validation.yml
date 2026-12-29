@@ -50,6 +50,17 @@ jobs:
                       raise SystemExit(f'duplicate conflicting field: {key}')
                   fields[key] = value
 
+          if title == 'Production schema validation request: Shared Practice reference signed clone':
+              expected = {'diagnostic_scope':'shared_practice_reference_clone_only_v1',
+                          'release_lane':'shared','production_target':'zirqkouammpwxlqfbsvf',
+                          'candidate_sha':'9d2b163cdad853ec6ff35232a05c824f0da5fa33'}
+              if fields != expected or os.environ['REQUEST_ACTOR'] != os.environ['REPO_OWNER']:
+                  raise SystemExit('Exact owner-held Practice validation required')
+              with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as handle:
+                  handle.write('migration_version=held-shared-practice-reference\nrelease_lane=shared\n')
+                  handle.write('candidate_sha='+expected['candidate_sha']+'\n')
+              raise SystemExit(0)
+
           if title == 'Production schema validation request: Shared Los Domos pilot delegated preparation signed clone':
               expected = {'diagnostic_scope':'shared_atlas_los_domos_delegated_preparation_clone_only_v1',
                           'release_lane':'shared','production_target':'zirqkouammpwxlqfbsvf',
@@ -2087,6 +2098,24 @@ jobs:
             exit 0
           fi
 
+          if [[ "$MIGRATION_VERSION" == "held-shared-practice-reference" ]]; then
+            test "$RELEASE_LANE" = shared
+            scratch="$(mktemp -d "$RUNNER_TEMP/practice-clone.XXXXXX")"
+            (cd "$scratch"; supabase init --force; supabase migration new shared_practice_reference_clone_only_v1)
+            mapfile -t scratch_files < <(find "$scratch/supabase/migrations" -maxdepth 1 -type f -name '*_shared_practice_reference_clone_only_v1.sql')
+            test "${#scratch_files[@]}" = 1
+            candidate_migration="${scratch_files[0]}"
+            version="$(basename "$candidate_migration" | cut -d_ -f1)"
+            [[ "$version" =~ ^[0-9]{14}$ ]]
+            test "$(git -C candidate rev-parse HEAD)" = 9d2b163cdad853ec6ff35232a05c824f0da5fa33
+            cp candidate/architecture/candidates/shared_practice_reference_v1.sql "$candidate_migration"
+            bash scripts/check-migration-release-lane.sh "$version" shared "$candidate_migration"
+            {
+              echo "path=$candidate_migration"
+              echo "actual_version=$version"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [[ "$MIGRATION_VERSION" == "held-atlas-los-domos-delegated-preparation" ]]; then
             test "$RELEASE_LANE" = shared
             scratch="$(mktemp -d "$RUNNER_TEMP/los-domos-clone.XXXXXX")"
