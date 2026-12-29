@@ -157,9 +157,9 @@ finish() {
   result=$?
   if [ "$local_started" = true ]; then
     if ! (cd "$project_dir" && supabase stop --no-backup) >>"$artifacts_dir/cleanup.log" 2>&1; then
-      if [ "${signed_los_domos_preparation:-false}" = true ]; then
+      if [ "${signed_los_domos_preparation:-false}" = true ] || [ "${signed_practice_reference:-false}" = true ]; then
         result=1
-        phase="Los Domos disposable cleanup"
+        phase="Disposable signed clone cleanup"
       fi
     fi
   fi
@@ -182,6 +182,24 @@ finish() {
 trap finish EXIT
 
 # Exact held Los Domos composition, never a release or arbitrary witness.
+signed_practice_reference=false
+if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_practice_reference_clone_only_v1[.]sql$ ]]; then
+  phase="Practice exact held source preflight"
+  if [ "$lane" != shared ] || [ -n "$candidate_fixture" ] || [ -n "$candidate_validation" ] ||
+     [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}${PGHOST:-}${PGHOSTADDR:-}${PGSERVICE:-}${PGOPTIONS:-}" ]; then
+    echo 'REFUSE non-exact or privileged Practice clone input' >&2; exit 2
+  fi
+  practice_root="$repo_root/candidate"
+  test "$(git -C "$practice_root" rev-parse HEAD)" = 9d2b163cdad853ec6ff35232a05c824f0da5fa33
+  test "$(git hash-object "$candidate_migration")" = 1d9c7469f38c19add9c5c5c1935ae0edf7d45beb
+  test "$(git hash-object "$practice_root/architecture/candidates/shared_practice_reference_v1.sql")" = 1d9c7469f38c19add9c5c5c1935ae0edf7d45beb
+  test "$(git hash-object "$practice_root/architecture/candidates/practice_reference_signed.py")" = 3acf7f1eea76ffba2e46a24b9e48f9faafbbf78d
+  test "$(git hash-object "$practice_root/validation/fixtures/20261023142430_shared_existing_person_new_auth_claim_v1.sql")" = c5d55518e647ca6971680e5487ad0e0e19fb92ab
+  test "$(git hash-object "$practice_root/scripts/validate-atlas-work-prerequisite-signed-http.py")" = eb3bbfb45848a7fca90cc503e153f1451d8d7471
+  test "$(git hash-object "$practice_root/scripts/validate-atlas-c1-signed-http.py")" = 1b82e698705e473280f1fc55b0e762bce243effb
+  signed_practice_reference=true
+fi
+
 signed_los_domos_preparation=false
 if [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_atlas_los_domos_clone_only_v1[.]sql$ ]]; then
   phase="Los Domos exact held source preflight"
@@ -2595,7 +2613,7 @@ while [ "$startup_attempt" -le "$startup_max_attempts" ]; do
   fi
 
   set +e
-  if [ "$t5_signed_study" = true ] || [ "$person_day_arbitration_probe" = true ] || [ "$signed_titus_institution_foundation" = true ] || [ "$signed_titus_institutional_classroom_matrix" = true ] || [ "${signed_neim_musician_probe:-false}" = true ] || [ "${signed_los_domos_preparation:-false}" = true ]; then
+  if [ "$t5_signed_study" = true ] || [ "$person_day_arbitration_probe" = true ] || [ "$signed_titus_institution_foundation" = true ] || [ "$signed_titus_institutional_classroom_matrix" = true ] || [ "${signed_neim_musician_probe:-false}" = true ] || [ "${signed_los_domos_preparation:-false}" = true ] || [ "${signed_practice_reference:-false}" = true ]; then
     supabase start -x realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor >"$startup_log" 2>&1
   elif [ "$signed_sk101_course_management_probe" = true ] || [ "$signed_sk101_admission_probe" = true ] || [ "$signed_sk101_draft_fence_probe" = true ] || [ "$signed_sk101_standing_management_probe" = true ]; then
     # Same disposable PostgreSQL/Auth/REST footprint as the existing signed Course proof.
@@ -5013,6 +5031,16 @@ fi
 # Same exact current-schema disposable DB. Only prior fictional admission
 # and activation prerequisites, then the changed carrier/human decision path.
 # Do not replay the previously accepted contractor Work/browser journey.
+if [ "$signed_practice_reference" = true ]; then
+  phase="Practice signed clone fixture"
+  [[ "$database_url" =~ ^postgresql://postgres:postgres@127[.]0[.]0[.]1:[0-9]+/postgres$ ]]
+  test "$(psql "$database_url" -X -Atqc 'select count(*) from auth.users')" = 0
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$practice_root/validation/fixtures/20261023142430_shared_existing_person_new_auth_claim_v1.sql" >"$artifacts_dir/practice-fixture.log" 2>&1
+  phase="Practice signed access and revocation"
+  (cd "$project_dir"; python3 -I "$practice_root/architecture/candidates/practice_reference_signed.py" --db-url "$database_url" --output "$artifacts_dir/practice-proof.txt") >"$artifacts_dir/practice-proof.log" 2>&1
+  grep -Fxq 'PASS Practice signed clone checks only. No runtime admission.' "$artifacts_dir/practice-proof.txt"
+fi
+
 if [ "$signed_los_domos_preparation" = true ]; then
   phase="Los Domos focused signed preparation prerequisite fixture"
   [[ "$database_url" =~ ^postgresql://postgres:postgres@127[.]0[.]0[.]1:[0-9]+/postgres$ ]]
