@@ -77,10 +77,16 @@ def project(library, selection):
         for member in members:
             edge("chart:" + key, subject(member))
 
+    selected_pages = set(selection["pages"])
+    selected_pairs = set(selection["pairs"])
+    used_sections = set()
+    cited = set()
+
     def populate(node_id, row):
         nodes[node_id]["description"] = describe(row)
         refs_used = list(row["sources"])
         for key in row.get("sections", []):
+            used_sections.add(key)
             part = refs["sections"][key]
             if part["kind"] not in ("section", "lens"):
                 raise ValueError("Unexpected section kind")
@@ -92,6 +98,7 @@ def project(library, selection):
             edge(node_id, section)
             refs_used.extend(part["sources"])
         for key in dict.fromkeys(refs_used):
+            cited.add(key)
             source = "source:" + key
             if source not in nodes:
                 put(source, *citation(key))
@@ -123,6 +130,15 @@ def project(library, selection):
         if key not in reached:
             reached.add(key)
             todo.extend(nodes[key]["children"])
-    return dict(reviewOnly=True, rootId="master", nodes=list(nodes.values()),
+    # Editorial coverage only. A missing comparison is not evidence of a link.
+    coverage = dict(
+        missingPages=sorted(allowed - selected_pages),
+        missingCategories=[k for k, v in nodes.items()
+                           if k.startswith("category:") and not v["children"]],
+        missingComparisons=sorted(k for k, v in refs["pairs"].items()
+                                  if set(v["ends"]) <= allowed and k not in selected_pairs),
+        sectionCount=len(used_sections), sourceCount=len(cited),
+        subjectCount=len(allowed), pairCount=len(selected_pairs))
+    return dict(reviewOnly=True, coverage=coverage, rootId="master", nodes=list(nodes.values()),
                 terms=terms, pathways=paths, orderedEdges=edges,
                 searchOnly=sorted(set(nodes) - reached))
