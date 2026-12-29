@@ -1,0 +1,128 @@
+"""Offline editorial projection. No database, network, file IO or publication rights.
+
+Supply a private working library and explicit selections in trusted editorial
+memory only. Never send the inputs to Atlas, Git, logs or CI. Output is an
+unapproved, partial graph for review. It has no availability or approval fields.
+"""
+from urllib.parse import urlsplit
+
+
+def project(library, selection):
+    refs = library["subject_references"]
+    sources = refs["sources"]
+    bio = library["biological_operation_coverage"]["source_records"]
+    concepts = library["concepts"]
+    nodes, terms, edges, paths = {}, [], [], []
+    allowed = set(selection["subjects"])
+    if not allowed or not allowed.issubset(concepts):
+        raise ValueError("Choose existing subject identities")
+
+    def clean(text):
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError("Missing editorial text")
+        return text.strip()
+
+    def put(key, label, description=None):
+        if key in nodes:
+            raise ValueError("Duplicate identity")
+        nodes[key] = dict(id=key, label=clean(label), children=[])
+        if description:
+            nodes[key]["description"] = clean(description)
+
+    def edge(parent, child):
+        if parent == child or child not in nodes or parent not in nodes:
+            raise ValueError("Invalid destination")
+        if child not in nodes[parent]["children"]:
+            edges.append((parent, child, len(nodes[parent]["children"])))
+            nodes[parent]["children"].append(child)
+
+    def subject(key):
+        if key not in allowed:
+            raise ValueError("Reference outside selected subjects")
+        return "term:" + clean(key)
+
+    def citation(key):
+        if key in sources:
+            name, url = sources[key]["title"], sources[key]["url"]
+        else:
+            name, url = bio[key]["source_label"] + " · " + key, bio[key]["source_url"]
+        parsed = urlsplit(url)
+        if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+            raise ValueError("Invalid citation")
+        return clean(name), url
+
+    def describe(row):
+        if not row["sources"]:
+            raise ValueError("Missing attribution")
+        return clean(row["summary"]) + " — " + " · ".join(
+            citation(k)[0] for k in row["sources"])
+
+    put("master", "Master chart")
+    for category in library["master_categories"]:
+        put("category:" + category, category)
+        edge("master", "category:" + category)
+    for key in sorted(allowed):
+        item = concepts[key]
+        put(subject(key), item["label"])
+        terms.append(dict(id=subject(key), aliases=[clean(x) for x in item.get("aliases", [])]))
+    for key in selection["charts"]:
+        group, title = key.split("/", 1)
+        parents = library["master_categories"] if group == "Universal" else [group]
+        members = [x for x in library["charts"][key] if x in allowed]
+        if not members:
+            raise ValueError("Empty selected chart")
+        put("chart:" + key, title)
+        for category in parents:
+            edge("category:" + category, "chart:" + key)
+        for member in members:
+            edge("chart:" + key, subject(member))
+
+    def populate(node_id, row):
+        nodes[node_id]["description"] = describe(row)
+        refs_used = list(row["sources"])
+        for key in row.get("sections", []):
+            part = refs["sections"][key]
+            if part["kind"] not in ("section", "lens"):
+                raise ValueError("Unexpected section kind")
+            section = part["kind"] + ":" + key
+            if section not in nodes:
+                put(section, part["label"], describe(part))
+                for target in part["targets"]:
+                    edge(section, subject(target))
+            edge(node_id, section)
+            refs_used.extend(part["sources"])
+        for key in dict.fromkeys(refs_used):
+            source = "source:" + key
+            if source not in nodes:
+                put(source, *citation(key))
+            edge(node_id, source)
+
+    for key in selection["pages"]:
+        populate(subject(key), refs["pages"][key])
+    for key in selection["pairs"]:
+        pair = refs["pairs"][key]
+        if len(pair["ends"]) != 2 or len(set(pair["ends"])) != 2:
+            raise ValueError("Comparison needs two distinct subjects")
+        node = "comparison:" + key
+        put(node, pair["label"])
+        for end in pair["ends"]:
+            edge(subject(end), node)
+        populate(node, pair)
+    for key in selection["pathways"]:
+        path = refs["pathways"][key]
+        dest = [subject(x) for x in path["targets"]]
+        if not dest or len(set(dest)) != len(dest):
+            raise ValueError("Invalid pathway")
+        paths.append(dict(id="route:" + key, label=clean(path["label"]),
+                          aliases=[clean(x) for x in path["aliases"]], destinationIds=dest))
+    if len({p["id"] for p in paths}) != len(paths):
+        raise ValueError("Duplicate pathway")
+    reached, todo = set(), ["master"]
+    while todo:
+        key = todo.pop()
+        if key not in reached:
+            reached.add(key)
+            todo.extend(nodes[key]["children"])
+    return dict(reviewOnly=True, rootId="master", nodes=list(nodes.values()),
+                terms=terms, pathways=paths, orderedEdges=edges,
+                searchOnly=sorted(set(nodes) - reached))
