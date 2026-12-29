@@ -81,6 +81,25 @@ def project(library, selection):
         for member in members:
             edge("chart:" + key, subject(member))
 
+    # Steering links are authored inquiry prompts, separate from evidence pages
+    # and pair comparisons. A blank subject still exposes its available topics.
+    for route in library.get("navigation_edges", []):
+        origin = route["from"]
+        if route["relation"] != "explore_topic" or origin not in concepts:
+            raise ValueError("Unknown navigation relationship")
+        if any(target not in concepts for target in route["targets"]):
+            raise ValueError("Unknown navigation target")
+        if origin not in allowed:
+            continue
+        targets = [target for target in route["targets"] if target in allowed]
+        if not targets:
+            continue
+        section = "section:explore-topic:" + origin
+        put(section, "Explore topics", "Related inquiry topics; no causal finding is asserted.")
+        edge(subject(origin), section)
+        for target in targets:
+            edge(section, subject(target))
+
     selected_pages = set(selection["pages"])
     selected_pairs = set(selection["pairs"])
     used_sections = set()
@@ -137,6 +156,9 @@ def project(library, selection):
     # Editorial coverage only. A missing comparison is not evidence of a link.
     coverage = dict(
         missingPages=sorted(allowed - selected_pages),
+        blankReferencePages=sorted(allowed - set(refs["pages"])),
+        missingAuthoredPages=sorted((allowed & set(refs["pages"])) - selected_pages),
+        fullVocabulary=(allowed == set(concepts) and set(selection["charts"]) == set(library["charts"])),
         missingCategories=[k for k, v in nodes.items()
                            if k.startswith("category:") and not v["children"]],
         missingComparisons=sorted(k for k, v in refs["pairs"].items()
@@ -176,8 +198,10 @@ def review_changes(draft, previous=None):
 
     changes = {key: compare(key) for key in ("nodes", "terms", "pathways")}
     coverage = draft["coverage"]
-    needs_attention = [field for field in ("missingPages", "missingCategories",
-                                             "missingComparisons") if coverage[field]]
+    needs_attention = [field for field in ("missingAuthoredPages", "missingCategories",
+                                             "missingComparisons") if coverage.get(field)]
+    if coverage.get("blankReferencePages") and not coverage.get("fullVocabulary"):
+        needs_attention.append("partialVocabularyWithBlankPages")
     if draft["searchOnly"]:
         needs_attention.append("searchOnly")
     if any(delta["outsideSelection"] for delta in changes.values()):
@@ -214,11 +238,12 @@ def publication_preflight(draft, previous=None):
         blockers.append("missingTermNode")
     if any(set(route["destinationIds"]) - terms for route in draft["pathways"]):
         blockers.append("unknownPathwaySubject")
+    blank = {"term:" + key for key in draft["coverage"].get("blankReferencePages", [])}
     for key, node in nodes.items():
         if key.startswith("comparison:") and (len(incoming[key]) != 2 or
                                                not incoming[key] <= terms):
             blockers.append("ambiguousComparison")
-        if key in terms or key.startswith("comparison:"):
+        if (key in terms and key not in blank) or key.startswith("comparison:"):
             if not node.get("description") or not any(
                     k.startswith("source:") for k in node["children"]):
                 blockers.append("missingOverviewOrCitation")
@@ -226,6 +251,7 @@ def publication_preflight(draft, previous=None):
         blockers.append("resolutionGraphRequiresSeparateAssembly")
     return dict(reviewOnly=True, issues=sorted(set(blockers)), changes=changes,
                 manualReview=["source rights and attribution", "framework boundaries",
+                              "explicit acceptance of blank coverage and search-only subjects",
                               "private information exclusion", "complete approved graph",
                               "founder authority and exact release scope"])
 
