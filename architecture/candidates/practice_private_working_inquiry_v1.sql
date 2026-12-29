@@ -251,7 +251,8 @@ begin
    end if;
    for old_a in select value from jsonb_array_elements(old_s.scope->'actions') loop
     select value into new_a from jsonb_array_elements(new_s->'actions') where value->>'conceptId'=old_a->>'conceptId';
-    if new_a is null or (old_a->'completed'='true'::jsonb and new_a-'note' is distinct from old_a-'note')
+    if new_a is null or (old_a->'completed'='true'::jsonb and new_a-'note' is distinct from old_a-'note') or
+       (jsonb_array_length(coalesce(old_a->'references','[]'))>0 and (new_a->'applicationPath' is distinct from old_a->'applicationPath' or not (coalesce(new_a->'references','[]') @> old_a->'references')))
     then raise exception 'chosen or performed action cannot be removed or reassigned' using errcode='55000'; end if;
    end loop;
    if exists(select 1 from jsonb_object_keys(old_s.scope->'rechecks') k where not (new_s->'rechecks' ? k))
