@@ -69,6 +69,26 @@ def run(db):
     check(read("owner") == (200, hidden), "Revoked access")
     sql("update practice_reference.memberships set revoked_at=null")
     check(read("owner") == (200, PACKET), "Membership restoration")
+    # Change each authority independently while retaining the same signed token.
+    # Only the five-user disposable fixture above may reach these mutations.
+    def change_one(statement):
+        check(sql(f"with changed as ({statement} returning 1) select count(*) from changed")
+              == "1", "Expected exactly one fictional authority change")
+
+    actor = f"auth_user_id='{w.c1.OWNER}' and person_entity_id='{w.ROOT_PERSON}'"
+    binding = "update reality.auth_person_bindings set "
+    change_one(binding + f"binding_state='retired', retired_at=now() where {actor} "
+               "and binding_state='active' and retired_at is null")
+    check(read("owner") == (200, hidden), "Retired Person binding disclosed publication")
+    change_one(binding + f"binding_state='active', retired_at=null where {actor} "
+               "and binding_state='retired'")
+    check(read("owner") == (200, PACKET), "Restored binding did not restore access")
+    sid = f"id='{session}' and user_id='{w.c1.OWNER}'"
+    change_one(f"update auth.sessions set not_after=now()-interval '1 second' where {sid}")
+    w.deny(api, key, tokens["owner"], rpc, {}, "expired session")
+    change_one(f"update auth.sessions set not_after=now()+interval '1 minute' where {sid}")
+    check(read("owner") == (200, PACKET), "Session control failed before revocation")
+    check(snapshot() == before, "Authority checks changed Practice records")
     sql(f"delete from auth.sessions where id='{session}' and user_id='{w.c1.OWNER}'")
     w.deny(api, key, tokens["owner"], rpc, {}, "revoked session")
 
