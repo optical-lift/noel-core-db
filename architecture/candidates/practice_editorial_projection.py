@@ -280,7 +280,7 @@ def editorial_gap_catalog(library, selection, expected_sections):
     return dict(reviewOnly=True, missing=gaps)
 
 
-def assemble_resolution(draft, library, graph, selected_ids):
+def assemble_resolution(draft, library, graph, selected_ids, passage_surfaces=None):
     """Add independent review roots in memory. Never serialize source wording."""
     from copy import deepcopy
     if draft.get("reviewOnly") is not True or graph["status"] != "reviewOnly":
@@ -334,10 +334,10 @@ def assemble_resolution(draft, library, graph, selected_ids):
     if citations:
         resources.append(add("resource:passages", "Scripture references", citations.values()))
     add("resource:resolution", "Explore resources", resources)
-    return _assemble_resolution_references(out, graph, chosen, add, citations)
+    return _assemble_resolution_references(out, graph, chosen, add, citations, passage_surfaces or {})
 
 
-def _assemble_resolution_references(out, graph, chosen, add, citations):
+def _assemble_resolution_references(out, graph, chosen, add, citations, passage_surfaces):
     """Extend the private review graph with explicitly sourced editorial links.
 
     Reader text is supplied by the existing canonical reader, never reconstructed
@@ -369,20 +369,33 @@ def _assemble_resolution_references(out, graph, chosen, add, citations):
             children.append(child)
 
     passage_nodes = {}
+    from hashlib import md5
     for passage in review["passages"]:
         surface = passage["surface"]
-        if (surface["status"] != "active"
-                or [v["verse"] for v in surface["text"]] != passage["verses"]
-                or not all(v["text"].strip() for v in surface["text"])):
-            raise ValueError("Missing reader text or verse coverage")
         pid = passage["id"]
+        pointer = citations.get(passage["citation"])
+        # Passage rows come directly from the existing active reader in trusted
+        # editorial memory. Noel's graph keeps only source coordinates.
+        rows = passage_surfaces.get(pid, [])
+        if not rows:
+            out["coverage"]["resolutionIssues"].append("readerSurfaceNotSupplied")
+            passage_nodes[pid] = pointer or create("citation:passage-" + pid, passage["citation"])
+            continue
+        if (surface["status"] != "active"
+                or [v["verse"] for v in rows] != passage["verses"]
+                or not all(v["book"] == passage["book"] and v["chapter"] == passage["chapter"]
+                           and v["surface_code"] == surface["code"] and v["build_status"] == "active"
+                           and v["verse_text"].strip() for v in rows)):
+            raise ValueError("Missing reader text or verse coverage")
+        fingerprint = md5("\n".join(f"{v['verse']}:{v['verse_text']}" for v in rows).encode("utf-8")).hexdigest()
+        if fingerprint != surface["fingerprint"]:
+            raise ValueError("Reader surface changed; reconcile exact text and edition")
         # Only the verses belong in the read-aloud content.
         source = create("source:passage-" + pid, "Reader source",
                         description=surface["code"] + " · " + surface["review"])
         passage_nodes[pid] = create(
             "scripture:" + pid, passage["citation"], [source],
-            "\n".join(v["text"] for v in surface["text"]))
-        pointer = citations.get(passage["citation"])
+            "\n".join(v["verse_text"] for v in rows))
         if pointer:
             link(pointer, passage_nodes[pid])
 
