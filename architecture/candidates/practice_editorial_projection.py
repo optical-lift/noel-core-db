@@ -308,4 +308,134 @@ def assemble_resolution(draft, library, graph, selected_ids):
     if citations:
         resources.append(add("resource:passages", "Scripture references", citations.values()))
     add("resource:resolution", "Explore resources", resources)
+    return _assemble_resolution_references(out, graph, chosen, add, citations)
+
+
+def _assemble_resolution_references(out, graph, chosen, add, citations):
+    """Extend the private review graph with explicitly sourced editorial links.
+
+    Reader text is supplied by the existing canonical reader, never reconstructed
+    from token strings. The candidate reader and links still require exact review.
+    """
+    review = graph.get("reference_review")
+    if review is None:
+        return out
+    if review["status"] != "reviewOnly":
+        raise ValueError("Expected working reference review")
+    nodes = {node["id"]: node for node in out["nodes"]}
+
+    def create(key, label, children=(), description=None):
+        children = list(children)
+        if any(child not in nodes for child in children):
+            raise ValueError("Reference destination not assembled")
+        add(key, label, children)
+        nodes[key] = out["nodes"][-1]
+        if description:
+            nodes[key]["description"] = description
+        return key
+
+    def link(parent, child):
+        if parent == child or child not in nodes:
+            raise ValueError("Invalid editorial link")
+        children = nodes[parent]["children"]
+        if child not in children:
+            out["orderedEdges"].append((parent, child, len(children)))
+            children.append(child)
+
+    passage_nodes = {}
+    for passage in review["passages"]:
+        surface = passage["surface"]
+        if (surface["status"] != "active"
+                or [v["verse"] for v in surface["text"]] != passage["verses"]
+                or not all(v["text"].strip() for v in surface["text"])):
+            raise ValueError("Missing reader text or verse coverage")
+        pid = passage["id"]
+        # Only the verses belong in the read-aloud content.
+        source = create("source:passage-" + pid, "Reader source",
+                        description=surface["code"] + " · " + surface["review"])
+        passage_nodes[pid] = create(
+            "scripture:" + pid, passage["citation"], [source],
+            "\n".join(v["text"] for v in surface["text"]))
+        pointer = citations.get(passage["citation"])
+        if pointer:
+            link(pointer, passage_nodes[pid])
+
+    operations = {}
+    for row in review["operations"]:
+        key = row["id"]
+        children = [passage_nodes[pid] for pid in row.get("passages", [])]
+        # Additional references are locator-only until their own reader/source
+        # review. Working Song/claim IDs remain private editorial provenance.
+        for i, ref in enumerate(row.get("candidateAnchors", []), 1):
+            children.append(create(f"citation:operation-{key}-{i}", ref))
+        operations[key] = create("operation:" + key, row["label"],
+                                 children, row["summary"])
+
+    comparison_nodes = {}
+    for key, row in review["comparisons"].items():
+        sources = []
+        for i, field in enumerate(("source", "counterSource"), 1):
+            if field not in row:
+                continue
+            url = row[field]
+            parsed = urlsplit(url)
+            if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+                raise ValueError("Invalid comparison source")
+            sources.append(create(f"source:modality-{key}-{i}", "Study source",
+                                  description=url))
+        comparison_nodes[key] = create("research:modality-" + key, row["title"],
+                                       sources, row["finding"] + "\n" + row["limit"])
+
+    pages = {r["id"]: r for r in review["modality_pages"]}
+    if set(pages) != {r["id"] for r in graph["modalities"]}:
+        raise ValueError("Reconcile modality overview identities")
+    missing_subjects = set()
+    for mid in chosen:
+        row = pages[mid]
+        action = "action:" + mid
+        nodes[action]["description"] = row["intended_operation"]
+        for subject in row["explore_subjects"]:
+            key = "term:" + subject
+            if key in nodes:
+                # A navigational comparison, never an asserted clinical relation.
+                link(action, key)
+            else:
+                missing_subjects.add(subject)
+        for key in row["comparisons"]:
+            link(action, comparison_nodes[key])
+        for operation in review["operations"]:
+            apps = [f"application:{mid}-{idx}" for owner, idx
+                    in operation.get("applications", []) if owner == mid]
+            if apps:
+                # Action-specific route preserves the exact application's identity
+                # and never selects an application for a different modality.
+                if not all(key in nodes for key in apps):
+                    raise ValueError("Unknown modality application")
+                local = create(f"operation:{mid}-{operation['id']}", operation["label"],
+                               [*apps, operations[operation["id"]]])
+                link(action, local)
+            elif mid in operation.get("modalities", []):
+                link(action, operations[operation["id"]])
+
+    entry = review["standalone_entry"]
+    by_op = create("resource:canonical-operations", "By operation",
+                   [operations[key] for key in entry["by_operation"]])
+    by_phrase = create("resource:canonical-phrases", "By phrase", [
+        create(f"resource:canonical-phrase-{i}", row["label"], [operations[row["operation"]]])
+        for i, row in enumerate(entry["by_phrase"], 1)])
+    by_passage = create("resource:canonical-passages", "By passage",
+                        [passage_nodes[key] for key in entry["by_passage"]])
+    root = create("resource:scripture", "Scripture", [by_op, by_phrase, by_passage])
+    link("resource:resolution", root)
+    # Expose independent Scripture access without duplicating the master chart
+    # subjects or inserting a new biomedical or canonical assertion.
+    if "category:Spiritual" in nodes:
+        link("category:Spiritual", root)
+    coverage = out["coverage"]
+    coverage["resolutionReferences"] = dict(
+        modalityPages=len(chosen), operations=len(operations),
+        passages=len(passage_nodes), comparisons=len(comparison_nodes),
+        missingSubjects=sorted(missing_subjects))
+    if missing_subjects:
+        coverage["resolutionIssues"].append("unselectedModalitySubject")
     return out
