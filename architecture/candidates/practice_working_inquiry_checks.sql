@@ -97,6 +97,37 @@ begin
  if public.practice_working_inquiry_self_v1('pause',i,3,'00000000-0000-4000-8000-000000000051')<>r then raise exception 'pause replay failed';end if;
  if public.practice_working_inquiry_self_v1('save',i,4,'00000000-0000-4000-8000-000000000052',doc)->>'status' is distinct from 'conflict' then raise exception 'paused save accepted';end if;
 end $$;
+-- Regression for JSON containment precedence: a targetless group can grow
+-- but cannot lose a member; an incomplete action cannot lose an attachment.
+do $
+declare
+ i uuid:='00000000-0000-4000-8000-000000000033';
+ r jsonb; doc jsonb; before_expand jsonb; bad jsonb;
+begin
+ r:=public.practice_working_inquiry_self_v1('create',i,null,'00000000-0000-4000-8000-000000000060','{"mode":"fictional","revisionId":"00000000-0000-4000-8000-000000000021","subjectLabel":null}');
+ if r->>'version' is distinct from '1' then raise exception 'containment fixture create failed';end if;
+ doc:='{"model":{"active":true,"cursor":3,"next":4,"nextGroup":2,"visits":[
+  {"id":1,"parent":null,"conceptId":"term:a","path":["term:a"],"selected":true},
+  {"id":2,"parent":null,"conceptId":"term:b","path":["term:b"],"selected":true},
+  {"id":3,"parent":null,"conceptId":"term:c","path":["term:c"],"selected":true}
+ ],"groups":[{"id":1,"members":[1,2],"targetId":null,"actions":[],"rechecks":{}}]},"annotations":{},"displayOrders":{}}';
+ r:=public.practice_working_inquiry_self_v1('save',i,1,'00000000-0000-4000-8000-000000000061',doc);
+ if r->>'version' is distinct from '2' then raise exception 'targetless group save failed';end if;
+ before_expand:=doc;
+ doc:=jsonb_set(doc,'{model,groups,0,members}','[1,2,3]');
+ r:=public.practice_working_inquiry_self_v1('save',i,2,'00000000-0000-4000-8000-000000000062',doc);
+ if r->>'version' is distinct from '3' or r->'document' is distinct from doc then raise exception 'targetless group expansion failed';end if;
+ begin perform public.practice_working_inquiry_self_v1('save',i,3,'00000000-0000-4000-8000-000000000063',before_expand);raise exception 'targetless group lost member';exception when sqlstate '55000' then null;end;
+ doc:=jsonb_set(doc,'{model,groups,0,targetId}','1');
+ doc:=jsonb_set(doc,'{model,groups,0,actions}','[{"conceptId":"action:modality_1","completed":false,"applicationPath":["action:modality_1","operation:modality_1","application:modality_1-a"],"references":["scripture:fixture"]}]');
+ r:=public.practice_working_inquiry_self_v1('save',i,3,'00000000-0000-4000-8000-000000000064',doc);
+ if r->>'version' is distinct from '4' then raise exception 'incomplete action save failed';end if;
+ doc:=jsonb_set(doc,'{model,groups,0,actions,0,note}','"Fictional note"');
+ r:=public.practice_working_inquiry_self_v1('save',i,4,'00000000-0000-4000-8000-000000000065',doc);
+ if r->>'version' is distinct from '5' or r->'document' is distinct from doc then raise exception 'retained attachment note edit failed';end if;
+ bad:=jsonb_set(doc,'{model,groups,0,actions,0,references}','[]');
+ begin perform public.practice_working_inquiry_self_v1('save',i,5,'00000000-0000-4000-8000-000000000066',bad);raise exception 'incomplete action lost attachment';exception when sqlstate '55000' then null;end;
+end $;
 -- Both actors admitted, but actor B cannot see actor A's working documents.
 select set_config('fixture.user','00000000-0000-4000-8000-000000000002',true);
 select set_config('fixture.person','00000000-0000-4000-8000-000000000012',true);
