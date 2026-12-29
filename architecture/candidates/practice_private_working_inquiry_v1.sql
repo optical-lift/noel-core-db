@@ -1,0 +1,197 @@
+-- REVIEW CANDIDATE ONLY. Depends on shared_practice_reference_v1.sql (#3972).
+-- Not a migration; no execution or release authorized. No private research copied.
+-- Working inquiry is not a person, canonical encounter, clinical diagnosis or outcome.
+create table practice.portal_working_inquiries (
+ id uuid primary key,
+ owner_auth_user_id uuid not null,
+ owner_person_id uuid not null,
+ revision_id uuid not null references practice_reference.revisions(revision_id),
+ mode text not null check(mode in ('real','fictional')),
+ subject_label text check(subject_label is null or length(subject_label) between 1 and 160),
+ status text not null check(status in ('active','paused','concluded','discarded')),
+ version bigint not null check(version>0),
+ document jsonb not null check(jsonb_typeof(document)='object' and octet_length(document::text)<=262144),
+ last_request_id uuid not null,
+ updated_at timestamptz not null default clock_timestamp(),
+ foreign key(owner_auth_user_id,owner_person_id) references practice_reference.memberships(auth_user_id,person_id),
+ check(mode='real' or subject_label is null)
+);
+create index portal_working_inquiries_owner on practice.portal_working_inquiries(owner_auth_user_id,owner_person_id,updated_at desc);
+alter table practice.portal_working_inquiries enable row level security;
+revoke all on table practice.portal_working_inquiries from public,anon,authenticated,service_role;
+
+-- Single projection expression, including for an old approved edition pinned to an owned inquiry.
+create function practice_reference.project_approved_revision_v1(r uuid) returns jsonb
+language plpgsql stable set search_path=pg_catalog as $$
+declare root text;
+begin
+ select root_id into root from practice_reference.revisions where revision_id=r and approved_at is not null;
+ if root is null then return jsonb_build_object('contractVersion','practice-reference-v1','status','unavailable'); end if;
+ return jsonb_build_object(
+ 'contractVersion','practice-reference-v1','status','available','rootId',root,'revisionId',r,
+ 'nodes',coalesce((select jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id',n.id,'label',n.label,'description',n.description,'children',coalesce((select jsonb_agg(e.child_id order by e.ordinal) from practice_reference.edges e where e.revision_id=r and e.parent_id=n.id),'[]'::jsonb))) order by n.id) from practice_reference.nodes n where n.revision_id=r),'[]'::jsonb),
+ 'terms',coalesce((select jsonb_agg(jsonb_build_object('id',n.id,'aliases',n.aliases) order by n.id) from practice_reference.nodes n where n.revision_id=r and n.is_term),'[]'::jsonb),
+ 'pathways',coalesce((select jsonb_agg(jsonb_build_object('id',w.id,'label',w.label,'aliases',w.aliases,'destinationIds',coalesce((select jsonb_agg(d.node_id order by d.ordinal) from practice_reference.destinations d where d.revision_id=r and d.pathway_id=w.id),'[]'::jsonb)) order by w.id) from practice_reference.pathways w where w.revision_id=r),'[]'::jsonb)
+ );
+end $$;
+revoke all on function practice_reference.project_approved_revision_v1(uuid) from public,anon,authenticated,service_role;
+-- Preserve the original current-edition authorization and public contract.
+create or replace function practice_reference.read_self_v1() returns jsonb
+language plpgsql security definer set search_path=pg_catalog as $$
+declare u uuid; p uuid; r uuid;
+begin
+ u:=atlas.require_private_carrier_signed_user_v1();
+ p:=atlas.current_person_id_v1();
+ if p is null or not exists(select 1 from practice_reference.memberships m where m.auth_user_id=u and m.person_id=p and m.revoked_at is null) then
+  return jsonb_build_object('contractVersion','practice-reference-v1','status','unavailable');
+ end if;
+ select revision_id into r from practice_reference.revisions where is_current and approved_at is not null;
+ return practice_reference.project_approved_revision_v1(r);
+end $$;
+
+-- Resolve a scope's identity without changing its applied meaning when detached.
+create function practice_reference.inquiry_scopes_v1(doc jsonb) returns table(scope_id text,scope jsonb)
+language sql immutable set search_path=pg_catalog as $$
+ select 'visit:'||k,v from jsonb_each(coalesce(doc->'model'->'occurrenceResolutions','{}')) as e(k,v)
+ union all
+ select 'group:'||(v->>'id'),v from jsonb_array_elements(coalesce(doc->'model'->'groups','[]')||coalesce(doc->'model'->'detachedScopes','[]')) as e(v)
+$$;
+revoke all on function practice_reference.inquiry_scopes_v1(jsonb) from public,anon,authenticated,service_role;
+
+-- The document is actual practitioner writing and selected reference occurrences.
+-- Control its bounded shape, edition anchors and preserved performed history.
+-- Full negative/structural validation is a release gate, not a claim of proof.
+create function practice_reference.validate_inquiry_document_v1(r uuid,doc jsonb,prior jsonb) returns void
+language plpgsql set search_path=pg_catalog as $$
+declare m jsonb; v jsonb; s record; a jsonb; old_s record; old_a jsonb; new_s jsonb; new_a jsonb; ref text;
+begin
+ if doc is null or jsonb_typeof(doc)<>'object' or octet_length(doc::text)>262144 or
+    exists(select 1 from jsonb_object_keys(doc) k where k not in ('model','annotations','displayOrders')) then raise exception 'invalid inquiry document' using errcode='22023'; end if;
+ m:=doc->'model';
+ if jsonb_typeof(m) is distinct from 'object' or jsonb_typeof(m->'visits') is distinct from 'array' or
+    jsonb_typeof(doc->'annotations') is distinct from 'object' or jsonb_typeof(doc->'displayOrders') is distinct from 'object' or
+    jsonb_typeof(m->'next') is distinct from 'number' or (m->>'next')::bigint<1 or
+    m->'active' is distinct from 'true'::jsonb or
+    exists(select 1 from jsonb_object_keys(m) k where k not in ('active','cursor','next','visits','nextGroup','groups','detachedScopes','occurrenceResolutions')) then raise exception 'invalid inquiry state' using errcode='22023'; end if;
+ if jsonb_array_length(m->'visits')>1000 or
+    exists(select 1 from jsonb_array_elements(m->'visits') as e(item) group by item->>'id' having count(*)>1) then raise exception 'invalid occurrence count' using errcode='22023'; end if;
+ for v in select value from jsonb_array_elements(m->'visits') loop
+  if jsonb_typeof(v->'id') is distinct from 'number' or (v->>'id')::bigint<1 or (v->>'id')::bigint >= (m->>'next')::bigint or
+     v->'selected' is distinct from 'true'::jsonb or
+     jsonb_typeof(v->'path') is distinct from 'array' or jsonb_array_length(v->'path')=0 or
+     v->'path'->>-1 is distinct from v->>'conceptId' or
+     exists(select 1 from jsonb_object_keys(v) k where k not in ('id','parent','conceptId','selected','path','groupId','formerGroupId','thread')) or
+     (v->>'parent' is not null and not exists(select 1 from jsonb_array_elements(m->'visits') p where p->>'id'=v->>'parent' and (p->>'id')::bigint<(v->>'id')::bigint))
+  then raise exception 'invalid occurrence' using errcode='22023'; end if;
+  for ref in select value from jsonb_array_elements_text(v->'path') loop
+   if not exists(select 1 from practice_reference.nodes n where n.revision_id=r and n.id=ref) then raise exception 'unknown reference' using errcode='22023'; end if;
+  end loop;
+ end loop;
+ if exists(select 1 from practice_reference.inquiry_scopes_v1(doc) group by scope_id having count(*)>1) then raise exception 'duplicate resolution scope' using errcode='22023'; end if;
+ for s in select * from practice_reference.inquiry_scopes_v1(doc) loop
+  if jsonb_typeof(s.scope->'actions') is distinct from 'array' or jsonb_typeof(s.scope->'rechecks') is distinct from 'object' or
+     (s.scope->>'targetId' is not null and not exists(select 1 from jsonb_array_elements(m->'visits') as e(item) where item->>'id'=s.scope->>'targetId')) or
+     (s.scope->>'targetId' is null and jsonb_array_length(s.scope->'actions')>0) or
+     exists(select 1 from jsonb_array_elements(s.scope->'actions') as e(item) group by item->>'conceptId' having count(*)>1)
+  then raise exception 'invalid resolution scope' using errcode='22023'; end if;
+  for a in select value from jsonb_array_elements(s.scope->'actions') loop
+   if jsonb_typeof(a->'completed') is distinct from 'boolean' or
+      exists(select 1 from jsonb_object_keys(a) k where k not in ('conceptId','completed','applicationPath','references','note','completion')) or
+      not exists(select 1 from practice_reference.edges where revision_id=r and parent_id='action:address' and child_id=a->>'conceptId') or
+      (a ? 'note' and (jsonb_typeof(a->'note')<>'string' or length(a->>'note')>16000))
+   then raise exception 'invalid modality' using errcode='22023'; end if;
+   if a ? 'applicationPath' then
+    if jsonb_typeof(a->'applicationPath')<>'array' or a->'applicationPath'->>0 is distinct from a->>'conceptId' or
+       a->'applicationPath'->>-1 not like 'application:%' or
+       exists(select 1 from jsonb_array_elements_text(a->'applicationPath') with ordinality x(id,i)
+         where i>1 and not exists(select 1 from practice_reference.edges e where e.revision_id=r and e.child_id=x.id and e.parent_id=a->'applicationPath'->>((x.i-2)::integer)))
+    then raise exception 'invalid application path' using errcode='22023'; end if;
+   end if;
+   for ref in select value from jsonb_array_elements_text(coalesce(a->'references','[]')) loop
+    if ref !~ '^(scripture:|research:|comparison:)' or not exists(select 1 from practice_reference.nodes n where n.revision_id=r and n.id=ref) then raise exception 'invalid attachment' using errcode='22023'; end if;
+   end loop;
+   if a ? 'completion' and (a->'completed' is distinct from 'true'::jsonb or
+      a->'completion'->>'kind' is distinct from 'read_aloud' or
+      not coalesce(a->'references' ? (a->'completion'->>'referenceId'),false) or
+      not exists(select 1 from practice_reference.nodes n where n.revision_id=r and n.id=a->'completion'->>'referenceId' and n.id like 'scripture:%' and nullif(btrim(n.description),'') is not null))
+   then raise exception 'invalid read-aloud receipt' using errcode='22023'; end if;
+  end loop;
+ end loop;
+ if prior is not null then
+  for old_s in select * from practice_reference.inquiry_scopes_v1(prior) loop
+   for old_a in select value from jsonb_array_elements(old_s.scope->'actions') where value->'completed'='true'::jsonb loop
+    select scope into new_s from practice_reference.inquiry_scopes_v1(doc) where scope_id=old_s.scope_id;
+    select value into new_a from jsonb_array_elements(new_s->'actions') where value->>'conceptId'=old_a->>'conceptId';
+    if new_a is null or new_a-'note' is distinct from old_a-'note' or
+       new_s->'targetId' is distinct from old_s.scope->'targetId' or new_s->'members' is distinct from old_s.scope->'members'
+    then raise exception 'performed action history cannot be removed or reassigned' using errcode='55000'; end if;
+    if exists(select 1 from jsonb_array_elements(prior->'model'->'visits') as o(item)
+      where (o.item->>'id'=old_s.scope->>'targetId' or coalesce(old_s.scope->'members','[]') @> jsonb_build_array(o.item->'id') or (old_s.scope_id like 'group:%' and o.item->>'groupId'=substring(old_s.scope_id from 7)))
+      and not exists(select 1 from jsonb_array_elements(m->'visits') as n(item) where n.item->>'id'=o.item->>'id' and n.item-'groupId'-'formerGroupId'=o.item-'groupId'-'formerGroupId'))
+    then raise exception 'performed occurrence context cannot be removed or changed' using errcode='55000'; end if;
+   end loop;
+  end loop;
+ end if;
+end $$;
+revoke all on function practice_reference.validate_inquiry_document_v1(uuid,jsonb,jsonb) from public,anon,authenticated,service_role;
+
+-- One signed command membrane. Never accepts an owner identity from the client.
+-- List has no writing; read includes pinned edition; mutations use version CAS.
+create function practice_reference.working_inquiry_self_v1(
+ operation text,inquiry_id uuid default null,expected_version bigint default null,
+ request_id uuid default null,body jsonb default null
+) returns jsonb
+language plpgsql security definer set search_path=pg_catalog as $$
+declare u uuid; p uuid; row_now practice.portal_working_inquiries%rowtype; r uuid; target_status text; doc jsonb;
+begin
+ u:=atlas.require_private_carrier_signed_user_v1();
+ p:=atlas.current_person_id_v1();
+ perform 1 from practice_reference.memberships where auth_user_id=u and person_id=p and revoked_at is null for share;
+ if not found then return jsonb_build_object('status','unavailable'); end if;
+ if operation='list' then
+  return jsonb_build_object('status','available','items',coalesce((select jsonb_agg(jsonb_build_object('id',i.id,'mode',i.mode,'subjectLabel',i.subject_label,'state',i.status,'version',i.version,'updatedAt',i.updated_at) order by i.updated_at desc)
+   from practice.portal_working_inquiries i where i.owner_auth_user_id=u and i.owner_person_id=p),'[]'));
+ end if;
+ if inquiry_id is null then raise exception 'inquiry required' using errcode='22023'; end if;
+ if operation is null or operation not in ('read','create','save','pause','resume','conclude','discard') then raise exception 'invalid inquiry operation' using errcode='22023'; end if;
+ if operation<>'read' and request_id is null then raise exception 'request required' using errcode='22023'; end if;
+ if operation='create' then
+  select revision_id into r from practice_reference.revisions where is_current and approved_at is not null;
+  if r is null or body->>'revisionId' is distinct from r::text then return jsonb_build_object('status','unavailable'); end if;
+  if body->>'mode' is null or body->>'mode' not in ('real','fictional') or (body->>'mode'='fictional' and body->>'subjectLabel' is not null) then raise exception 'invalid encounter mode' using errcode='22023'; end if;
+  insert into practice.portal_working_inquiries(id,owner_auth_user_id,owner_person_id,revision_id,mode,subject_label,status,version,document,last_request_id)
+   values(inquiry_id,u,p,r,body->>'mode',nullif(btrim(body->>'subjectLabel'),''),'active',1,
+    '{"model":{"active":true,"cursor":null,"next":1,"visits":[]},"annotations":{},"displayOrders":{}}',request_id)
+   on conflict(id) do nothing;
+ end if;
+ select * into row_now from practice.portal_working_inquiries i where i.id=inquiry_id and i.owner_auth_user_id=u and i.owner_person_id=p for update;
+ if not found then return jsonb_build_object('status','unavailable'); end if;
+ if operation='create' and (row_now.last_request_id<>request_id or row_now.mode is distinct from body->>'mode' or row_now.subject_label is distinct from nullif(btrim(body->>'subjectLabel'),'') or row_now.revision_id::text is distinct from body->>'revisionId') then
+  return jsonb_build_object('status','conflict'); end if;
+ if operation not in ('read','create') then
+  target_status:=case operation when 'save' then 'active' when 'resume' then 'active' when 'pause' then 'paused' when 'conclude' then 'concluded' when 'discard' then 'discarded' end;
+  doc:=case when operation='save' then body else row_now.document end;
+  if row_now.last_request_id=request_id then
+   if row_now.version is distinct from expected_version+1 or row_now.status is distinct from target_status or row_now.document is distinct from doc then
+    return jsonb_build_object('status','conflict'); end if;
+  else
+   if row_now.version is distinct from expected_version then return jsonb_build_object('status','conflict'); end if;
+   if not ((row_now.status='active' and operation in ('save','pause','conclude','discard')) or
+           (row_now.status='paused' and operation in ('resume','conclude','discard'))) then return jsonb_build_object('status','conflict'); end if;
+   if operation='save' then perform practice_reference.validate_inquiry_document_v1(row_now.revision_id,doc,row_now.document); end if;
+   update practice.portal_working_inquiries set document=doc,status=target_status,version=version+1,last_request_id=request_id,updated_at=clock_timestamp()
+    where id=row_now.id returning * into row_now;
+  end if;
+ end if;
+ return jsonb_build_object('status','available','id',row_now.id,'mode',row_now.mode,'subjectLabel',row_now.subject_label,
+ 'state',row_now.status,'version',row_now.version,'revisionId',row_now.revision_id,'document',row_now.document)
+ ||case when operation in ('read','create','resume') then jsonb_build_object('reference',practice_reference.project_approved_revision_v1(row_now.revision_id)) else '{}'::jsonb end;
+end $$;
+revoke all on function practice_reference.working_inquiry_self_v1(text,uuid,bigint,uuid,jsonb) from public,anon,authenticated,service_role;
+grant execute on function practice_reference.working_inquiry_self_v1(text,uuid,bigint,uuid,jsonb) to authenticated;
+create function public.practice_working_inquiry_self_v1(operation text,inquiry_id uuid default null,expected_version bigint default null,request_id uuid default null,body jsonb default null)
+returns jsonb language sql security invoker set search_path=pg_catalog as $$
+ select practice_reference.working_inquiry_self_v1(operation,inquiry_id,expected_version,request_id,body);
+$$;
+revoke all on function public.practice_working_inquiry_self_v1(text,uuid,bigint,uuid,jsonb) from public,anon,authenticated,service_role;
+grant execute on function public.practice_working_inquiry_self_v1(text,uuid,bigint,uuid,jsonb) to authenticated;
