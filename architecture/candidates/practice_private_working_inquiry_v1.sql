@@ -140,7 +140,7 @@ begin
       exists(select 1 from jsonb_array_elements(s.scope->'members') as e(member) group by member having count(*)>1)
    then raise exception 'invalid shared members' using errcode='22023'; end if;
    if s.scope->>'targetId' is not null and not exists(select 1 from jsonb_array_elements(m->'visits') as e(item)
-      where item->>'id'=s.scope->>'targetId' and (s.scope->'members' @> jsonb_build_array(item->'id') or item->>'groupId'=s.scope->>'id' or item->>'formerGroupId'=s.scope->>'id'))
+      where item->>'id'=s.scope->>'targetId' and (s.scope->'members' @> jsonb_build_array(item->'id') or (item->>'groupId'=s.scope->>'id' and exists(select 1 from jsonb_array_elements(coalesce(m->'groups','[]')) active_g(g) where g->>'id'=s.scope->>'id')) or (item->>'formerGroupId'=s.scope->>'id' and exists(select 1 from jsonb_array_elements(coalesce(m->'detachedScopes','[]')) former_g(g) where g->>'id'=s.scope->>'id'))))
    then raise exception 'invalid shared target' using errcode='22023'; end if;
   end if;
   if exists(select 1 from jsonb_each(s.scope->'rechecks') as e(k,result) where jsonb_typeof(result) is distinct from 'string' or result#>>'{}' not in ('resolved','unresolved','undetermined') or
@@ -235,7 +235,7 @@ begin
    select scope into new_s from practice_reference.inquiry_scopes_v1(doc) where scope_id=old_s.scope_id;
    if new_s is null then
     if old_s.scope_id not like 'visit:%' or jsonb_array_length(old_s.scope->'actions')>0 or old_s.scope->'concludedForNow'='true'::jsonb or old_s.scope->'rechecks'<>'{}'::jsonb or
-       not exists(select 1 from jsonb_array_elements(coalesce(m->'groups','[]')) e(item) where item->'members' @> jsonb_build_array(old_s.scope->'targetId'))
+       not exists(select 1 from jsonb_array_elements(coalesce(m->'groups','[]')||coalesce(m->'detachedScopes','[]')) e(item) where item->'members' @> jsonb_build_array(old_s.scope->'targetId'))
     then raise exception 'existing resolution cannot be removed' using errcode='55000'; end if;
     continue;
    end if;
