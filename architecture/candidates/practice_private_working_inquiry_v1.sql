@@ -186,13 +186,18 @@ begin
  if operation is null or operation not in ('read','create','save','pause','resume','conclude','discard') then raise exception 'invalid inquiry operation' using errcode='22023'; end if;
  if operation<>'read' and request_id is null then raise exception 'request required' using errcode='22023'; end if;
  if operation='create' then
-  select revision_id into r from practice_reference.revisions where is_current and approved_at is not null;
-  if r is null or body->>'revisionId' is distinct from r::text then return jsonb_build_object('status','unavailable'); end if;
-  if body->>'mode' is null or body->>'mode' not in ('real','fictional') or (body->>'mode'='fictional' and body->>'subjectLabel' is not null) then raise exception 'invalid encounter mode' using errcode='22023'; end if;
-  insert into practice.portal_working_inquiries(id,owner_auth_user_id,owner_person_id,revision_id,mode,subject_label,status,version,document,last_request_id)
-   values(inquiry_id,u,p,r,body->>'mode',nullif(btrim(body->>'subjectLabel'),''),'active',1,
-    '{"model":{"active":true,"cursor":null,"next":1,"visits":[]},"annotations":{},"displayOrders":{}}',request_id)
-   on conflict(id) do nothing;
+  -- A lost create receipt must be replayable even after a newly approved
+  -- edition supersedes the old one. Only a new session uses current edition.
+  perform 1 from practice.portal_working_inquiries i where i.id=inquiry_id and i.owner_auth_user_id=u and i.owner_person_id=p for update;
+  if not found then
+   select revision_id into r from practice_reference.revisions where is_current and approved_at is not null;
+   if r is null or body->>'revisionId' is distinct from r::text then return jsonb_build_object('status','unavailable'); end if;
+   if body->>'mode' is null or body->>'mode' not in ('real','fictional') or (body->>'mode'='fictional' and body->>'subjectLabel' is not null) then raise exception 'invalid encounter mode' using errcode='22023'; end if;
+   insert into practice.portal_working_inquiries(id,owner_auth_user_id,owner_person_id,revision_id,mode,subject_label,status,version,document,last_request_id)
+    values(inquiry_id,u,p,r,body->>'mode',nullif(btrim(body->>'subjectLabel'),''),'active',1,
+     '{"model":{"active":true,"cursor":null,"next":1,"visits":[]},"annotations":{},"displayOrders":{}}',request_id)
+    on conflict(id) do nothing;
+  end if;
  end if;
  select * into row_now from practice.portal_working_inquiries i where i.id=inquiry_id and i.owner_auth_user_id=u and i.owner_person_id=p for update;
  if not found then return jsonb_build_object('status','unavailable'); end if;
