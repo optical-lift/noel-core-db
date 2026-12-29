@@ -99,7 +99,7 @@ begin
 end $$;
 -- Regression for JSON containment precedence: a targetless group can grow
 -- but cannot lose a member; an incomplete action cannot lose an attachment.
-do $
+do $$
 declare
  i uuid:='00000000-0000-4000-8000-000000000033';
  r jsonb; doc jsonb; before_expand jsonb; bad jsonb;
@@ -127,7 +127,7 @@ begin
  if r->>'version' is distinct from '5' or r->'document' is distinct from doc then raise exception 'retained attachment note edit failed';end if;
  bad:=jsonb_set(doc,'{model,groups,0,actions,0,references}','[]');
  begin perform public.practice_working_inquiry_self_v1('save',i,5,'00000000-0000-4000-8000-000000000066',bad);raise exception 'incomplete action lost attachment';exception when sqlstate '55000' then null;end;
-end $;
+end $$;
 -- Both actors admitted, but actor B cannot see actor A's working documents.
 select set_config('fixture.user','00000000-0000-4000-8000-000000000002',true);
 select set_config('fixture.person','00000000-0000-4000-8000-000000000012',true);
