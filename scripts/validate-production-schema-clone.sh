@@ -5036,6 +5036,8 @@ if [ "$signed_practice_reference" = true ]; then
   [[ "$database_url" =~ ^postgresql://postgres:postgres@127[.]0[.]0[.]1:[0-9]+/postgres$ ]]
   test "$(psql "$database_url" -X -Atqc 'select count(*) from auth.users')" = 0
   psql "$database_url" -X -v ON_ERROR_STOP=1 -f "$practice_root/validation/fixtures/20261023142430_shared_existing_person_new_auth_claim_v1.sql" >"$artifacts_dir/practice-fixture.log" 2>&1
+  psql "$database_url" -X -v ON_ERROR_STOP=1 -c "NOTIFY pgrst, 'reload schema'" >"$artifacts_dir/practice-local-reload.log" 2>&1
+  sleep 2
   phase="Practice signed access and revocation"
   (cd "$project_dir"; python3 -I "$practice_root/architecture/candidates/practice_reference_signed.py" --db-url "$database_url" --output "$artifacts_dir/practice-proof.txt") >"$artifacts_dir/practice-proof.log" 2>&1
   grep -Fxq 'PASS Practice signed clone checks only. No runtime admission.' "$artifacts_dir/practice-proof.txt"
