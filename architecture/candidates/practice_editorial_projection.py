@@ -191,6 +191,7 @@ def publication_preflight(draft, previous=None):
     """Private review checklist only. No authorization, receipt, or publication."""
     changes = review_changes(draft, previous)
     blockers = list(changes["attention"])
+    blockers.extend(draft["coverage"].get("resolutionIssues", []))
     if previous is None:
         blockers.append("baselineOrExplicitFirstEditionReviewRequired")
     nodes = {n["id"]: n for n in draft["nodes"]}
@@ -251,3 +252,60 @@ def editorial_gap_catalog(library, selection, expected_sections):
             raise ValueError("Unregistered section code")
         gaps.extend((subject, code) for code in sorted(expected - present))
     return dict(reviewOnly=True, missing=gaps)
+
+
+def assemble_resolution(draft, library, graph, selected_ids):
+    """Add independent review roots in memory. Never serialize source wording."""
+    from copy import deepcopy
+    if draft.get("reviewOnly") is not True or graph["status"] != "reviewOnly":
+        raise ValueError("Private review only")
+    ids = [m["id"] for m in library["modalities"]]
+    chosen = list(selected_ids)
+    if (not chosen or len(set(chosen)) != len(chosen) or not set(chosen) <= set(ids)
+            or ids != [m["id"] for m in graph["modalities"]]
+            or len(set(ids)) != len(ids)):
+        raise ValueError("Reconcile modality identities and selection")
+    out = deepcopy(draft)
+    seen = {n["id"] for n in out["nodes"]}
+    issues = ["modalityEditorialReview", "canonicalOperationReview", "passageEditionReview"]
+    if set(chosen) != set(ids):
+        issues.append("partialModalitySelection")
+    out["coverage"]["resolutionIssues"] = issues
+
+    def add(key, label, children=()):
+        if key in seen or not isinstance(label, str) or not label.strip():
+            raise ValueError("Duplicate or missing review node")
+        seen.add(key)
+        out["nodes"].append(dict(id=key, label=label.strip(), children=list(children)))
+        out["orderedEdges"].extend((key, child, i) for i, child in enumerate(children))
+        return key
+
+    actions, citations = [], {}
+    charts = library["application_charts"]
+    if set(charts) - {m["label"] for m in graph["modalities"]}:
+        raise ValueError("Unmapped source chart")
+    for row in graph["modalities"]:
+        mid = row["id"]
+        if mid not in chosen:
+            continue
+        if charts.get(row["label"], []) != [o["source"] for o in row["options"]]:
+            raise ValueError("Source chart changed")
+        choices = []
+        for i, option in enumerate(row["options"], 1):
+            kind = option["kind"]
+            if kind not in ("field", "application"):
+                raise ValueError("Unknown choice")
+            links = []
+            ref = option.get("citation")
+            if ref:
+                if ref not in citations:
+                    citations[ref] = add(f"citation:{mid}-{i}", ref)
+                links.append(citations[ref])
+            choices.append(add(f"{kind}:{mid}-{i}", option["label"], links))
+        actions.append(add("action:" + mid, row["label"], choices))
+    add("action:address", "Resolve", actions)
+    resources = []
+    if citations:
+        resources.append(add("resource:passages", "Scripture references", citations.values()))
+    add("resource:resolution", "Explore resources", resources)
+    return out
