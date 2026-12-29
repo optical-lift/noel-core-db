@@ -185,3 +185,69 @@ def review_changes(draft, previous=None):
     return dict(reviewOnly=True, changes=changes, coverage=coverage,
                 searchOnly=draft["searchOnly"], attention=needs_attention,
                 baselineProvided=previous is not None)
+
+
+def publication_preflight(draft, previous=None):
+    """Private review checklist only. No authorization, receipt, or publication."""
+    changes = review_changes(draft, previous)
+    blockers = list(changes["attention"])
+    if previous is None:
+        blockers.append("baselineOrExplicitFirstEditionReviewRequired")
+    nodes = {n["id"]: n for n in draft["nodes"]}
+    terms = {t["id"] for t in draft["terms"]}
+    incoming = {k: set() for k in nodes}
+    expected = []
+    for key, node in nodes.items():
+        children = node["children"]
+        if len(set(children)) != len(children):
+            blockers.append("duplicateDestinations")
+        for pos, child in enumerate(children):
+            if child not in nodes or child == key:
+                blockers.append("invalidDestination")
+                continue
+            incoming[child].add(key)
+            expected.append((key, child, pos))
+    if sorted(expected) != sorted(tuple(e) for e in draft["orderedEdges"]):
+        blockers.append("orderingMismatch")
+    if not terms.issubset(nodes):
+        blockers.append("missingTermNode")
+    if any(set(route["destinationIds"]) - terms for route in draft["pathways"]):
+        blockers.append("unknownPathwaySubject")
+    for key, node in nodes.items():
+        if key.startswith("comparison:") and (len(incoming[key]) != 2 or
+                                               not incoming[key] <= terms):
+            blockers.append("ambiguousComparison")
+        if key in terms or key.startswith("comparison:"):
+            if not node.get("description") or not any(
+                    k.startswith("source:") for k in node["children"]):
+                blockers.append("missingOverviewOrCitation")
+    if "action:address" not in nodes:
+        blockers.append("resolutionGraphRequiresSeparateAssembly")
+    return dict(reviewOnly=True, issues=sorted(set(blockers)), changes=changes,
+                manualReview=["source rights and attribution", "framework boundaries",
+                              "private information exclusion", "complete approved graph",
+                              "founder authority and exact release scope"])
+
+
+def editorial_gap_catalog(library, selection, expected_sections):
+    """Return eligible coverage gaps, never events, searches or practitioner data.
+
+    Section expectations are editorial and subject-specific. Use stable codes
+    only. Do not derive a relationship from absence or log free-text queries.
+    """
+    refs = library["subject_references"]
+    selected = set(selection["subjects"])
+    pages = set(selection["pages"])
+    if not selected.issubset(library["concepts"]) or not pages <= selected:
+        raise ValueError("Unknown subject")
+    gaps = []
+    for subject in sorted(selected):
+        if subject not in pages or subject not in refs["pages"]:
+            gaps.append((subject, "page"))
+            continue
+        present = set(refs["pages"][subject].get("sections", []))
+        expected = set(expected_sections.get(subject, []))
+        if not expected.issubset(refs["sections"]):
+            raise ValueError("Unregistered section code")
+        gaps.extend((subject, code) for code in sorted(expected - present))
+    return dict(reviewOnly=True, missing=gaps)
