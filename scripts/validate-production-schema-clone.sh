@@ -391,27 +391,6 @@ elif [[ "$(basename "$candidate_migration")" =~ ^[0-9]{14}_shared_atlas_neim_reh
   signed_neim_musician_probe=true
   signed_neim_standing_probe=true
 fi
-# Institutional Presence V1: only the generated, byte-pinned shared migration
-# invokes the approved signed local witness. Never execute candidate-supplied
-# Python, access a hosted database, change an ACL, or read production rows.
-signed_titus_presence_probe=false
-if [ "$version" = 20261230145738 ]; then
-  presence_root="$repo_root/candidates/shared_titus_institutional_presence_v1"
-  if [ "$lane" != shared ] ||
-     [ "$(basename "$candidate_migration")" != "20261230145738_shared_titus_institutional_presence_v1.sql" ] ||
-     [ -n "$candidate_fixture" ] || [ -z "$candidate_validation" ] ||
-     [ "$(git hash-object "$candidate_migration")" != fc589ddc63340a9c4c3dca3402ebcdb4e34678e0 ] ||
-     [ "$(git hash-object "$candidate_validation")" != aedf6be56a7b24fce474e68c4c34cc5f96a0a10e ] ||
-     [ "$(git hash-object "$presence_root/signed_witness.py")" != 1e9511130c540aaf01780176d0bd4199ee434098 ] ||
-     [ "$(git hash-object "$repo_root/scripts/validate-atlas-c1-signed-http.py")" != 1b82e698705e473280f1fc55b0e762bce243effb ] ||
-     [ "$(git hash-object "$repo_root/scripts/prepare-radio-signed-fixture-foundation.py")" != 0203cd7f1771228a95bab0ea2943dcc21a6e84ee ] ||
-     [ "$(git hash-object "$repo_root/scripts/validate-radio-publication-signed-http.py")" != 31deb85b1a6faa7e3c87b1c9f2b3c4310cce16f5 ] ||
-     [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ]; then
-    echo 'Institutional Presence requires exact reviewed source, postconditions and trusted local witness; no fixture or hosted credential.' >&2
-    exit 2
-  fi
-  signed_titus_presence_probe=true
-fi
 signed_http_probe=false
 signed_date_http_probe=false
 signed_schedule_preflight_probe=false
@@ -2543,6 +2522,28 @@ if disabled != enabled:
 target.write_text(''.join(kept), encoding='utf-8')
 print(f'removed {disabled + enabled} restore-only trigger toggle statement(s)')
 PY
+
+# Institutional Presence V1: only the generated, byte-pinned shared migration
+# invokes the approved signed local witness. Never execute candidate-supplied
+# Python, access a hosted database, change an ACL, or read production rows.
+signed_titus_presence_probe=false
+if [ "$version" = 20261230145738 ]; then
+  presence_root="$repo_root/candidates/shared_titus_institutional_presence_v1"
+  if [ "$lane" != shared ] ||
+     [ "$(basename "$candidate_migration")" != "20261230145738_shared_titus_institutional_presence_v1.sql" ] ||
+     [ -n "$candidate_fixture" ] || [ -z "$candidate_validation" ] ||
+     [ "$(git hash-object "$candidate_migration")" != fc589ddc63340a9c4c3dca3402ebcdb4e34678e0 ] ||
+     [ "$(git hash-object "$candidate_validation")" != aedf6be56a7b24fce474e68c4c34cc5f96a0a10e ] ||
+     [ "$(git hash-object "$presence_root/signed_witness.py")" != 1e9511130c540aaf01780176d0bd4199ee434098 ] ||
+     [ "$(git hash-object "$repo_root/scripts/validate-atlas-c1-signed-http.py")" != 1b82e698705e473280f1fc55b0e762bce243effb ] ||
+     [ "$(git hash-object "$repo_root/scripts/prepare-radio-signed-fixture-foundation.py")" != 0203cd7f1771228a95bab0ea2943dcc21a6e84ee ] ||
+     [ "$(git hash-object "$repo_root/scripts/validate-radio-publication-signed-http.py")" != 31deb85b1a6faa7e3c87b1c9f2b3c4310cce16f5 ] ||
+     [ -n "${NOEL_CORE_DATABASE_URL:-}${DATABASE_URL:-}${SUPABASE_DB_URL:-}${SUPABASE_ACCESS_TOKEN:-}${SUPABASE_SERVICE_ROLE_KEY:-}${SUPABASE_SECRET_KEY:-}" ]; then
+    echo 'Institutional Presence requires exact reviewed source, postconditions and trusted local witness; no fixture or hosted credential.' >&2
+    exit 2
+  fi
+  signed_titus_presence_probe=true
+fi
 
 phase="disposable database startup"
 mkdir -p "$project_dir"
